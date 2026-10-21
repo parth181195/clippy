@@ -53,7 +53,7 @@ export function ClipCard({
   /** Overrides the density width (Spotlight strip, Mosaic grid cells). */
   width?: number | string;
   compact?: boolean;
-  onSelect?: (mod: { ctrlKey: boolean; metaKey: boolean }) => void;
+  onSelect?: (mod: { ctrlKey: boolean; metaKey: boolean; shiftKey?: boolean }) => void;
   actions?: ClipCardActions;
   canSend?: boolean;
   multiSelected?: boolean;
@@ -72,7 +72,7 @@ export function ClipCard({
       tabIndex={-1}
       className={`card type-${ct}${state === 'selected' ? ' selected' : ''}${multiSelected ? ' multi' : ''}${tight ? ' tight' : ''}`}
       style={style}
-      onClick={(e) => onSelect({ ctrlKey: e.ctrlKey, metaKey: e.metaKey })}
+      onClick={(e) => onSelect({ ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey })}
     >
       {clip.isPinned && <span className="pin-stripe" />}
       <div className="top">

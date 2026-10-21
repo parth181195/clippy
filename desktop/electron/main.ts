@@ -13,6 +13,7 @@ import { initSentryMain, setReportingEnabled } from './sentry';
 import { getDeviceIdentity } from './device-identity';
 import { purgeStale as purgeOutboxStale } from './sync/outbox';
 import { LinkPreviews } from './link-preview';
+import { PAIRING_QR_TTL_MS } from './sync/pairing';
 import { CodesService, registerCodesIpc } from './codes';
 import { registerExtrasIpc } from './settings-extras';
 import type { CodePasteResult } from './ipc-types';
@@ -411,8 +412,9 @@ app.whenReady().then(() => {
       if (next.linkPreviewsEnabled) void linkPreviews?.backfill();
     },
     onPairingBegin: async (deviceName) => {
-      const r = await syncService!.beginPairing(deviceName);
-      return { qrSvg: r.qrSvg, shortCode: r.shortCode };
+      // No name given → the computer's hostname, which the phone shows.
+      const r = await syncService!.beginPairing(deviceName.trim() || require('node:os').hostname());
+      return { qrSvg: r.qrSvg, shortCode: r.shortCode, expiresAt: (r.payload.ts ?? Date.now()) + PAIRING_QR_TTL_MS };
     },
     onPairingCancel: () => syncService?.cancelPairing(),
     onUnpair: async () => { await syncService?.unpair(); },
@@ -429,6 +431,7 @@ app.whenReady().then(() => {
     onPickColor: () => doPickColor(),
     onSyncTheme: (mode, accent) => { void syncService?.sendTheme(mode, accent); },
     onIncognitoState: () => ({ on: incognito?.isActive() ?? false, endsAt: incognito?.resumesAt() ?? null }),
+    onCancelTransfer: (id) => syncService?.cancelTransfer(id),
     onToggleIncognito: () => {
       incognito?.toggle();
       return { on: incognito?.isActive() ?? false, endsAt: incognito?.resumesAt() ?? null };

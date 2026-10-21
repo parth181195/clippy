@@ -157,6 +157,9 @@ export const IPC = {
   unpairDevice: 'sync:unpair-device',
   appInfo: 'app:info',
   checkUpdate: 'app:check-update',
+  // Multi-select + transfers
+  mergeClips: 'clip:merge',
+  cancelTransfer: 'sync:cancel-transfer',
   openExternal: 'shell:open-external',
   // Events from main → renderer
   EVT_CLIP_NEW: 'evt:clip-new',
@@ -219,6 +222,8 @@ export interface ClipActionDto {
 export interface PairingResult {
   qrSvg: string;
   shortCode: string;
+  /** The QR / code stops being accepted at this time (ms epoch). */
+  expiresAt: number;
 }
 
 export interface SyncDeviceDto {

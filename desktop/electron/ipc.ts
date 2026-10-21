@@ -1,5 +1,6 @@
 import { ipcMain, clipboard, shell } from 'electron';
 import { execFile } from 'node:child_process';
+import { detectText } from './detect';
 import type { Db } from './db';
 import {
   DEFAULT_SETTINGS,
@@ -64,7 +65,7 @@ export function registerIpc(opts: {
   onShowPanel: () => void;
   onTogglePanel: () => void;
   onSettingsSaved: (next: Settings) => void;
-  onPairingBegin: (deviceName: string) => Promise<{ qrSvg: string; shortCode: string }>;
+  onPairingBegin: (deviceName: string) => Promise<{ qrSvg: string; shortCode: string; expiresAt: number }>;
   onPairingCancel: () => void;
   onUnpair: () => Promise<void>;
   onPairingState: () => { state: string; deviceName: string | null; lastSyncAt: number | null };
@@ -74,6 +75,7 @@ export function registerIpc(opts: {
   onPickColor: () => Promise<string | null>;
   onSyncTheme: (mode: string, accent: string) => void;
   onIncognitoState: () => IncognitoState;
+  onCancelTransfer: (transferId: string) => void;
   onToggleIncognito: () => IncognitoState;
 }): void {
   const { db, onPaste, onPasteMany, onHidePanel, onShowPanel, onTogglePanel, onSettingsSaved,
@@ -94,6 +96,20 @@ export function registerIpc(opts: {
     }
     return counts;
   });
+  // Multi-select "Merge": the selected text-shaped clips (in the given order)
+  // joined by newlines become one new clip; the originals stay.
+  ipcMain.handle(IPC.mergeClips, (_e, ids: number[]): number | null => {
+    const parts: string[] = [];
+    for (const id of ids) {
+      const row = raw.prepare('SELECT content, mime FROM clips WHERE id = ?').get(id) as { content: Buffer; mime: string } | undefined;
+      if (row && row.mime.startsWith('text/')) parts.push(row.content.toString('utf8'));
+    }
+    if (parts.length < 2) return null;
+    const text = parts.join('\n');
+    return db.insertClip(detectText(text, null), Buffer.from(text, 'utf8'), 'text/plain', text.slice(0, 280), 'Clippy (merged)', Date.now()).id;
+  });
+  ipcMain.handle(IPC.cancelTransfer, (_e, transferId: string) => opts.onCancelTransfer(transferId));
+
   ipcMain.handle(IPC.getFavicon, (_e, id: number): Buffer | null => {
     const row = raw.prepare('SELECT favicon_png FROM link_previews WHERE clip_id = ?').get(id) as
       | { favicon_png: Buffer | null }

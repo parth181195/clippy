@@ -99,6 +99,8 @@ const api = {
   renameDevice: (deviceId: string, label: string) => ipcRenderer.invoke(IPC.renameDevice, deviceId, label) as Promise<void>,
   unpairDevice: (deviceId: string) => ipcRenderer.invoke(IPC.unpairDevice, deviceId) as Promise<void>,
   appInfo: () => ipcRenderer.invoke(IPC.appInfo) as Promise<AppInfo>,
+  mergeClips: (ids: number[]) => ipcRenderer.invoke(IPC.mergeClips, ids) as Promise<number | null>,
+  cancelTransfer: (transferId: string) => ipcRenderer.invoke(IPC.cancelTransfer, transferId) as Promise<void>,
   checkUpdate: (force = false) => ipcRenderer.invoke(IPC.checkUpdate, force) as Promise<UpdateInfo | null>,
   onOpenCodes: (cb: () => void) => {
     const h = () => cb();

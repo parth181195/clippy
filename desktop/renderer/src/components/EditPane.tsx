@@ -120,5 +120,6 @@ const css = `
   .edit .counts { display: flex; gap: 14px; font: 500 11px var(--cm-mono); color: var(--cm-text-secondary); }
   .edit .side { display: flex; flex-direction: column; gap: 8px; justify-content: flex-end; }
   .edit .pair { display: flex; gap: 8px; }
+  .edit .pair .cm-btn { flex: 1 1 0; width: auto; min-width: 0; }
   .edit-na { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--cm-text-secondary); font-size: 13px; }
 `;

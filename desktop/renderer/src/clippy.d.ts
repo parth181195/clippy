@@ -74,6 +74,8 @@ export interface ClippyApi {
   unpairDevice(deviceId: string): Promise<void>;
   appInfo(): Promise<AppInfo>;
   checkUpdate(force?: boolean): Promise<UpdateInfo | null>;
+  mergeClips(ids: number[]): Promise<number | null>;
+  cancelTransfer(transferId: string): Promise<void>;
   onOpenCodes(cb: () => void): () => void;
 }
 

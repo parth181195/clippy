@@ -142,6 +142,11 @@ export class SyncService {
     }
   }
 
+  /** Stop an in-flight file transfer (either direction). */
+  cancelTransfer(transferId: string): void {
+    this.filePlugin?.cancel(transferId);
+  }
+
   /** Forget one phone: tell it, close its sessions, drop its row. */
   async unpairDevice(deviceId: string): Promise<void> {
     try { await this.transport?.send(makeEnvelope('core', TYPES.UNPAIR, {}), deviceId); } catch {}

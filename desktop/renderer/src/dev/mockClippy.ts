@@ -5,6 +5,7 @@
 //
 // Query params: ?theme=oled|dark|light  &accent=%23ECECF1  &layout=cards|spotlight|sectioned|mosaic
 //               &conn=connected|disconnected|unpaired|connecting  &incognito=1  &empty=1  &codes=0  &sharing=1
+//               &position=bottom|top|left|right  &transfer=1  &pairExpired=1
 
 import {
   DEFAULT_SETTINGS,
@@ -63,6 +64,7 @@ let settings: Settings = {
   theme: q.get('theme') ?? 'oled',
   accent: q.get('accent') ?? '#ECECF1',
   layout: q.get('layout') ?? 'cards',
+  panelPosition: q.get('position') ?? 'bottom',
 };
 
 const connState = (q.get('conn') ?? 'connected') as ConnStatus['state'];
@@ -162,14 +164,25 @@ const mock: ClippyApi = {
   hidePanel: noop,
   showPanel: noop,
   togglePanel: noop,
-  pairingBegin: async () => ({ qrSvg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#fff"/></svg>', shortCode: '482913' }),
+  pairingBegin: async () => ({
+    qrSvg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 25 25"><rect width="25" height="25" fill="#fff"/>' +
+      Array.from({ length: 625 }, (_, i) => ((i * 7 + (i / 25 | 0) * 13 + (i % 25) * (i / 25 | 0)) % 5 < 2 ? `<rect x="${i % 25}" y="${i / 25 | 0}" width="1" height="1" fill="#16161F"/>` : '')).join('') + '</svg>',
+    shortCode: 'k7qm-2fxa-9wnd-3tpe-hv6r-ycu8-bz4j-ms2k-e5qa-wr7n-dp3x-6tlv-8u',
+    expiresAt: Date.now() + (q.get('pairExpired') ? 0 : 60_000),
+  }),
   pairingCancel: noop,
   pairingState: async () => conn,
   unpair: async () => { conn = { state: 'unpaired', deviceName: null, lastSyncAt: null }; listeners.conn.forEach((f) => f(conn)); },
   onClipNew: (cb) => { listeners.clipNew.add(cb); return () => listeners.clipNew.delete(cb); },
   onIncognitoChanged: (cb) => { listeners.incog.add(cb); return () => listeners.incog.delete(cb); },
   onConnState: (cb) => { listeners.conn.add(cb); return () => listeners.conn.delete(cb); },
-  onTransferProgress: () => () => {},
+  onTransferProgress: (cb) => {
+    if (!q.get('transfer')) return () => {};
+    const total = 24_300_000;
+    let sent = 0;
+    const t = setInterval(() => { sent = Math.min(total * 0.42, sent + 1_700_000); cb({ transferId: 't1', direction: 'out', name: 'staging-dump.sql.gz', kind: 'file', sent, total, done: false }); }, 200);
+    return () => clearInterval(t);
+  },
   sendClipToPeer: async () => 'mock-transfer',
   sendClipToDevice: noop,
   listSyncDevices: async () => (conn.state === 'unpaired' ? [] : [
@@ -239,6 +252,13 @@ const mock: ClippyApi = {
   }),
   checkUpdate: async (force) => ({ ok: true, current: '0.4.0', latest: '0.4.0', newer: false, url: null, checkedAt: force ? Date.now() : Date.now() - 2 * min }),
   onOpenCodes: () => () => {},
+  mergeClips: async (ids) => {
+    const text = ids.map((id) => clips.find((c) => c.id === id)?.preview ?? '').join('\n');
+    const c = clip('text', text, 'Clippy (merged)', 0);
+    clips = [c, ...clips];
+    return c.id;
+  },
+  cancelTransfer: noop,
   openExternal: async () => true,
   onClipUpdated: () => () => {},
   toggleIncognito: async () => {

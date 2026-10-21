@@ -6,7 +6,7 @@ export interface LayoutProps {
   clips: ClipDto[];
   selectedHash: string | null;
   density: Density;
-  onSelect: (hash: string, mod?: { ctrlKey: boolean; metaKey: boolean }) => void;
+  onSelect: (hash: string, mod?: { ctrlKey: boolean; metaKey: boolean; shiftKey?: boolean }) => void;
   buildActions?: (clip: ClipDto) => ClipCardActions;
   canSend?: (clip: ClipDto) => boolean;
   multiSelected?: Set<string>;

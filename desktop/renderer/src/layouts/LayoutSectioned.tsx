@@ -57,7 +57,7 @@ export function LayoutSectioned({ clips, selectedHash, onSelect, buildActions, c
                   role="button"
                   tabIndex={-1}
                   className={`srow ${c.hash === selectedHash ? 'selected' : ''}`}
-                  onClick={(e) => onSelect(c.hash, { ctrlKey: e.ctrlKey, metaKey: e.metaKey })}
+                  onClick={(e) => onSelect(c.hash, { ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey })}
                 >
                   <span className="bcol"><Badge type={c.contentType} label={c.contentType === 'code' ? guessLanguage(c.preview) : undefined} /></span>
                   <RowThumb c={c} />

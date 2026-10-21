@@ -3,6 +3,7 @@ import { LayoutCards } from '../layouts/LayoutCards';
 import { LayoutSpotlight } from '../layouts/LayoutSpotlight';
 import { LayoutSectioned } from '../layouts/LayoutSectioned';
 import { LayoutMosaic } from '../layouts/LayoutMosaic';
+import { LayoutVertical } from '../layouts/LayoutVertical';
 import { EmptyState } from './EmptyState';
 import { Btn } from './Btn';
 import type { ClipDto } from '../../../electron/ipc-types';
@@ -26,12 +27,12 @@ export function PanelLayout({
   paired,
   onSearchCodes,
 }: {
-  layout: 'cards' | 'spotlight' | 'sectioned' | 'mosaic';
+  layout: 'cards' | 'spotlight' | 'sectioned' | 'mosaic' | 'vertical';
   clips: ClipDto[];
   selectedHash: string | null;
   density: Density;
   filter: { search: string; type: string | null; favoritesOnly: boolean };
-  onSelect: (hash: string, mod?: { ctrlKey: boolean; metaKey: boolean }) => void;
+  onSelect: (hash: string, mod?: { ctrlKey: boolean; metaKey: boolean; shiftKey?: boolean }) => void;
   buildActions?: (clip: ClipDto) => ClipCardActions;
   canSend?: (clip: ClipDto) => boolean;
   multiSelected?: Set<string>;
@@ -76,6 +77,7 @@ export function PanelLayout({
     case 'spotlight': return <LayoutSpotlight {...props} />;
     case 'sectioned': return <LayoutSectioned {...props} />;
     case 'mosaic':    return <LayoutMosaic {...props} />;
+    case 'vertical':  return <LayoutVertical {...props} />;
     default:          return <LayoutCards {...props} />;
   }
 }

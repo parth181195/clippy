@@ -8,6 +8,8 @@ import { Hints, type Hint } from './components/Hints';
 import { Conn, ago, type ConnChipState } from './components/Conn';
 import { Btn } from './components/Btn';
 import { Toast } from './components/Toast';
+import { MultiBar } from './components/MultiBar';
+import { ShortcutsSheet } from './components/ShortcutsSheet';
 import { CodesView, type PastedState } from './components/codes/CodesView';
 import { ImportFlow } from './components/codes/ImportFlow';
 import { ManageCodes } from './components/codes/ManageCodes';
@@ -67,8 +69,10 @@ export function App() {
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('General');
   /** 2FA sub-views (import/manage/add) opened from Settings return there on Esc. */
   const [codesFromSettings, setCodesFromSettings] = useState(false);
+  const [sheet, setSheet] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const searchRef = useRef<SearchBarHandle>(null);
+  const anchorRef = useRef<string | null>(null);
   const openCodesRef = useRef<() => void>(() => {});
 
   // 1 s clock for the incognito countdown and "synced · 2s ago" — only ticks
@@ -177,7 +181,18 @@ export function App() {
     setByHash(clips[next].hash);
   }
 
-  function onCardSelect(hash: string, mod?: { ctrlKey: boolean; metaKey: boolean }) {
+  function onCardSelect(hash: string, mod?: { ctrlKey: boolean; metaKey: boolean; shiftKey?: boolean }) {
+    if (mod?.shiftKey) {
+      // Shift-click adds the range from the last anchor to this clip.
+      const from = clips.findIndex((c) => c.hash === (anchorRef.current ?? selectedHash));
+      const to = clips.findIndex((c) => c.hash === hash);
+      if (from >= 0 && to >= 0) {
+        const [a, b] = from < to ? [from, to] : [to, from];
+        setMultiSel((prev) => new Set([...prev, ...clips.slice(a, b + 1).map((c) => c.hash)]));
+      }
+      return;
+    }
+    anchorRef.current = hash;
     if (mod && (mod.ctrlKey || mod.metaKey)) {
       // Ctrl/Cmd-click toggles the clip into the multi-paste selection.
       setMultiSel((prev) => {
@@ -190,6 +205,32 @@ export function App() {
     // Plain click: single-select + clear any multi-selection.
     if (multiSel.size) setMultiSel(new Set());
     setByHash(hash);
+  }
+
+  const multiClips = clips.filter((c) => multiSel.has(c.hash));
+  const multiText = multiClips.filter((c) => c.mime.startsWith('text/'));
+  const multiFiles = multiClips.filter((c) => c.contentType === 'image' || c.contentType === 'file');
+  async function mergeSelected() {
+    if (multiText.length < 2) return;
+    const id = await window.clippy.mergeClips(multiText.map((c) => c.id));
+    setMultiSel(new Set());
+    await refresh(filter.search, filter.type, filter.favoritesOnly);
+    const merged = useClipsStore.getState().clips.find((c) => c.id === id);
+    if (merged) setByHash(merged.hash);
+    showToast(`Merged ${multiText.length} clips into one`, 'ok');
+  }
+  async function sendSelectedMany() {
+    if (conn.state !== 'connected' || multiFiles.length === 0) { showToast('Select images or files to send — text syncs automatically', 'warn'); return; }
+    let ok = 0;
+    for (const c of multiFiles) { try { if (await window.clippy.sendClipToPeer(c.id)) ok++; } catch {} }
+    showToast(`Sent ${ok} of ${multiFiles.length} to ${conn.deviceName ?? 'phone'}`, ok ? 'ok' : 'warn');
+  }
+  async function deleteSelectedMany() {
+    let gone = 0;
+    for (const c of multiClips) { try { await deleteClip(c.id, false); gone++; } catch {} }
+    const kept = multiClips.length - gone;
+    setMultiSel(new Set());
+    showToast(kept ? `Deleted ${gone} · kept ${kept} pinned or favorite` : `Deleted ${gone} clip${gone === 1 ? '' : 's'}`, kept ? 'warn' : 'ok');
   }
 
   async function pasteSelected(shift: boolean) {
@@ -328,6 +369,8 @@ export function App() {
         if (e.key === 'Escape' && !(e.target instanceof HTMLInputElement)) { e.preventDefault(); leaveCodesSub(); }
         return;
       }
+      if (sheet) return; // the sheet owns Esc / ?
+      if (e.key === '?' && !(e.target instanceof HTMLInputElement) && (mode === 'list' || mode === 'settings')) { e.preventDefault(); setSheet(true); return; }
       if (e.ctrlKey && e.key === ',') { e.preventDefault(); setMode(mode === 'settings' ? 'list' : 'settings'); return; }
       if (e.ctrlKey && (e.key === 'p' || e.key === 'P') && mode !== 'pair') { e.preventDefault(); setMode('pair'); return; }
       if (mode === 'list' && codesView) {
@@ -368,9 +411,20 @@ export function App() {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === 'Escape') {
         e.preventDefault();
-        // First Escape clears a multi-selection; second hides the panel.
+        // First Escape clears a multi-selection / cancels a running transfer; next hides the panel.
         if (multiSel.size > 0) { setMultiSel(new Set()); return; }
+        const running = transfers.find((t) => !t.done && !t.failed);
+        if (running) { await window.clippy.cancelTransfer(running.transferId); return; }
         try { await window.clippy.hidePanel(); } catch {}
+      } else if (multiSel.size > 0 && (e.key === 'm' || e.key === 'M') && !e.ctrlKey) {
+        e.preventDefault();
+        await mergeSelected();
+      } else if (multiSel.size > 0 && e.ctrlKey && (e.key === 's' || e.key === 'S')) {
+        e.preventDefault();
+        await sendSelectedMany();
+      } else if (multiSel.size > 0 && e.key === 'Delete') {
+        e.preventDefault();
+        await deleteSelectedMany();
       } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
         e.preventDefault();
         moveSelection(+1);
@@ -422,7 +476,7 @@ export function App() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, clips, selectedHash, filter, multiSel, codesView, codes, visibleCodes, selCode, masked]);
+  }, [mode, clips, selectedHash, filter, multiSel, codesView, codes, visibleCodes, selCode, masked, transfers, sheet]);
 
   const selectedClipForEdit = clips.find((c) => c.id === editingId) ?? null;
 
@@ -435,6 +489,8 @@ export function App() {
     'codes-manage': [...(codesFromSettings ? ['Settings'] : []), 'Two-factor codes', 'Manage'],
     'codes-add': [...(codesFromSettings ? ['Settings'] : []), 'Two-factor codes', 'Add code'],
   };
+  const position = settings?.panelPosition ?? 'bottom';
+  const vertical = position === 'left' || position === 'right';
   const hints: Hint[] =
     mode === 'edit' ? [[['Ctrl', '↵'], 'Save & paste'], [['Ctrl', 'S'], 'Save'], [['Esc'], 'Cancel']]
     : mode === 'settings' ? [[['↑', '↓'], 'Section'], [['Tab'], 'Next'], [['Space'], 'Toggle'], [['Esc'], 'Back']]
@@ -444,8 +500,9 @@ export function App() {
     : mode === 'codes-manage' ? [[['Alt', '↑↓'], 'Reorder'], [['F2'], 'Rename'], [['P'], 'Pin'], [['Del'], 'Delete']]
     : mode === 'codes-add' ? [[['↵'], 'Add'], [['Esc'], 'Cancel']]
     : codesView ? [[['↵'], 'Paste code'], [['Ctrl', 'C'], 'Copy'], [['P'], 'Pin'], [['M'], masked ? 'Unmask' : 'Mask'], ...(selCode?.kind === 'hotp' ? [[['N'], 'Next code']] as Hint[] : [])]
-    : multiSel.size > 0 ? [[['↵'], 'Paste all'], [['Ctrl', 'Click'], 'Toggle'], [['Esc'], 'Clear']]
-    : [[['↵'], 'Paste'], [['Ctrl', 'S'], 'Send'], [['F'], 'Favorite'], [['E'], 'Edit'], [['Ctrl', 'Click'], 'Multi'], [['/'], 'Search']];
+    : multiSel.size > 0 ? [[['Ctrl', 'Click'], 'Toggle'], [['⇧', 'Click'], 'Range'], [['Esc'], 'Clear']]
+    : vertical ? [[['↵'], 'Paste'], [['?'], 'Keys']]
+    : [[['↵'], 'Paste'], [['Ctrl', 'S'], 'Send'], [['F'], 'Favorite'], [['E'], 'Edit'], [['Ctrl', 'Click'], 'Multi'], [['/'], 'Search'], [['?'], 'Shortcuts']];
   const connDevice = syncDevices.find((d) => d.name === conn.deviceName) ?? syncDevices[0];
   const connState: ConnChipState = incog.on ? 'paused'
     : conn.state === 'connected' ? 'synced'
@@ -460,7 +517,7 @@ export function App() {
   const filtered = !!filter.search || !!filter.type || filter.favoritesOnly;
 
   return (
-    <div className={`panel ${incog.on ? 'incognito' : ''}`}>
+    <div className={`panel pos-${position} ${vertical ? 'vertical' : ''} ${incog.on ? 'incognito' : ''}`}>
       <header>
         {mode === 'list' ? (
           <>
@@ -584,7 +641,7 @@ export function App() {
             onManage={() => setMode('codes-manage')}
           />
         ) : mode === 'pair' ? (
-          <PairingView onClose={() => setMode('list')} />
+          <PairingView onClose={() => setMode('list')} onRename={() => { setSettingsSection('Devices'); setMode('settings'); }} />
         ) : mode === 'settings' ? (
           <SettingsView
             section={settingsSection}
@@ -621,7 +678,7 @@ export function App() {
           />
         ) : settings ? (
           <PanelLayout
-            layout={settings.layout as any}
+            layout={vertical ? 'vertical' : (settings.layout as any)}
             clips={clips}
             selectedHash={selectedHash}
             density={settings.density as any}
@@ -689,12 +746,25 @@ export function App() {
         <span className="spacer" />
         <Hints items={hints} />
       </footer>
+      {multiSel.size > 0 && mode === 'list' && !codesView && (
+        <MultiBar
+          count={multiSel.size}
+          canMerge={multiText.length >= 2}
+          canSend={conn.state === 'connected' && multiFiles.length > 0}
+          onPaste={() => void pasteSelected(false)}
+          onMerge={() => void mergeSelected()}
+          onSend={() => void sendSelectedMany()}
+          onDelete={() => void deleteSelectedMany()}
+          onClear={() => setMultiSel(new Set())}
+        />
+      )}
+      {sheet && settings && <ShortcutsSheet s={settings} onClose={() => setSheet(false)} />}
       {toast && (
-        <div className="toast-slot">
+        <div className="toast-slot" style={{ bottom: 50 + transfers.length * 66 }}>
           <Toast icon={toast.tone === 'ok' ? Check : undefined} tone={toast.tone} title={toast.msg} width={380} />
         </div>
       )}
-      <TransferBanner transfers={transfers} />
+      <TransferBanner transfers={transfers} device={conn.deviceName} />
       <style>{shellCss}</style>
     </div>
   );
@@ -712,6 +782,45 @@ const shellCss = `
     font-family: var(--cm-font);
   }
   .panel.incognito { border: 1.5px solid color-mix(in srgb, var(--cm-warn) 67%, transparent); border-bottom: none; }
+  /* Square the edge that touches the screen, round the others. */
+  .panel.pos-top { border-radius: 0 0 var(--cm-radius-panel) var(--cm-radius-panel); border-bottom: 1px solid var(--cm-border-subtle); border-top: none; }
+  .panel.pos-left { border-radius: 0 var(--cm-radius-panel) var(--cm-radius-panel) 0; border-bottom: 1px solid var(--cm-border-subtle); border-left: none; }
+  .panel.pos-right { border-radius: var(--cm-radius-panel) 0 0 var(--cm-radius-panel); border-bottom: 1px solid var(--cm-border-subtle); border-right: none; }
+
+  /* Vertical (left/right) docking: a 420 px column. Stack the header and
+     reflow every multi-column view into one column. */
+  .panel.vertical header { height: auto; flex-wrap: wrap; padding: 12px 12px 10px; gap: 10px; white-space: normal; }
+  .panel.vertical header .brand { flex: 1; }
+  .panel.vertical header .search { order: 10; width: 100%; }
+  .panel.vertical header .chips { order: 11; flex: 1 0 100%; flex-wrap: wrap; }
+  .panel.vertical header .crumb { flex: 1; min-width: 0; overflow: hidden; }
+  .panel.vertical footer .hints .cm-hint:nth-child(n+3) { display: none; }
+  .panel.vertical footer { padding: 0 12px; }
+  .panel.vertical footer .count { display: none; }
+  .panel.vertical .incog-banner { height: auto; flex-wrap: wrap; padding: 8px 12px; }
+  .panel.vertical .codes-row { flex-direction: column; overflow-x: hidden; overflow-y: auto; padding: 10px 12px; }
+  .panel.vertical .code-card { width: 100%; height: 160px; }
+  .panel.vertical .codes-note { height: auto; flex-wrap: wrap; padding: 6px 12px; white-space: normal; }
+  .panel.vertical .settings { flex-direction: column; }
+  .panel.vertical .settings nav { width: auto; flex-direction: row; flex-wrap: wrap; border-right: none; border-bottom: 1px solid var(--cm-border-subtle); }
+  .panel.vertical .settings-body { padding: 12px; }
+  .panel.vertical .set-title { flex-wrap: wrap; }
+  .panel.vertical .set-title .d { white-space: normal; }
+  .panel.vertical .appear, .panel.vertical .excl, .panel.vertical .cs-grid, .panel.vertical .ab-grid, .panel.vertical .acts-grid,
+  .panel.vertical .manage, .panel.vertical .addc, .panel.vertical .edit, .panel.vertical .cd-body { grid-template-columns: minmax(0, 1fr) !important; }
+  .panel.vertical .appear .tile, .panel.vertical .cs-grid .tile { grid-column: auto !important; grid-row: auto !important; }
+  .panel.vertical .addc .rule { display: none; }
+  .panel.vertical .devs { flex-direction: column; }
+  .panel.vertical .dev, .panel.vertical .devs .add { width: 100%; }
+  .panel.vertical .pair, .panel.vertical .imp, .panel.vertical .cd, .panel.vertical .spot { flex-direction: column; overflow-y: auto; }
+  .panel.vertical .pair { padding: 16px 12px; gap: 16px; }
+  .panel.vertical .pair .codebox, .panel.vertical .imp .stepper, .panel.vertical .cd-sw { width: 100%; }
+  .panel.vertical .imp .stepper { border-right: none; border-bottom: 1px solid var(--cm-border-subtle); }
+  .panel.vertical .imp .choose, .panel.vertical .imp .review-head { flex-wrap: wrap; }
+  .panel.vertical .imp .kinds, .panel.vertical .imp .drop { width: 100%; max-width: none; }
+  .panel.vertical .imp .review-grid { grid-template-columns: minmax(0, 1fr); }
+  .panel.vertical .cd-sw { height: 140px; flex-shrink: 0; }
+  .panel.vertical .multibar { flex-wrap: wrap; width: calc(100% - 24px); justify-content: center; }
   header {
     display: flex; align-items: center; gap: 12px;
     height: 52px; padding: 0 14px 0 18px;
