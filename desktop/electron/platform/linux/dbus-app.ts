@@ -30,6 +30,7 @@ class ClippyAppInterface extends dbus.interface.Interface {
   PickColor(): void { this.handlers.onPickColor(); log('PickColor called'); }
   ClipboardChanged(): void { this.handlers.onClipboardChanged(); }
   SetScreenSharing(on: boolean): void { this.handlers.onScreenSharing(on); log(`SetScreenSharing ${on}`); }
+  OpenCodes(): void { this.handlers.onOpenCodes(); log('OpenCodes called'); }
 }
 
 ClippyAppInterface.configureMembers({
@@ -43,6 +44,7 @@ ClippyAppInterface.configureMembers({
     PickColor:        { inSignature: '', outSignature: '' },
     ClipboardChanged: { inSignature: '', outSignature: '' },
     SetScreenSharing: { inSignature: 'b', outSignature: '' },
+    OpenCodes:        { inSignature: '', outSignature: '' },
   },
 });
 
@@ -56,6 +58,7 @@ export interface AppHandlers {
   onPickColor: () => void;
   onClipboardChanged: () => void;
   onScreenSharing: (on: boolean) => void;
+  onOpenCodes: () => void;
 }
 
 export async function startDbusApp(handlers: AppHandlers): Promise<void> {

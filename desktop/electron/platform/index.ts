@@ -19,6 +19,9 @@ export interface ShellHotkeyChords {
   panel: string;
   pasteLast: string;
   incognito: string;
+  /** Optional extras; '' / undefined = not bound. */
+  pickColor?: string;
+  codes?: string;
 }
 
 /**
@@ -38,6 +41,8 @@ export interface ShellIntegrationHandlers {
   onClipboardChanged: () => void;
   /** Shell reports a screen cast / remote desktop session started or ended. */
   onScreenSharing: (on: boolean) => void;
+  /** Open-codes hotkey fired. */
+  onOpenCodes: () => void;
 }
 
 export interface PlatformAdapter {
@@ -72,6 +77,12 @@ export interface PlatformAdapter {
 
   /** Install the OS-level autostart entry (Linux: .desktop file; Mac/Win: setLoginItemSettings). */
   installAutostart(): void;
+  /** Stop launching at login (the "Launch at login" toggle turned off). */
+  uninstallAutostart(): void;
+  /** Human name of an existing system/shell binding that already uses `accel`, if any. */
+  hotkeyConflict?(accel: string): string | null;
+  /** Installed password managers / authenticators worth excluding (app ids as focus reports them). */
+  detectPasswordApps?(): Array<{ appId: string; name: string }>;
 
   /**
    * Optional shell integration:

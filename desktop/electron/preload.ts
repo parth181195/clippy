@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import { IPC, type ClipActionDto, type ClipCounts, type CodeDto, type CodeInput, type CodeNow, type CodePasteResult, type CodesStorage, type ImportParseResult, type ClipDto, type ConnStatus, type IncognitoState, type ListClipsArgs, type PairingResult, type Settings, type TransferProgressEvent } from './ipc-types';
+import { IPC, type AppInfo, type ClipActionDto, type ClipCounts, type SyncDeviceDto, type UpdateInfo, type CodeDto, type CodeInput, type CodeNow, type CodePasteResult, type CodesStorage, type ImportParseResult, type ClipDto, type ConnStatus, type IncognitoState, type ListClipsArgs, type PairingResult, type Settings, type TransferProgressEvent } from './ipc-types';
 
 const api = {
   listClips: (args?: ListClipsArgs) => ipcRenderer.invoke(IPC.listClips, args ?? {}) as Promise<ClipDto[]>,
@@ -91,6 +91,20 @@ const api = {
   /** Absolute path of a dropped/picked file (Electron ≥ 32 removed File.path). */
   pathForFile: (f: File) => { try { return webUtils.getPathForFile(f) || null; } catch { return null; } },
   screenSharing: () => ipcRenderer.invoke(IPC.screenSharing) as Promise<boolean>,
+  // Settings extras
+  platform: process.platform as string,
+  clearHistory: () => ipcRenderer.invoke(IPC.clearHistory) as Promise<{ deleted: number }>,
+  hotkeyConflict: (accel: string, _which?: string) => ipcRenderer.invoke(IPC.hotkeyConflict, accel) as Promise<string | null>,
+  exclusionsDetect: () => ipcRenderer.invoke(IPC.exclusionsDetect) as Promise<Array<{ appId: string; name: string }>>,
+  renameDevice: (deviceId: string, label: string) => ipcRenderer.invoke(IPC.renameDevice, deviceId, label) as Promise<void>,
+  unpairDevice: (deviceId: string) => ipcRenderer.invoke(IPC.unpairDevice, deviceId) as Promise<void>,
+  appInfo: () => ipcRenderer.invoke(IPC.appInfo) as Promise<AppInfo>,
+  checkUpdate: (force = false) => ipcRenderer.invoke(IPC.checkUpdate, force) as Promise<UpdateInfo | null>,
+  onOpenCodes: (cb: () => void) => {
+    const h = () => cb();
+    ipcRenderer.on(IPC.EVT_OPEN_CODES, h);
+    return () => ipcRenderer.off(IPC.EVT_OPEN_CODES, h);
+  },
   onScreenSharing: (cb: (on: boolean) => void) => {
     const h = (_e: any, on: boolean) => cb(on);
     ipcRenderer.on(IPC.EVT_SCREEN_SHARING, h);

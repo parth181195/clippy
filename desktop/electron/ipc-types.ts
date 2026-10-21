@@ -32,6 +32,10 @@ export interface Settings {
   hotkeyPanel: string;
   hotkeyPasteLast: string;
   hotkeyIncognito: string;
+  /** '' = not bound. */
+  hotkeyPickColor: string;
+  /** '' = not bound. Opens the panel straight into the Codes view. */
+  hotkeyCodes: string;
   historySize: number;
   pollingMs: number;
   soundOnCopy: boolean;
@@ -49,6 +53,10 @@ export interface Settings {
   codesMask: boolean;
   /** 2FA: show the next code during the last 5 s of each period. */
   codesShowNext: boolean;
+  /** Skip clipboard content flagged by password managers (x-kde-passwordManagerHint). */
+  skipSensitive: boolean;
+  /** Check GitHub Releases for a newer version once a day (network request). */
+  autoUpdateCheck: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -60,6 +68,8 @@ export const DEFAULT_SETTINGS: Settings = {
   hotkeyPanel: 'Ctrl+Alt+Shift+V',
   hotkeyPasteLast: 'Ctrl+Alt+V',
   hotkeyIncognito: 'Ctrl+Shift+I',
+  hotkeyPickColor: '',
+  hotkeyCodes: '',
   historySize: 500,
   pollingMs: 300,
   soundOnCopy: true,
@@ -74,6 +84,8 @@ export const DEFAULT_SETTINGS: Settings = {
   codesClearClipboard: true,
   codesMask: false,
   codesShowNext: true,
+  skipSensitive: true,
+  autoUpdateCheck: false,
 };
 
 // IPC channel names — used by both sides.
@@ -137,6 +149,14 @@ export const IPC = {
   codesDeleteImportFile: 'codes:delete-import-file',
   codesStorage: 'codes:storage',
   screenSharing: 'screen:sharing',
+  // Settings extras
+  clearHistory: 'clip:clear-history',
+  hotkeyConflict: 'hotkey:conflict',
+  exclusionsDetect: 'excl:detect',
+  renameDevice: 'sync:rename-device',
+  unpairDevice: 'sync:unpair-device',
+  appInfo: 'app:info',
+  checkUpdate: 'app:check-update',
   openExternal: 'shell:open-external',
   // Events from main → renderer
   EVT_CLIP_NEW: 'evt:clip-new',
@@ -146,6 +166,8 @@ export const IPC = {
   EVT_CODES_CHANGED: 'evt:codes-changed',
   /** GNOME reports a screen cast / remote desktop session started or ended. */
   EVT_SCREEN_SHARING: 'evt:screen-sharing',
+  /** Open-codes hotkey fired — show the Codes view. */
+  EVT_OPEN_CODES: 'evt:open-codes',
   EVT_INCOGNITO_CHANGED: 'evt:incognito-changed',
   EVT_CONN_STATE: 'evt:conn-state',
   EVT_TRANSFER_PROGRESS: 'evt:transfer-progress',
@@ -206,6 +228,9 @@ export interface SyncDeviceDto {
   isRevoked: boolean;
   isConnected: boolean;
   lastSeen: number;
+  /** Reported by the phone in HELLO (Clippy Android ≥ 0.4). */
+  os: string | null;
+  appVersion: string | null;
 }
 
 export interface ListClipsArgs {
@@ -279,5 +304,33 @@ export interface CodePasteResult {
   app: string | null;
   /** When the clipboard will be wiped (ms epoch), null if not scheduled. */
   clearsAt: number | null;
+  error?: string;
+}
+
+export interface AppInfo {
+  version: string;
+  electron: string;
+  node: string;
+  chrome: string;
+  commit: string | null;
+  platform: string;
+  /** Bundled GNOME Shell extension version + running GNOME, Linux only. */
+  shellExtension: string | null;
+  gnome: string | null;
+  dataDir: string;
+  dbBytes: number;
+  historyCount: number;
+  codesCount: number;
+  codesBackend: string;
+  phones: Array<{ name: string; appVersion: string | null }>;
+}
+
+export interface UpdateInfo {
+  ok: boolean;
+  current: string;
+  latest: string | null;
+  newer: boolean;
+  url: string | null;
+  checkedAt: number;
   error?: string;
 }

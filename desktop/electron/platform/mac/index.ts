@@ -14,7 +14,7 @@ import type {
 import { pasteToActive } from './paste';
 import { MacSoundPlayer } from './sound';
 import { currentFocusedApp } from './focused-app';
-import { installAutostart } from './autostart';
+import { installAutostart, uninstallAutostart } from './autostart';
 
 const DEFAULT_HOTKEYS: ShellHotkeyChords = {
   // Cmd-based, matching what every shipped Mac clipboard manager uses.
@@ -52,6 +52,10 @@ export const MacAdapter: PlatformAdapter = {
 
   installAutostart() {
     installAutostart();
+  },
+
+  uninstallAutostart() {
+    uninstallAutostart();
   },
 
   // initShellIntegration / reinstallShellHotkeys: undefined on macOS — the

@@ -17,3 +17,7 @@ export function installAutostart(): void {
     args: ['--hidden'],
   });
 }
+
+export function uninstallAutostart(): void {
+  app.setLoginItemSettings({ openAtLogin: false });
+}

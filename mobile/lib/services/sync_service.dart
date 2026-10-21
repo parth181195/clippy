@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_background_service/flutter_background_service.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/status.dart' as ws_status;
@@ -265,8 +267,24 @@ class SyncConnection {
     _channel!.sink.add(b64);
   }
 
+  // App version + OS for the desktop's Devices cards. Best-effort: plugin
+  // channels may be unavailable in the background-service isolate.
+  static String? _appVersion;
+  static String? _osLabel;
+  static Future<void> _loadDeviceMeta() async {
+    if (_appVersion != null) return;
+    try {
+      _appVersion = (await PackageInfo.fromPlatform()).version;
+    } catch (_) {}
+    try {
+      final a = await DeviceInfoPlugin().androidInfo;
+      _osLabel = 'Android ${a.version.release}';
+    } catch (_) {}
+  }
+
   Future<Envelope> _buildHello() async {
     final id = DeviceIdentity.instance;
+    await _loadDeviceMeta();
     final sodium = await SodiumInit.init();
     final nonce = sodium.randombytes.buf(16);
     final nonceB64 = base64Encode(nonce);
@@ -281,7 +299,9 @@ class SyncConnection {
       payload: {
         'device_id': id.deviceId,
         'name': phoneName,
-        'version': '0.1.0',
+        'version': _appVersion ?? '0.1.0',
+        if (_appVersion != null) 'app_version': _appVersion,
+        if (_osLabel != null) 'os': _osLabel,
         'pubkey': base64Encode(id.publicKey),
         'nonce': nonceB64,
         'signature': base64Encode(sig),

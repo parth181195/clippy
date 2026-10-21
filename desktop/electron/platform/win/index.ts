@@ -23,7 +23,7 @@ import type {
 import { pasteToActive } from './paste';
 import { WinSoundPlayer } from './sound';
 import { currentFocusedApp } from './focused-app';
-import { installAutostart } from './autostart';
+import { installAutostart, uninstallAutostart } from './autostart';
 
 const DEFAULT_HOTKEYS: ShellHotkeyChords = {
   // Standard Windows clipboard-manager chords; matches Win+V's own UX.
@@ -61,6 +61,10 @@ export const WinAdapter: PlatformAdapter = {
 
   installAutostart() {
     installAutostart();
+  },
+
+  uninstallAutostart() {
+    uninstallAutostart();
   },
 
   // initShellIntegration / reinstallShellHotkeys: undefined on Windows — the

@@ -14,7 +14,7 @@
     "start": "cross-env ELECTRON_OZONE_PLATFORM_HINT=x11 electron . --no-sandbox",
     "electron:dev": "concurrently -k -n vite,electron -c cyan,magenta \"vite\" \"wait-on tcp:5174 && tsc -p tsconfig.electron.json --watch & cross-env ELECTRON_OZONE_PLATFORM_HINT=x11 electron . --no-sandbox\"",
     "electron:run": "tsc -p tsconfig.electron.json && cross-env ELECTRON_OZONE_PLATFORM_HINT=x11 electron . --no-sandbox",
-    "package": "node scripts/stage-extension.mjs && vite build && tsc -p tsconfig.electron.json && electron-builder",
+    "package": "node scripts/stage-extension.mjs && vite build && tsc -p tsconfig.electron.json && node scripts/write-build-info.mjs && electron-builder",
     "test": "cross-env ELECTRON_RUN_AS_NODE=1 electron ./node_modules/vitest/vitest.mjs run --root .",
     "test:watch": "cross-env ELECTRON_RUN_AS_NODE=1 electron ./node_modules/vitest/vitest.mjs --root .",
     "lint": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.electron.json --noEmit",

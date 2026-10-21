@@ -187,6 +187,11 @@ export class Db {
       add('ALTER TABLE paired_devices ADD COLUMN dnd_window TEXT');
     if (!has('paired_devices', 'local_label'))
       add('ALTER TABLE paired_devices ADD COLUMN local_label TEXT');
+    // v0.4: phone-reported OS + app version (HELLO), shown on Devices cards.
+    if (!has('paired_devices', 'device_os'))
+      add('ALTER TABLE paired_devices ADD COLUMN device_os TEXT');
+    if (!has('paired_devices', 'app_version'))
+      add('ALTER TABLE paired_devices ADD COLUMN app_version TEXT');
 
     // Network-provenance tags on clips (source_app stays for desktop-app provenance).
     if (!has('clips', 'source_device_id'))

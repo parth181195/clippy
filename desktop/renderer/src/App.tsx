@@ -15,7 +15,7 @@ import { AddCode } from './components/codes/AddCode';
 import { ColorDetail } from './components/ColorDetail';
 import { SearchBar, type SearchBarHandle } from './components/SearchBar';
 import { FilterChip } from './components/FilterChip';
-import { SettingsView } from './components/SettingsView';
+import { SettingsView, type SettingsSection } from './components/SettingsView';
 import { EditPane } from './components/EditPane';
 import { PairingView } from './components/PairingView';
 import type { ClipDto, ConnStatus, IncognitoState, TransferProgressEvent } from '../../electron/ipc-types';
@@ -64,8 +64,12 @@ export function App() {
   const [codeSel, setCodeSel] = useState<number | null>(null);
   const [maskToggle, setMaskToggle] = useState<boolean | null>(null); // M: per-session override
   const [pasted, setPasted] = useState<PastedState | null>(null);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('General');
+  /** 2FA sub-views (import/manage/add) opened from Settings return there on Esc. */
+  const [codesFromSettings, setCodesFromSettings] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const searchRef = useRef<SearchBarHandle>(null);
+  const openCodesRef = useRef<() => void>(() => {});
 
   // 1 s clock for the incognito countdown and "synced · 2s ago" — only ticks
   // while something on screen depends on it.
@@ -82,7 +86,8 @@ export function App() {
     void window.clippy.screenSharing().then(st.setSharing).catch(() => {});
     const offCodes = window.clippy.onCodesChanged(() => { void useCodesStore.getState().load(); void useCodesStore.getState().tick(); });
     const offShare = window.clippy.onScreenSharing((on) => useCodesStore.getState().setSharing(on));
-    return () => { offCodes(); offShare(); };
+    const offOpen = window.clippy.onOpenCodes(() => openCodesRef.current());
+    return () => { offCodes(); offShare(); offOpen(); };
   }, []);
   useEffect(() => {
     if (!codesView || mode !== 'list') return;
@@ -247,10 +252,24 @@ export function App() {
     window.setTimeout(() => setPasted((p) => (p === next ? null : p)), 8000);
   }
   function openCodes() {
+    setCodesFromSettings(false);
     setMode('list');
     filter.setType(null);
     filter.setFavoritesOnly(false);
     setCodesView(true);
+  }
+
+  openCodesRef.current = openCodes;
+  async function pickColorFlow() {
+    showToast('Pick a color from the screen…');
+    try { await window.clippy.hidePanel(); } catch {}
+    const hex = await window.clippy.pickColor();
+    if (hex) { try { await window.clippy.showPanel(); } catch {} showToast(`Picked ${hex.toUpperCase()}`, 'ok'); }
+  }
+  /** Leave a 2FA sub-view: back to Settings → Two-factor codes, or to the panel. */
+  function leaveCodesSub() {
+    if (codesFromSettings) { setSettingsSection('Two-factor codes'); setMode('settings'); }
+    else setMode('list');
   }
 
   async function toggleFavoriteSelected() {
@@ -306,9 +325,11 @@ export function App() {
     async function onKey(e: KeyboardEvent) {
       if (mode === 'edit' || mode === 'import') return; // these views own their keys
       if (mode === 'codes-manage' || mode === 'codes-add') {
-        if (e.key === 'Escape' && !(e.target instanceof HTMLInputElement)) { e.preventDefault(); setMode('list'); }
+        if (e.key === 'Escape' && !(e.target instanceof HTMLInputElement)) { e.preventDefault(); leaveCodesSub(); }
         return;
       }
+      if (e.ctrlKey && e.key === ',') { e.preventDefault(); setMode(mode === 'settings' ? 'list' : 'settings'); return; }
+      if (e.ctrlKey && (e.key === 'p' || e.key === 'P') && mode !== 'pair') { e.preventDefault(); setMode('pair'); return; }
       if (mode === 'list' && codesView) {
         if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
         const i = selCode ? visibleCodes.indexOf(selCode) : -1;
@@ -406,18 +427,19 @@ export function App() {
   const selectedClipForEdit = clips.find((c) => c.id === editingId) ?? null;
 
   const crumbs: Record<Exclude<Mode, 'list'>, string[]> = {
-    settings: ['Settings'],
+    settings: ['Settings', settingsSection],
     edit: ['Edit clip'],
     color: ['Color', selectedClipForEdit?.preview.toUpperCase() ?? ''],
     pair: ['Pair phone'],
-    import: ['Two-factor codes', 'Import'],
-    'codes-manage': ['Two-factor codes', 'Manage'],
-    'codes-add': ['Two-factor codes', 'Add code'],
+    import: [...(codesFromSettings ? ['Settings'] : []), 'Two-factor codes', 'Import'],
+    'codes-manage': [...(codesFromSettings ? ['Settings'] : []), 'Two-factor codes', 'Manage'],
+    'codes-add': [...(codesFromSettings ? ['Settings'] : []), 'Two-factor codes', 'Add code'],
   };
   const hints: Hint[] =
-    mode === 'edit' ? [[['Ctrl', '↵'], 'Save & paste'], [['Esc'], 'Cancel']]
-    : mode === 'settings' ? [[['Esc'], 'Back']]
-    : mode === 'color' || mode === 'pair' ? [[['Esc'], 'Back']]
+    mode === 'edit' ? [[['Ctrl', '↵'], 'Save & paste'], [['Ctrl', 'S'], 'Save'], [['Esc'], 'Cancel']]
+    : mode === 'settings' ? [[['↑', '↓'], 'Section'], [['Tab'], 'Next'], [['Space'], 'Toggle'], [['Esc'], 'Back']]
+    : mode === 'color' ? [[['1', '–', '4'], 'Copy format'], [['Esc'], 'Back']]
+    : mode === 'pair' ? [[['Esc'], 'Back']]
     : mode === 'import' ? [[['↵'], 'Continue'], [['Esc'], 'Back']]
     : mode === 'codes-manage' ? [[['Alt', '↑↓'], 'Reorder'], [['F2'], 'Rename'], [['P'], 'Pin'], [['Del'], 'Delete']]
     : mode === 'codes-add' ? [[['↵'], 'Add'], [['Esc'], 'Cancel']]
@@ -488,7 +510,10 @@ export function App() {
         ) : (
           <>
             <span className="back">
-              <IconBtn icon={ArrowLeft} label="Back (Esc)" onClick={() => { setMode('list'); setEditingId(null); }} />
+              <IconBtn icon={ArrowLeft} label="Back (Esc)" onClick={() => {
+                if (mode === 'import' || mode === 'codes-manage' || mode === 'codes-add') leaveCodesSub();
+                else { setMode('list'); setEditingId(null); }
+              }} />
               <Kbd>Esc</Kbd>
             </span>
             <span className="crumb">
@@ -515,12 +540,7 @@ export function App() {
         <IconBtn
           icon={Pipette}
           label="Pick a color from the screen"
-          onClick={async () => {
-            showToast('Pick a color from the screen…');
-            try { await window.clippy.hidePanel(); } catch {}
-            const hex = await window.clippy.pickColor();
-            if (hex) { try { await window.clippy.showPanel(); } catch {} showToast(`Picked ${hex.toUpperCase()}`, 'ok'); }
-          }}
+          onClick={() => void pickColorFlow()}
         />
         <IconBtn
           icon={SettingsIcon}
@@ -541,11 +561,11 @@ export function App() {
       )}
       <main>
         {mode === 'import' ? (
-          <ImportFlow onOpenCodes={openCodes} onCancel={() => setMode('list')} />
+          <ImportFlow onOpenCodes={openCodes} onCancel={leaveCodesSub} />
         ) : mode === 'codes-manage' ? (
           <ManageCodes codes={codes} onChanged={() => void useCodesStore.getState().load()} />
         ) : mode === 'codes-add' ? (
-          <AddCode onAdded={() => { void useCodesStore.getState().load(); openCodes(); }} onCancel={() => setMode('list')} />
+          <AddCode onAdded={() => { void useCodesStore.getState().load(); if (codesFromSettings) leaveCodesSub(); else openCodes(); }} onCancel={leaveCodesSub} />
         ) : mode === 'list' && codesView ? (
           <CodesView
             codes={visibleCodes}
@@ -566,11 +586,20 @@ export function App() {
         ) : mode === 'pair' ? (
           <PairingView onClose={() => setMode('list')} />
         ) : mode === 'settings' ? (
-          <SettingsView />
+          <SettingsView
+            section={settingsSection}
+            onSection={setSettingsSection}
+            onPair={() => setMode('pair')}
+            onImportCodes={() => { setCodesFromSettings(true); setMode('import'); }}
+            onAddCode={() => { setCodesFromSettings(true); setMode('codes-add'); }}
+            onManageCodes={() => { setCodesFromSettings(true); setMode('codes-manage'); }}
+            onToast={(m) => showToast(m, 'ok')}
+          />
         ) : mode === 'color' && selectedClipForEdit ? (
           <ColorDetail
             clip={selectedClipForEdit}
-            onCopied={(label) => showToast(`Copied ${label}`)}
+            onCopied={(label) => showToast(`Copied ${label}`, 'ok')}
+            onPickAnother={() => void pickColorFlow()}
             onBack={() => { setMode('list'); setEditingId(null); }}
           />
         ) : mode === 'edit' && selectedClipForEdit ? (

@@ -16,10 +16,11 @@ import { pasteToActive } from './paste';
 import { SoundPlayer as LinuxSoundPlayer } from './sound';
 import { currentFocusedApp, setFocusedAppFromShell } from './focused-app';
 import { startDbusApp } from './dbus-app';
-import { installAll as installGnomeShortcuts } from './gnome-shortcut';
+import { findConflict, installAll as installGnomeShortcuts } from './gnome-shortcut';
+import { detectPasswordApps } from './password-apps';
 import { pickColor } from './color-picker';
 import { ensureGnomeExtension } from './gnome-extension';
-import { installAutostart } from './autostart';
+import { installAutostart, uninstallAutostart } from './autostart';
 
 export const LinuxAdapter: PlatformAdapter = {
   defaultHotkeys: {
@@ -52,6 +53,18 @@ export const LinuxAdapter: PlatformAdapter = {
     installAutostart();
   },
 
+  uninstallAutostart() {
+    uninstallAutostart();
+  },
+
+  hotkeyConflict(accel: string) {
+    return findConflict(accel);
+  },
+
+  detectPasswordApps() {
+    return detectPasswordApps();
+  },
+
   async initShellIntegration(handlers: ShellIntegrationHandlers): Promise<void> {
     // D-Bus first so the GNOME extension can call us. Extension install can
     // happen in the background; failure is non-fatal (user can install the
@@ -69,6 +82,7 @@ export const LinuxAdapter: PlatformAdapter = {
       onPickColor: handlers.onPickColor,
       onClipboardChanged: handlers.onClipboardChanged,
       onScreenSharing: handlers.onScreenSharing,
+      onOpenCodes: handlers.onOpenCodes,
     });
     ensureGnomeExtension().catch((e) =>
       console.warn('gnome-ext setup failed', e),
@@ -80,6 +94,8 @@ export const LinuxAdapter: PlatformAdapter = {
       panel: chords.panel,
       pasteLast: chords.pasteLast,
       incognito: chords.incognito,
+      pickColor: chords.pickColor,
+      codes: chords.codes,
     });
   },
 };

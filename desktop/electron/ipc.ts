@@ -44,8 +44,20 @@ function rowToDto(r: any): ClipDto {
   };
 }
 
+/**
+ * The one settings parser (main + renderer both use it). `defaults` lets the
+ * caller supply per-OS defaults such as hotkeys for keys with no row yet.
+ */
+export function readSettings(raw: Db['raw'] extends () => infer R ? R : never, defaults: Settings = DEFAULT_SETTINGS): Settings {
+  const out: Settings = { ...defaults };
+  const rows = raw.prepare('SELECT key, value FROM settings').all() as Array<{ key: string; value: string }>;
+  for (const { key, value } of rows) applySetting(out, key, value);
+  return out;
+}
+
 export function registerIpc(opts: {
   db: Db;
+  loadSettings: () => Settings;
   onPaste: (id: number, shiftForTerminal: boolean) => Promise<void>;
   onPasteMany: (ids: number[], shiftForTerminal: boolean) => Promise<void>;
   onHidePanel: () => void;
@@ -192,15 +204,7 @@ export function registerIpc(opts: {
     await onPaste(id, shiftForTerminal);
   });
 
-  ipcMain.handle(IPC.loadSettings, (): Settings => {
-    const out: Settings = { ...DEFAULT_SETTINGS };
-    const rows = raw.prepare('SELECT key, value FROM settings').all() as Array<{
-      key: string;
-      value: string;
-    }>;
-    for (const { key, value } of rows) applySetting(out, key, value);
-    return out;
-  });
+  ipcMain.handle(IPC.loadSettings, (): Settings => opts.loadSettings());
 
   ipcMain.handle(IPC.saveSettings, (_e, s: Settings): void => {
     const upsert = raw.prepare('INSERT OR REPLACE INTO settings(key, value) VALUES (?, ?)');
@@ -227,6 +231,10 @@ export function registerIpc(opts: {
       ['codes_clear_clipboard', String(s.codesClearClipboard)],
       ['codes_mask', String(s.codesMask)],
       ['codes_show_next', String(s.codesShowNext)],
+      ['hotkey_pick_color', s.hotkeyPickColor],
+      ['hotkey_codes', s.hotkeyCodes],
+      ['skip_sensitive', String(s.skipSensitive)],
+      ['auto_update_check', String(s.autoUpdateCheck)],
     ];
     const tx = raw.transaction((rows: Array<[string, string]>) => {
       for (const [k, v] of rows) upsert.run(k, v);
@@ -334,5 +342,9 @@ function applySetting(s: Settings, key: string, value: string): void {
     case 'codes_clear_clipboard': s.codesClearClipboard = value === 'true'; break;
     case 'codes_mask': s.codesMask = value === 'true'; break;
     case 'codes_show_next': s.codesShowNext = value === 'true'; break;
+    case 'hotkey_pick_color': s.hotkeyPickColor = value; break;
+    case 'hotkey_codes': s.hotkeyCodes = value; break;
+    case 'skip_sensitive': s.skipSensitive = value === 'true'; break;
+    case 'auto_update_check': s.autoUpdateCheck = value === 'true'; break;
   }
 }

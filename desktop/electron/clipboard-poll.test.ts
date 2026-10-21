@@ -105,6 +105,25 @@ describe('startPolling', () => {
     expect(events.map((e) => e.content)).toEqual(['hello', 'world', '482913']);
   });
 
+  it('skips copies flagged sensitive by a password manager', () => {
+    const { state, reader } = fakeClipboard({ text: 'hunter2', formats: ['text/plain', 'x-kde-passwordManagerHint'] });
+    const events: Array<{ content?: string }> = [];
+    let skip = true;
+    handle = startPolling(INTERVAL, () => false, (e) => events.push(e), { reader, skipSensitive: () => skip });
+    vi.advanceTimersByTime(INTERVAL * 3);
+    expect(events).toHaveLength(0);
+
+    // Turning the setting off doesn't retro-capture the secret still on the clipboard.
+    skip = false;
+    vi.advanceTimersByTime(INTERVAL * 3);
+    expect(events).toHaveLength(0);
+
+    state.text = 'ordinary';
+    state.formats = ['text/plain'];
+    vi.advanceTimersByTime(INTERVAL);
+    expect(events.map((e) => e.content)).toEqual(['ordinary']);
+  });
+
   it('skips everything while paused', () => {
     const { reader } = fakeClipboard({ text: 'x', formats: ['image/png'], png: 'A' });
     handle = startPolling(INTERVAL, () => true, () => {}, { reader });

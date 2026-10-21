@@ -15,13 +15,16 @@ const BASE = '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/c
 const SCHEMA_PARENT = 'org.gnome.settings-daemon.plugins.media-keys';
 const SCHEMA_CUSTOM = 'org.gnome.settings-daemon.plugins.media-keys.custom-keybinding';
 
-export type ShortcutAction = 'toggle' | 'paste-last' | 'toggle-incognito';
+export type ShortcutAction = 'toggle' | 'paste-last' | 'toggle-incognito' | 'pick-color' | 'codes';
 
 const ACTION_TO_DBUS: Record<ShortcutAction, string> = {
   'toggle': 'TogglePanel',
   'paste-last': 'PasteLast',
   'toggle-incognito': 'ToggleIncognito',
+  'pick-color': 'PickColor',
+  'codes': 'OpenCodes',
 };
+const ALL_ACTIONS = Object.keys(ACTION_TO_DBUS) as ShortcutAction[];
 
 function pathFor(action: ShortcutAction): string {
   return `${BASE}${action}/`;
@@ -98,17 +101,102 @@ export function installAll(opts: {
   panel: string;
   pasteLast: string;
   incognito: string;
+  pickColor?: string;
+  codes?: string;
 }): void {
+  purgeLegacy();
   installShortcut('toggle', opts.panel);
   installShortcut('paste-last', opts.pasteLast);
   installShortcut('toggle-incognito', opts.incognito);
+  // Optional chords: an empty value removes the binding.
+  for (const [action, accel] of [['pick-color', opts.pickColor], ['codes', opts.codes]] as const) {
+    if (accel) installShortcut(action, accel);
+    else removeShortcut(action);
+  }
+}
+
+/** Clippy-owned custom keybinding paths (current or from older versions). */
+const isOurs = (path: string) => path.includes('/custom-keybindings/clippy');
+
+/**
+ * Older builds registered under …/custom-keybindings/clippy/ and clippy-toggle/;
+ * left in place they bind the same chord twice and gsd-media-keys logs
+ * "Failed to grab accelerator" at every login.
+ */
+function purgeLegacy(): void {
+  try {
+    const current = ALL_ACTIONS.map(pathFor);
+    const list = currentList();
+    const kept = list.filter((p) => !isOurs(p) || current.includes(p));
+    if (kept.length !== list.length) {
+      setList(kept);
+      log(`removed legacy bindings: ${list.filter((p) => !kept.includes(p)).join(', ')}`);
+    }
+  } catch {}
+}
+
+function removeShortcut(action: ShortcutAction): void {
+  try {
+    const path = pathFor(action);
+    const list = currentList();
+    if (list.includes(path)) setList(list.filter((p) => p !== path));
+  } catch {}
 }
 
 export function uninstallAll(): void {
   try {
-    const ours = (['toggle', 'paste-last', 'toggle-incognito'] as ShortcutAction[]).map(pathFor);
+    const ours = ALL_ACTIONS.map(pathFor);
     const remaining = currentList().filter((p) => !ours.includes(p));
     setList(remaining);
     log('uninstalled all');
   } catch {}
+}
+
+// Shell / WM schemas whose bindings a Clippy chord could shadow.
+const CONFLICT_SCHEMAS: Array<[string, string]> = [
+  ['org.gnome.desktop.wm.keybindings', 'GNOME'],
+  ['org.gnome.shell.keybindings', 'GNOME Shell'],
+  ['org.gnome.mutter.keybindings', 'GNOME'],
+  ['org.gnome.settings-daemon.plugins.media-keys', 'GNOME'],
+];
+
+const human = (key: string) => key.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
+
+/** "<Primary><Alt>t" / "<Alt><Control>T" → "alt+control+t" (order- and alias-insensitive). */
+function normBinding(b: string): string {
+  const mods = new Set<string>();
+  const key = b.replace(/<([^>]+)>/g, (_, m: string) => {
+    const k = m.toLowerCase();
+    mods.add(k === 'primary' || k === 'ctrl' ? 'control' : k === 'meta' ? 'super' : k);
+    return '';
+  }).trim().toLowerCase();
+  return [...[...mods].sort(), key].join('+');
+}
+
+/**
+ * Name of an existing GNOME binding that already uses `accel` — e.g.
+ * "GNOME Shell: Toggle message tray". Our own custom keybindings are ignored.
+ */
+export function findConflict(accel: string): string | null {
+  const want = normBinding(toGnomeBinding(accel));
+  for (const [schema, label] of CONFLICT_SCHEMAS) {
+    try {
+      for (const line of gsettings('list-recursively', schema).split('\n')) {
+        const m = /^\S+\s+(\S+)\s+(.*)$/.exec(line);
+        if (!m) continue;
+        const bindings = (m[2].match(/'([^']*)'/g) ?? []).map((b) => normBinding(b.slice(1, -1)));
+        if (bindings.includes(want)) return `${label}: ${human(m[1])}`;
+      }
+    } catch {} // schema not installed on this GNOME version
+  }
+  try {
+    for (const path of currentList()) {
+      if (isOurs(path)) continue;
+      const binding = gsettings('get', `${SCHEMA_CUSTOM}:${path}`, 'binding').replace(/^'|'$/g, '');
+      if (normBinding(binding) === want) {
+        return `Custom shortcut “${gsettings('get', `${SCHEMA_CUSTOM}:${path}`, 'name').replace(/^'|'$/g, '')}”`;
+      }
+    }
+  } catch {}
+  return null;
 }

@@ -34,7 +34,12 @@ export interface PollOptions {
    */
   imageRecheckMs?: number;
   reader?: ClipboardReader;
+  /** When true, skip copies carrying the password-manager hint target. */
+  skipSensitive?: () => boolean;
 }
+
+/** Clipboard target KeePassXC, Bitwarden, KDE and others set on secrets. */
+export const SENSITIVE_FORMAT = 'x-kde-passwordManagerHint';
 
 /**
  * Polls Electron's clipboard at `intervalMs` and emits events on change.
@@ -63,6 +68,16 @@ export function startPolling(
   const timer = setInterval(() => {
     if (stopped || isPaused()) return;
 
+    let formats: string[] = [];
+    try { formats = reader.availableFormats(); } catch {}
+    if (opts.skipSensitive?.() && formats.includes(SENSITIVE_FORMAT)) {
+      // Remember it as seen so it isn't captured if the setting flips later.
+      try { lastText = reader.readText() || lastText; } catch {}
+      lastFormats = formats.join('\n');
+      imageDirty = false;
+      return;
+    }
+
     try {
       const text = reader.readText();
       if (text && text !== lastText) {
@@ -73,7 +88,6 @@ export function startPolling(
     } catch {}
 
     try {
-      const formats = reader.availableFormats();
       const sig = formats.join('\n');
       if (sig !== lastFormats) {
         lastFormats = sig;

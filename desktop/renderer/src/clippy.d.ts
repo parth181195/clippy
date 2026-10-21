@@ -1,7 +1,7 @@
 // Types for the preload-exposed `window.clippy` API.
 // Mirror of electron/preload.ts. Keep in sync.
 
-import type { ClipActionDto, ClipCounts, CodeDto, CodeInput, CodeNow, CodePasteResult, CodesStorage, ImportParseResult, ClipDto, ConnStatus, IncognitoState, ListClipsArgs, PairingResult, Settings, SyncDeviceDto, TransferProgressEvent } from '../../electron/ipc-types.js';
+import type { AppInfo, ClipActionDto, ClipCounts, UpdateInfo, CodeDto, CodeInput, CodeNow, CodePasteResult, CodesStorage, ImportParseResult, ClipDto, ConnStatus, IncognitoState, ListClipsArgs, PairingResult, Settings, SyncDeviceDto, TransferProgressEvent } from '../../electron/ipc-types.js';
 
 export interface ClippyApi {
   listClips(args?: ListClipsArgs): Promise<ClipDto[]>;
@@ -66,6 +66,15 @@ export interface ClippyApi {
   screenSharing(): Promise<boolean>;
   onScreenSharing(cb: (on: boolean) => void): () => void;
   onCodesChanged(cb: () => void): () => void;
+  platform: string;
+  clearHistory(): Promise<{ deleted: number }>;
+  hotkeyConflict(accel: string, which?: string): Promise<string | null>;
+  exclusionsDetect(): Promise<Array<{ appId: string; name: string }>>;
+  renameDevice(deviceId: string, label: string): Promise<void>;
+  unpairDevice(deviceId: string): Promise<void>;
+  appInfo(): Promise<AppInfo>;
+  checkUpdate(force?: boolean): Promise<UpdateInfo | null>;
+  onOpenCodes(cb: () => void): () => void;
 }
 
 declare global {
