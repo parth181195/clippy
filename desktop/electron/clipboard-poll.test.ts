@@ -85,6 +85,26 @@ describe('startPolling', () => {
     expect(reader.readImage).toHaveBeenCalledTimes(3);
   });
 
+  it('never emits text marked with ignoreText (a pasted 2FA code)', () => {
+    const { state, reader } = fakeClipboard({ text: 'hello' });
+    const events: Array<{ kind: string; content?: string }> = [];
+    handle = startPolling(INTERVAL, () => false, (e) => events.push(e), { reader });
+    vi.advanceTimersByTime(INTERVAL);
+    expect(events.map((e) => e.content)).toEqual(['hello']);
+
+    handle.ignoreText('482913');
+    state.text = '482913';
+    vi.advanceTimersByTime(INTERVAL * 5);
+    expect(events).toHaveLength(1);
+
+    // The next real copy is captured normally — the ignore was one-shot.
+    state.text = 'world';
+    vi.advanceTimersByTime(INTERVAL);
+    state.text = '482913';
+    vi.advanceTimersByTime(INTERVAL);
+    expect(events.map((e) => e.content)).toEqual(['hello', 'world', '482913']);
+  });
+
   it('skips everything while paused', () => {
     const { reader } = fakeClipboard({ text: 'x', formats: ['image/png'], png: 'A' });
     handle = startPolling(INTERVAL, () => true, () => {}, { reader });

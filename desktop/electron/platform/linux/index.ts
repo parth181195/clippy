@@ -68,6 +68,7 @@ export const LinuxAdapter: PlatformAdapter = {
       },
       onPickColor: handlers.onPickColor,
       onClipboardChanged: handlers.onClipboardChanged,
+      onScreenSharing: handlers.onScreenSharing,
     });
     ensureGnomeExtension().catch((e) =>
       console.warn('gnome-ext setup failed', e),

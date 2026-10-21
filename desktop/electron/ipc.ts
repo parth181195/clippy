@@ -224,6 +224,9 @@ export function registerIpc(opts: {
       ['autostart', String(s.autostart)],
       ['window_transparent', String(s.windowTransparent)],
       ['error_reporting', String(s.errorReporting)],
+      ['codes_clear_clipboard', String(s.codesClearClipboard)],
+      ['codes_mask', String(s.codesMask)],
+      ['codes_show_next', String(s.codesShowNext)],
     ];
     const tx = raw.transaction((rows: Array<[string, string]>) => {
       for (const [k, v] of rows) upsert.run(k, v);
@@ -328,5 +331,8 @@ function applySetting(s: Settings, key: string, value: string): void {
       break;
     case 'autostart': s.autostart = value === 'true'; break;
     case 'window_transparent': s.windowTransparent = value === 'true'; break;
+    case 'codes_clear_clipboard': s.codesClearClipboard = value === 'true'; break;
+    case 'codes_mask': s.codesMask = value === 'true'; break;
+    case 'codes_show_next': s.codesShowNext = value === 'true'; break;
   }
 }

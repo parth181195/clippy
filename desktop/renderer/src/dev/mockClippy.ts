@@ -4,12 +4,15 @@
 // Loaded from main.tsx only when import.meta.env.DEV and no preload exists.
 //
 // Query params: ?theme=oled|dark|light  &accent=%23ECECF1  &layout=cards|spotlight|sectioned|mosaic
-//               &conn=connected|disconnected|unpaired|connecting  &incognito=1  &empty=1
+//               &conn=connected|disconnected|unpaired|connecting  &incognito=1  &empty=1  &codes=0  &sharing=1
 
 import {
   DEFAULT_SETTINGS,
   type ClipCounts,
   type ClipDto,
+  type CodeDto,
+  type CodeNow,
+  type ImportParseResult,
   type ConnStatus,
   type ContentType,
   type IncognitoState,
@@ -69,6 +72,35 @@ let conn: ConnStatus = {
   lastSyncAt: connState === 'connected' ? now - 2_000 : now - 3 * 60 * min,
 };
 let incognito: IncognitoState = q.get('incognito') ? { on: true, endsAt: now + 12 * min + 4_000 } : { on: false, endsAt: null };
+
+// ── 2FA mock: deterministic pseudo-codes from (id, time step) ──
+const mkCode = (id: number, issuer: string, account: string, extra: Partial<CodeDto> = {}): CodeDto => ({
+  id, issuer, account, kind: 'totp', algorithm: 'SHA1', digits: 6, period: 30, counter: 0, pinned: false, tags: [], note: null, createdAt: now, ...extra,
+});
+let codes: CodeDto[] = q.get('codes') === '0' ? [] : [
+  mkCode(1, 'GitHub', 'parth181195', { pinned: true, tags: ['work'] }),
+  mkCode(2, 'Google', 'parth.jansari@gmail.com', { pinned: true, tags: ['personal'] }),
+  mkCode(3, 'Cloudflare', 'ops@clippy.dev', { pinned: true, tags: ['work', 'infra'] }),
+  mkCode(4, 'AWS', 'root · clippy-prod', { tags: ['infra'] }),
+  mkCode(5, 'Proton', 'parth@proton.me', { tags: ['personal'] }),
+  mkCode(6, 'Steam', 'parthj', { kind: 'steam', digits: 5, tags: ['games'] }),
+  mkCode(7, 'Yubico demo', 'hotp · counter', { kind: 'hotp', counter: 14 }),
+  mkCode(8, 'Discord', 'parth#0420', { tags: ['personal'] }),
+];
+const fakeDigits = (seed: number, n: number, steam = false) => {
+  let x = Math.abs(Math.imul(seed ^ 0x9e3779b9, 2654435761)) >>> 0;
+  let out = '';
+  for (let i = 0; i < n; i++) { x = Math.imul(x ^ (x >>> 15), 2246822519) >>> 0; out += steam ? '23456789BCDFGHJKMNPQRTVWXY'[x % 26] : String(x % 10); }
+  return out;
+};
+const codeAt = (c: CodeDto, t: number) => fakeDigits(c.id * 7919 + (c.kind === 'hotp' ? c.counter : Math.floor(t / 1000 / c.period)), c.digits, c.kind === 'steam');
+const codesNowMock = (): CodeNow[] => {
+  const t = Date.now();
+  return codes.map((c) => c.kind === 'hotp'
+    ? { id: c.id, code: codeAt(c, t), next: null, remaining: 0 }
+    : { id: c.id, code: codeAt(c, t), next: codeAt(c, t + c.period * 1000), remaining: c.period - (Math.floor(t / 1000) % c.period) });
+};
+const IMPORT_ITEMS = ['GitHub', 'Google', 'Cloudflare', 'AWS', 'Proton', 'Steam', 'Yubico demo', 'Notion', 'Figma'];
 
 const listeners = { clipNew: new Set<(id: number) => void>(), incog: new Set<(on: boolean) => void>(), conn: new Set<(s: ConnStatus) => void>() };
 const sorted = (cs: ClipDto[]) =>
@@ -160,6 +192,39 @@ const mock: ClippyApi = {
   },
   incognitoState: async () => incognito,
   getFavicon: async () => null,
+  codesList: async () => [...codes].sort((a, b) => Number(b.pinned) - Number(a.pinned)),
+  codesNow: async () => codesNowMock(),
+  codesStorage: async () => ({ ok: true, backend: 'gnome_libsecret' }),
+  codesPaste: async () => ({ ok: true, app: 'firefox', clearsAt: Date.now() + 30_000 }),
+  codesCopy: async () => ({ ok: true, app: null, clearsAt: Date.now() + 30_000 }),
+  codesHotpNext: async (id) => { codes = codes.map((c) => (c.id === id ? { ...c, counter: c.counter + 1 } : c)); return null; },
+  codesAdd: async () => ({ ok: true, id: 99 }),
+  codesPreviewUri: async (uri) => /^otpauth:\/\//i.test(uri) && /secret=/i.test(uri)
+    ? { ok: true, issuer: /issuer=([^&]+)/i.exec(uri)?.[1] ?? 'GitHub', account: decodeURIComponent(/otpauth:\/\/\w+\/(?:[^:]+:)?([^?]+)/i.exec(uri)?.[1] ?? ''), kind: 'totp', algorithm: 'SHA1', digits: 6, period: 30,
+        code: fakeDigits(Math.floor(Date.now() / 30000), 6), remaining: 30 - (Math.floor(Date.now() / 1000) % 30) }
+    : { ok: false, error: 'That isn’t an otpauth:// link with a secret.' },
+  codesUpdate: async (id, patch) => { codes = codes.map((c) => (c.id === id ? { ...c, ...patch } : c)); },
+  codesDelete: async (id) => { codes = codes.filter((c) => c.id !== id); },
+  codesReorder: async (ids) => { codes = ids.map((id) => codes.find((c) => c.id === id)!).filter(Boolean); },
+  codesImportParse: async ({ content, password }): Promise<ImportParseResult> => {
+    if (/auth\.ente\.(io|com)\/share/.test(content)) return { ok: false, error: 'share-link', message: 'Share links carry only temporary codes.' };
+    const encrypted = content.includes('encryptedData');
+    if (!encrypted && !content.includes('otpauth://')) return { ok: false, error: 'unrecognised', message: 'Not an Ente export.' };
+    if (encrypted && !password) return { ok: false, error: 'needs-password', message: 'Encrypted.' };
+    if (encrypted) await new Promise((r) => setTimeout(r, 3000));
+    if (password === 'wrong') return { ok: false, error: 'wrong-password', message: 'Wrong password.' };
+    return {
+      ok: true, token: 'mock', encrypted, trashedSkipped: 3, invalidSkipped: 0,
+      items: IMPORT_ITEMS.map((iss, i) => ({ key: String(i), issuer: iss, account: `${iss.toLowerCase().replace(/\s/g, '')}@clippy.dev`, kind: iss === 'Steam' ? 'steam' : 'totp', tags: i % 3 ? ['work'] : [], pinned: i < 3, duplicate: i === 1 || i === 4 })),
+    };
+  },
+  codesImportCommit: async (_t, keys) => ({ ok: true, imported: keys.length }),
+  codesImportCancel: async () => {},
+  codesDeleteImportFile: async () => true,
+  pathForFile: () => '/home/parth/Downloads/ente-auth-codes-2026-10-21.json',
+  screenSharing: async () => !!q.get('sharing'),
+  onScreenSharing: () => () => {},
+  onCodesChanged: () => () => {},
   openExternal: async () => true,
   onClipUpdated: () => () => {},
   toggleIncognito: async () => {

@@ -1,10 +1,10 @@
-import { app, BrowserWindow, globalShortcut, Tray, Menu, nativeImage } from 'electron';
+import { app, BrowserWindow, clipboard, globalShortcut, Tray, Menu, nativeImage } from 'electron';
 import { join } from 'node:path';
 import { appendFileSync, existsSync } from 'node:fs';
 import { Db } from './db';
 import { registerIpc } from './ipc';
 import { DEFAULT_SETTINGS, IPC, type ContentType } from './ipc-types';
-import { startPolling } from './clipboard-poll';
+import { startPolling, type PollHandle } from './clipboard-poll';
 import { makeHandler } from './pipeline';
 import { Notifier } from './notifications';
 import { Incognito } from './incognito';
@@ -13,6 +13,8 @@ import { initSentryMain, setReportingEnabled } from './sentry';
 import { getDeviceIdentity } from './device-identity';
 import { purgeStale as purgeOutboxStale } from './sync/outbox';
 import { LinkPreviews } from './link-preview';
+import { CodesService, registerCodesIpc } from './codes';
+import type { CodePasteResult } from './ipc-types';
 import { getPlatformAdapter, type SoundPlayer } from './platform';
 
 const platform = getPlatformAdapter();
@@ -29,6 +31,12 @@ let sound: SoundPlayer | null = null;
 let notifier: Notifier | null = null;
 let syncService: SyncService | null = null;
 let linkPreviews: LinkPreviews | null = null;
+let codes: CodesService | null = null;
+let poll: PollHandle | null = null;
+/** App that had focus when the panel was summoned — "Pasted into Firefox". */
+let appBeforeShow: string | null = null;
+/** GNOME reports an active screen cast / remote desktop session (auto-masks codes). */
+let screenSharing = false;
 
 const isDev = !app.isPackaged;
 const VITE_URL = 'http://localhost:5174';
@@ -152,9 +160,39 @@ function toggleWindow() {
   if (mainWindow.isVisible() && mainWindow.isFocused()) {
     mainWindow.hide();
   } else {
+    appBeforeShow = platform.getFocusedApp();
     mainWindow.show();
     mainWindow.focus();
   }
+}
+
+// ── Two-factor codes: paste/copy without ever becoming a clip ──
+
+/** Wipe the clipboard 30 s from now if it still holds `code` (setting-gated). */
+function scheduleCodeClear(code: string): number | null {
+  if (!loadSettingsFromDb().codesClearClipboard) return null;
+  const ms = 30_000;
+  setTimeout(() => { if (clipboard.readText() === code) clipboard.clear(); }, ms);
+  return Date.now() + ms;
+}
+
+async function pasteCode(id: number, shift: boolean): Promise<CodePasteResult> {
+  const code = codes?.codeFor(id);
+  if (!code) return { ok: false, app: null, clearsAt: null, error: 'Code not found' };
+  // Tell the poller first so the write below is never captured or synced.
+  poll?.ignoreText(code);
+  mainWindow?.hide();
+  await new Promise((r) => setTimeout(r, 50));
+  await platform.paste(Buffer.from(code, 'utf8'), 'text/plain', shift || shouldForceShiftedPaste());
+  return { ok: true, app: appBeforeShow, clearsAt: scheduleCodeClear(code) };
+}
+
+function copyCode(id: number): CodePasteResult {
+  const code = codes?.codeFor(id);
+  if (!code) return { ok: false, app: null, clearsAt: null, error: 'Code not found' };
+  poll?.ignoreText(code);
+  clipboard.writeText(code);
+  return { ok: true, app: null, clearsAt: scheduleCodeClear(code) };
 }
 
 function createTray() {
@@ -303,6 +341,14 @@ app.whenReady().then(() => {
   sound = platform.createSoundPlayer(settings.soundOnCopy);
   notifier = new Notifier(settings.notificationsOnCopy);
 
+  codes = new CodesService(db);
+  registerCodesIpc(codes, {
+    paste: pasteCode,
+    copy: copyCode,
+    onChanged: () => mainWindow?.webContents.send(IPC.EVT_CODES_CHANGED),
+    screenSharing: () => screenSharing,
+  });
+
   linkPreviews = new LinkPreviews({
     db,
     enabled: () => loadSettingsFromDb().linkPreviewsEnabled,
@@ -410,7 +456,7 @@ app.whenReady().then(() => {
   // Linux: image reads leak on Chromium's X11 clipboard, so they're gated on
   // change signals (format change / GNOME owner-changed) with a slow fallback.
   // Mac/Win keep the per-tick image check.
-  const poll = startPolling(settings.pollingMs, () => incognito?.isActive() ?? false, handle, {
+  poll = startPolling(settings.pollingMs, () => incognito?.isActive() ?? false, handle, {
     imageRecheckMs: process.platform === 'linux' ? 5000 : 0,
   });
 
@@ -460,7 +506,11 @@ app.whenReady().then(() => {
     onToggleIncognito: () => incognito?.toggle(),
     onSetFocusedApp: () => {},
     onPickColor: () => { void doPickColor(); },
-    onClipboardChanged: () => poll.markChanged(),
+    onClipboardChanged: () => poll?.markChanged(),
+    onScreenSharing: (on) => {
+      screenSharing = on;
+      mainWindow?.webContents.send(IPC.EVT_SCREEN_SHARING, on);
+    },
   });
   // Install / refresh OS-level hotkey bindings. Linux writes GNOME custom-
   // keybindings (idempotent on every startup, also re-called from the

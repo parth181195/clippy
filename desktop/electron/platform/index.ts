@@ -36,6 +36,8 @@ export interface ShellIntegrationHandlers {
   onPickColor: () => void;
   /** Shell saw a new clipboard owner (GNOME extension). */
   onClipboardChanged: () => void;
+  /** Shell reports a screen cast / remote desktop session started or ended. */
+  onScreenSharing: (on: boolean) => void;
 }
 
 export interface PlatformAdapter {

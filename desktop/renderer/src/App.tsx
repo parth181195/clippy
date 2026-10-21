@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Check, EyeOff, Pipette, Settings as SettingsIcon, Star } from 'lucide-react';
+import { ArrowLeft, Check, EyeOff, Pipette, Plus, Settings as SettingsIcon, Shield, Star, Upload } from 'lucide-react';
 import { PanelLayout } from './components/PanelLayout';
 import { Kbd } from './components/Kbd';
 import { Mark } from './components/Mark';
@@ -8,6 +8,10 @@ import { Hints, type Hint } from './components/Hints';
 import { Conn, ago, type ConnChipState } from './components/Conn';
 import { Btn } from './components/Btn';
 import { Toast } from './components/Toast';
+import { CodesView, type PastedState } from './components/codes/CodesView';
+import { ImportFlow } from './components/codes/ImportFlow';
+import { ManageCodes } from './components/codes/ManageCodes';
+import { AddCode } from './components/codes/AddCode';
 import { ColorDetail } from './components/ColorDetail';
 import { SearchBar, type SearchBarHandle } from './components/SearchBar';
 import { FilterChip } from './components/FilterChip';
@@ -18,13 +22,14 @@ import type { ClipDto, ConnStatus, IncognitoState, TransferProgressEvent } from 
 import { TransferBanner } from './components/TransferBanner';
 import {
   useClipsStore,
+  useCodesStore,
   useFilterStore,
   useSelectionStore,
   useSettingsStore,
 } from './lib/store';
 import './clippy.d';
 
-type Mode = 'list' | 'settings' | 'edit' | 'pair' | 'color';
+type Mode = 'list' | 'settings' | 'edit' | 'pair' | 'color' | 'import' | 'codes-manage' | 'codes-add';
 
 const TYPES = ['text', 'image', 'link', 'code', 'color', 'emoji', 'file'] as const;
 
@@ -51,16 +56,40 @@ export function App() {
   const [multiSel, setMultiSel] = useState<Set<string>>(new Set());
   const [syncDevices, setSyncDevices] = useState<{ deviceId: string; name: string; isConnected: boolean; lastSeen: number }[]>([]);
   const [incog, setIncog] = useState<IncognitoState>({ on: false, endsAt: null });
+  // Two-factor codes: the Codes chip swaps the clip list for the codes row.
+  const codes = useCodesStore((s) => s.codes);
+  const codesNow = useCodesStore((s) => s.now);
+  const sharing = useCodesStore((s) => s.sharing);
+  const [codesView, setCodesView] = useState(false);
+  const [codeSel, setCodeSel] = useState<number | null>(null);
+  const [maskToggle, setMaskToggle] = useState<boolean | null>(null); // M: per-session override
+  const [pasted, setPasted] = useState<PastedState | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const searchRef = useRef<SearchBarHandle>(null);
 
   // 1 s clock for the incognito countdown and "synced · 2s ago" — only ticks
   // while something on screen depends on it.
   useEffect(() => {
-    if (!incog.on && conn.state !== 'connected' && conn.state !== 'disconnected') return;
+    if (!incog.on && !codesView && conn.state !== 'connected' && conn.state !== 'disconnected') return;
     const t = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(t);
-  }, [incog.on, conn.state]);
+  }, [incog.on, codesView, conn.state]);
+
+  // Codes: list on boot + on change; current codes every second while visible.
+  useEffect(() => {
+    const st = useCodesStore.getState();
+    void st.load();
+    void window.clippy.screenSharing().then(st.setSharing).catch(() => {});
+    const offCodes = window.clippy.onCodesChanged(() => { void useCodesStore.getState().load(); void useCodesStore.getState().tick(); });
+    const offShare = window.clippy.onScreenSharing((on) => useCodesStore.getState().setSharing(on));
+    return () => { offCodes(); offShare(); };
+  }, []);
+  useEffect(() => {
+    if (!codesView || mode !== 'list') return;
+    void useCodesStore.getState().tick();
+    const t = window.setInterval(() => { if (document.visibilityState === 'visible') void useCodesStore.getState().tick(); }, 1000);
+    return () => window.clearInterval(t);
+  }, [codesView, mode]);
 
   // Refresh last-sync time while connected (main doesn't push activity events).
   useEffect(() => {
@@ -198,6 +227,32 @@ export function App() {
     }
   }
 
+  const q = filter.search.trim().toLowerCase();
+  const visibleCodes = q ? codes.filter((c) => `${c.issuer} ${c.account} ${c.tags.join(' ')}`.toLowerCase().includes(q)) : codes;
+  const selCode = visibleCodes.find((c) => c.id === codeSel) ?? visibleCodes[0] ?? null;
+  const masked = sharing || (maskToggle ?? settings?.codesMask ?? false);
+
+  async function pasteCode(id: number, shift = false) {
+    const r = await window.clippy.codesPaste(id, shift);
+    if (!r.ok) { showToast(r.error ?? 'Paste failed', 'warn'); return; }
+    const next = { id, app: r.app, clearsAt: r.clearsAt };
+    setPasted(next);
+    window.setTimeout(() => setPasted((p) => (p === next ? null : p)), 8000);
+  }
+  async function copyCode(id: number) {
+    const r = await window.clippy.codesCopy(id);
+    if (!r.ok) { showToast(r.error ?? 'Copy failed', 'warn'); return; }
+    const next = { id, app: null, clearsAt: r.clearsAt };
+    setPasted(next);
+    window.setTimeout(() => setPasted((p) => (p === next ? null : p)), 8000);
+  }
+  function openCodes() {
+    setMode('list');
+    filter.setType(null);
+    filter.setFavoritesOnly(false);
+    setCodesView(true);
+  }
+
   async function toggleFavoriteSelected() {
     const c = clips[selectedIndex()];
     if (c) await toggleFavorite(c.id);
@@ -249,7 +304,33 @@ export function App() {
 
   useEffect(() => {
     async function onKey(e: KeyboardEvent) {
-      if (mode === 'edit') return;
+      if (mode === 'edit' || mode === 'import') return; // these views own their keys
+      if (mode === 'codes-manage' || mode === 'codes-add') {
+        if (e.key === 'Escape' && !(e.target instanceof HTMLInputElement)) { e.preventDefault(); setMode('list'); }
+        return;
+      }
+      if (mode === 'list' && codesView) {
+        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+        const i = selCode ? visibleCodes.indexOf(selCode) : -1;
+        const step = (d: number) => { if (visibleCodes.length) setCodeSel(visibleCodes[(Math.max(0, i) + d + visibleCodes.length) % visibleCodes.length].id); };
+        if (e.key === 'Escape') { e.preventDefault(); if (filter.search) filter.setSearch(''); else setCodesView(false); }
+        else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); step(+1); }
+        else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); step(-1); }
+        else if (e.key === 'Enter' && selCode) { e.preventDefault(); await pasteCode(selCode.id, e.shiftKey); }
+        else if (e.ctrlKey && (e.key === 'c' || e.key === 'C') && selCode) { e.preventDefault(); await copyCode(selCode.id); }
+        else if ((e.key === 'p' || e.key === 'P') && !e.ctrlKey && selCode) { e.preventDefault(); await window.clippy.codesUpdate(selCode.id, { pinned: !selCode.pinned }); void useCodesStore.getState().load(); }
+        else if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey) { e.preventDefault(); setMaskToggle(!masked); }
+        else if ((e.key === 'n' || e.key === 'N') && !e.ctrlKey) {
+          e.preventDefault();
+          if (selCode?.kind === 'hotp') { await window.clippy.codesHotpNext(selCode.id); void useCodesStore.getState().tick(); }
+          else if (codes.length === 0) setMode('codes-add');
+        }
+        else if ((e.key === 'i' || e.key === 'I') && !e.ctrlKey && codes.length === 0) { e.preventDefault(); setMode('import'); }
+        else if (e.ctrlKey && e.shiftKey && (e.key === 'I' || e.key === 'i')) { e.preventDefault(); setIncog(await window.clippy.toggleIncognito()); }
+        else if (e.key === '/') { e.preventDefault(); searchRef.current?.focus(); }
+        else if (/^[\w !@#$%^&*()\-=+[\]{};:'",.<>?]$/.test(e.key) && !e.ctrlKey) searchRef.current?.focus();
+        return;
+      }
       if (mode === 'settings') {
         if (e.key === 'Escape') {
           setMode('list');
@@ -320,7 +401,7 @@ export function App() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, clips, selectedHash, filter, multiSel]);
+  }, [mode, clips, selectedHash, filter, multiSel, codesView, codes, visibleCodes, selCode, masked]);
 
   const selectedClipForEdit = clips.find((c) => c.id === editingId) ?? null;
 
@@ -329,11 +410,18 @@ export function App() {
     edit: ['Edit clip'],
     color: ['Color', selectedClipForEdit?.preview.toUpperCase() ?? ''],
     pair: ['Pair phone'],
+    import: ['Two-factor codes', 'Import'],
+    'codes-manage': ['Two-factor codes', 'Manage'],
+    'codes-add': ['Two-factor codes', 'Add code'],
   };
   const hints: Hint[] =
     mode === 'edit' ? [[['Ctrl', '↵'], 'Save & paste'], [['Esc'], 'Cancel']]
     : mode === 'settings' ? [[['Esc'], 'Back']]
     : mode === 'color' || mode === 'pair' ? [[['Esc'], 'Back']]
+    : mode === 'import' ? [[['↵'], 'Continue'], [['Esc'], 'Back']]
+    : mode === 'codes-manage' ? [[['Alt', '↑↓'], 'Reorder'], [['F2'], 'Rename'], [['P'], 'Pin'], [['Del'], 'Delete']]
+    : mode === 'codes-add' ? [[['↵'], 'Add'], [['Esc'], 'Cancel']]
+    : codesView ? [[['↵'], 'Paste code'], [['Ctrl', 'C'], 'Copy'], [['P'], 'Pin'], [['M'], masked ? 'Unmask' : 'Mask'], ...(selCode?.kind === 'hotp' ? [[['N'], 'Next code']] as Hint[] : [])]
     : multiSel.size > 0 ? [[['↵'], 'Paste all'], [['Ctrl', 'Click'], 'Toggle'], [['Esc'], 'Clear']]
     : [[['↵'], 'Paste'], [['Ctrl', 'S'], 'Send'], [['F'], 'Favorite'], [['E'], 'Edit'], [['Ctrl', 'Click'], 'Multi'], [['/'], 'Search']];
   const connDevice = syncDevices.find((d) => d.name === conn.deviceName) ?? syncDevices[0];
@@ -364,8 +452,9 @@ export function App() {
               <FilterChip
                 label="All"
                 count={total}
-                active={filter.type === null && !filter.favoritesOnly}
+                active={!codesView && filter.type === null && !filter.favoritesOnly}
                 onClick={() => {
+                  setCodesView(false);
                   filter.setType(null);
                   filter.setFavoritesOnly(false);
                 }}
@@ -374,8 +463,15 @@ export function App() {
                 label="Favorites"
                 count={counts?.favorites ?? null}
                 icon={<Star size={13} strokeWidth={1.8} fill={filter.favoritesOnly ? 'currentColor' : 'none'} />}
-                active={filter.favoritesOnly}
-                onClick={() => filter.setFavoritesOnly(!filter.favoritesOnly)}
+                active={!codesView && filter.favoritesOnly}
+                onClick={() => { setCodesView(false); filter.setFavoritesOnly(!filter.favoritesOnly); }}
+              />
+              <FilterChip
+                label="Codes"
+                count={codes.length}
+                icon={<Shield size={13} strokeWidth={1.8} />}
+                active={codesView}
+                onClick={() => (codesView ? setCodesView(false) : openCodes())}
               />
               <span className="chip-sep" />
               {TYPES.map((t) => (
@@ -383,8 +479,8 @@ export function App() {
                   key={t}
                   label={t[0].toUpperCase() + t.slice(1)}
                   count={counts?.byType[t] ?? 0}
-                  active={filter.type === t}
-                  onClick={() => filter.setType(filter.type === t ? null : t)}
+                  active={!codesView && filter.type === t}
+                  onClick={() => { setCodesView(false); filter.setType(!codesView && filter.type === t ? null : t); }}
                 />
               ))}
             </div>
@@ -402,6 +498,12 @@ export function App() {
               ))}
             </span>
             <span className="spacer" />
+            {mode === 'codes-manage' && (
+              <span className="head-acts">
+                <Btn sm icon={Plus} kbd="N" onClick={() => setMode('codes-add')}>Add</Btn>
+                <Btn sm icon={Upload} kbd="I" onClick={() => setMode('import')}>Import</Btn>
+              </span>
+            )}
           </>
         )}
         <IconBtn
@@ -438,7 +540,30 @@ export function App() {
         </div>
       )}
       <main>
-        {mode === 'pair' ? (
+        {mode === 'import' ? (
+          <ImportFlow onOpenCodes={openCodes} onCancel={() => setMode('list')} />
+        ) : mode === 'codes-manage' ? (
+          <ManageCodes codes={codes} onChanged={() => void useCodesStore.getState().load()} />
+        ) : mode === 'codes-add' ? (
+          <AddCode onAdded={() => { void useCodesStore.getState().load(); openCodes(); }} onCancel={() => setMode('list')} />
+        ) : mode === 'list' && codesView ? (
+          <CodesView
+            codes={visibleCodes}
+            now={codesNow}
+            selectedId={selCode?.id ?? null}
+            masked={masked}
+            sharing={sharing}
+            showNext={settings?.codesShowNext ?? true}
+            pasted={pasted}
+            clockNow={now}
+            onSelect={setCodeSel}
+            onPaste={(id) => void pasteCode(id)}
+            onHotpNext={async (id) => { await window.clippy.codesHotpNext(id); void useCodesStore.getState().tick(); }}
+            onImport={() => setMode('import')}
+            onAdd={() => setMode('codes-add')}
+            onManage={() => setMode('codes-manage')}
+          />
+        ) : mode === 'pair' ? (
           <PairingView onClose={() => setMode('list')} />
         ) : mode === 'settings' ? (
           <SettingsView />
@@ -521,12 +646,15 @@ export function App() {
             onClearSearch={() => filter.setSearch('')}
             onPair={() => setMode('pair')}
             paired={conn.state !== 'unpaired'}
+            onSearchCodes={codes.length > 0 ? () => setCodesView(true) : undefined}
           />
         ) : null}
       </main>
       <footer>
         <span className="count">
-          {multiSel.size > 0 ? <><b>{multiSel.size}</b> selected</> : filtered ? <>{clips.length} of {total}</> : <>{total} items</>}
+          {(codesView && mode === 'list') || mode === 'import' || mode === 'codes-manage' || mode === 'codes-add'
+            ? <>{q && mode === 'list' ? `${visibleCodes.length} of ${codes.length}` : codes.length} code{codes.length === 1 ? '' : 's'}</>
+            : multiSel.size > 0 ? <><b>{multiSel.size}</b> selected</> : filtered ? <>{clips.length} of {total}</> : <>{total} items</>}
         </span>
         <Conn state={connState} device={conn.deviceName ?? connDevice?.name} ago={connAgo} onPair={() => setMode('pair')} />
         <span className="spacer" />
@@ -569,6 +697,7 @@ const shellCss = `
     display: flex; gap: 6px; flex: 1; overflow: hidden; min-width: 0; align-items: center;
   }
   header .chip-sep { width: 1px; height: 18px; background: var(--cm-border-subtle); flex-shrink: 0; }
+  header .head-acts { display: inline-flex; gap: 8px; margin-right: 8px; }
   header .back { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
   header .crumb { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--cm-text-secondary); min-width: 0; }
   header .crumb > span { display: inline-flex; align-items: center; gap: 8px; }

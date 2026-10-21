@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { ClipCounts, ClipDto, Settings } from '../../../electron/ipc-types';
+import type { ClipCounts, ClipDto, CodeDto, CodeNow, Settings } from '../../../electron/ipc-types';
 import '../clippy.d';
 
 interface ClipsState {
@@ -154,4 +154,35 @@ interface SelectionState {
 export const useSelectionStore = create<SelectionState>((set) => ({
   hash: null,
   setByHash: (h) => set({ hash: h }),
+}));
+
+// ── Two-factor codes ──
+
+interface CodesState {
+  codes: CodeDto[];
+  /** Current codes by id, refreshed once a second while the Codes view is open. */
+  now: Record<number, CodeNow>;
+  loaded: boolean;
+  /** GNOME reports screen sharing → codes are masked regardless of the setting. */
+  sharing: boolean;
+  load: () => Promise<void>;
+  tick: () => Promise<void>;
+  setSharing: (on: boolean) => void;
+}
+
+export const useCodesStore = create<CodesState>((set) => ({
+  codes: [],
+  now: {},
+  loaded: false,
+  sharing: false,
+  load: async () => {
+    try { set({ codes: await window.clippy.codesList(), loaded: true }); } catch { set({ loaded: true }); }
+  },
+  tick: async () => {
+    try {
+      const list = await window.clippy.codesNow();
+      set({ now: Object.fromEntries(list.map((c) => [c.id, c])) });
+    } catch {}
+  },
+  setSharing: (on) => set({ sharing: on }),
 }));

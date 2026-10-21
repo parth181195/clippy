@@ -198,6 +198,38 @@ class ClipboardWatcher {
   }
 }
 
+// Tells Clippy while the screen is being cast, remote-controlled or recorded
+// (the same Mutter controller that drives GNOME's own sharing indicator), so
+// 2FA codes can be masked automatically. Best-effort like the pushers above.
+class ScreenShareWatcher {
+  constructor() {
+    this._handles = new Set();
+    this._controller = global.backend.get_remote_access_controller?.() ?? null;
+    this._newId = this._controller?.connect('new-handle', (_c, handle) => {
+      this._handles.add(handle);
+      handle.connect('stopped', () => { this._handles.delete(handle); this._push(); });
+      this._push();
+    }) ?? 0;
+    this._push();
+  }
+
+  _push() {
+    Gio.DBus.session.call(
+      CLIPPY_DBUS_NAME, CLIPPY_DBUS_PATH, CLIPPY_DBUS_IFACE,
+      'SetScreenSharing',
+      new GLib.Variant('(b)', [this._handles.size > 0]),
+      null, Gio.DBusCallFlags.NONE, 1000, null,
+      (b, res) => { try { b.call_finish(res); } catch (_) {} }
+    );
+  }
+
+  destroy() {
+    if (this._newId && this._controller) this._controller.disconnect(this._newId);
+    this._newId = 0;
+    this._handles.clear();
+  }
+}
+
 // D-Bus service the desktop calls to synthesize Ctrl+V (or Ctrl+Shift+V) from
 // inside gnome-shell. Uses Clutter's virtual input device — Wayland-native,
 // no portal prompt. The desktop writes the target text to the system
@@ -258,6 +290,7 @@ export default class ClippyExtension extends Extension {
     Main.panel.addToStatusArea(this.uuid, this._indicator);
     this._focusPusher = new FocusedAppPusher();
     this._clipboardWatcher = new ClipboardWatcher();
+    this._shareWatcher = new ScreenShareWatcher();
     this._shellSvc = new ClippyShellService();
   }
 
@@ -266,6 +299,8 @@ export default class ClippyExtension extends Extension {
     this._shellSvc = null;
     this._clipboardWatcher?.destroy();
     this._clipboardWatcher = null;
+    this._shareWatcher?.destroy();
+    this._shareWatcher = null;
     this._focusPusher?.destroy();
     this._focusPusher = null;
     this._indicator?.destroy();

@@ -1,4 +1,4 @@
-import { Code2, Copy, File, Image, Link, Palette, Search, Smile, Smartphone, Star, Type, type LucideIcon } from 'lucide-react';
+import { Code2, Copy, File, Image, Link, Palette, Search, Shield, Smile, Smartphone, Star, Type, type LucideIcon } from 'lucide-react';
 import { LayoutCards } from '../layouts/LayoutCards';
 import { LayoutSpotlight } from '../layouts/LayoutSpotlight';
 import { LayoutSectioned } from '../layouts/LayoutSectioned';
@@ -24,6 +24,7 @@ export function PanelLayout({
   onClearSearch,
   onPair,
   paired,
+  onSearchCodes,
 }: {
   layout: 'cards' | 'spotlight' | 'sectioned' | 'mosaic';
   clips: ClipDto[];
@@ -40,12 +41,16 @@ export function PanelLayout({
   onClearSearch?: () => void;
   onPair?: () => void;
   paired?: boolean;
+  /** Offered on "no results" when the user has 2FA codes (searched separately). */
+  onSearchCodes?: () => void;
 }) {
   if (clips.length === 0) {
     if (filter.search) {
       return (
-        <EmptyState icon={Search} title={`No matches for “${filter.search}”`} hint="Try fewer words, or a different filter.">
+        <EmptyState icon={Search} title={`No matches for “${filter.search}”`}
+          hint={onSearchCodes ? 'Try fewer words, or check Codes — they’re searched separately.' : 'Try fewer words, or a different filter.'}>
           <Btn kbd="Esc" onClick={onClearSearch}>Clear search</Btn>
+          {onSearchCodes && <Btn kind="ghost" icon={Shield} onClick={onSearchCodes}>Search codes</Btn>}
         </EmptyState>
       );
     }

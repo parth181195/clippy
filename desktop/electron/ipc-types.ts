@@ -43,6 +43,12 @@ export interface Settings {
   autostart: boolean;
   windowTransparent: boolean;
   errorReporting: boolean;
+  /** 2FA: wipe the clipboard 30 s after pasting/copying a code (if it still holds it). */
+  codesClearClipboard: boolean;
+  /** 2FA: blur codes until a card is focused or hovered. */
+  codesMask: boolean;
+  /** 2FA: show the next code during the last 5 s of each period. */
+  codesShowNext: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -65,6 +71,9 @@ export const DEFAULT_SETTINGS: Settings = {
   autostart: true,
   windowTransparent: true,
   errorReporting: true,
+  codesClearClipboard: true,
+  codesMask: false,
+  codesShowNext: true,
 };
 
 // IPC channel names — used by both sides.
@@ -111,11 +120,32 @@ export const IPC = {
   incognitoState: 'incognito:state',
   toggleIncognito: 'incognito:toggle',
   getFavicon: 'clip:get-favicon',
+  // Two-factor codes
+  codesList: 'codes:list',
+  codesNow: 'codes:now',
+  codesPaste: 'codes:paste',
+  codesCopy: 'codes:copy',
+  codesHotpNext: 'codes:hotp-next',
+  codesAdd: 'codes:add',
+  codesPreviewUri: 'codes:preview-uri',
+  codesUpdate: 'codes:update',
+  codesDelete: 'codes:delete',
+  codesReorder: 'codes:reorder',
+  codesImportParse: 'codes:import-parse',
+  codesImportCommit: 'codes:import-commit',
+  codesImportCancel: 'codes:import-cancel',
+  codesDeleteImportFile: 'codes:delete-import-file',
+  codesStorage: 'codes:storage',
+  screenSharing: 'screen:sharing',
   openExternal: 'shell:open-external',
   // Events from main → renderer
   EVT_CLIP_NEW: 'evt:clip-new',
   /** An existing clip gained metadata (e.g. a link preview) — re-list. */
   EVT_CLIP_UPDATED: 'evt:clip-updated',
+  /** The code list changed (import, add, delete…). */
+  EVT_CODES_CHANGED: 'evt:codes-changed',
+  /** GNOME reports a screen cast / remote desktop session started or ended. */
+  EVT_SCREEN_SHARING: 'evt:screen-sharing',
   EVT_INCOGNITO_CHANGED: 'evt:incognito-changed',
   EVT_CONN_STATE: 'evt:conn-state',
   EVT_TRANSFER_PROGRESS: 'evt:transfer-progress',
@@ -183,4 +213,71 @@ export interface ListClipsArgs {
   contentTypeFilter?: string | null;
   favoritesOnly?: boolean;
   limit?: number;
+}
+
+export type OtpKind = 'totp' | 'hotp' | 'steam';
+
+/** A stored 2FA code — never carries the secret. */
+export interface CodeDto {
+  id: number;
+  issuer: string;
+  account: string;
+  kind: OtpKind;
+  algorithm: 'SHA1' | 'SHA256' | 'SHA512';
+  digits: number;
+  period: number;
+  counter: number;
+  pinned: boolean;
+  tags: string[];
+  note: string | null;
+  createdAt: number;
+}
+
+/** Current (and next) code for one entry, computed in main. HOTP: next is null, remaining 0. */
+export interface CodeNow {
+  id: number;
+  code: string;
+  next: string | null;
+  remaining: number;
+}
+
+export interface CodeInput {
+  issuer: string;
+  account: string;
+  secret: string;
+  kind: OtpKind;
+  algorithm: 'SHA1' | 'SHA256' | 'SHA512';
+  digits: number;
+  period: number;
+  counter?: number;
+}
+
+export interface ImportPreviewItem {
+  key: string;
+  issuer: string;
+  account: string;
+  kind: OtpKind;
+  tags: string[];
+  pinned: boolean;
+  /** Same secret + issuer + account already stored. */
+  duplicate: boolean;
+}
+
+export type ImportParseResult =
+  | { ok: true; token: string; encrypted: boolean; items: ImportPreviewItem[]; trashedSkipped: number; invalidSkipped: number }
+  | { ok: false; error: 'share-link' | 'unrecognised' | 'needs-password' | 'wrong-password' | 'empty' | 'no-keyring' | 'failed'; message: string };
+
+export interface CodesStorage {
+  /** Secrets can be encrypted with an OS keyring-backed key. */
+  ok: boolean;
+  backend: string;
+}
+
+export interface CodePasteResult {
+  ok: boolean;
+  /** App the code was pasted into, when known. */
+  app: string | null;
+  /** When the clipboard will be wiped (ms epoch), null if not scheduled. */
+  clearsAt: number | null;
+  error?: string;
 }

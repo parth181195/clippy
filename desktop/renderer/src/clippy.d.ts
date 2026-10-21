@@ -1,7 +1,7 @@
 // Types for the preload-exposed `window.clippy` API.
 // Mirror of electron/preload.ts. Keep in sync.
 
-import type { ClipActionDto, ClipCounts, ClipDto, ConnStatus, IncognitoState, ListClipsArgs, PairingResult, Settings, SyncDeviceDto, TransferProgressEvent } from '../../electron/ipc-types.js';
+import type { ClipActionDto, ClipCounts, CodeDto, CodeInput, CodeNow, CodePasteResult, CodesStorage, ImportParseResult, ClipDto, ConnStatus, IncognitoState, ListClipsArgs, PairingResult, Settings, SyncDeviceDto, TransferProgressEvent } from '../../electron/ipc-types.js';
 
 export interface ClippyApi {
   listClips(args?: ListClipsArgs): Promise<ClipDto[]>;
@@ -45,6 +45,27 @@ export interface ClippyApi {
   getFavicon(id: number): Promise<Uint8Array | null>;
   openExternal(url: string): Promise<boolean>;
   onClipUpdated(cb: (id: number) => void): () => void;
+  codesList(): Promise<CodeDto[]>;
+  codesNow(): Promise<CodeNow[]>;
+  codesStorage(): Promise<CodesStorage>;
+  codesPaste(id: number, shift?: boolean): Promise<CodePasteResult>;
+  codesCopy(id: number): Promise<CodePasteResult>;
+  codesHotpNext(id: number): Promise<string | null>;
+  codesAdd(req: { uri?: string; input?: CodeInput }): Promise<{ ok: true; id: number } | { ok: false; error: string }>;
+  codesPreviewUri(uri: string): Promise<
+    | { ok: true; issuer: string; account: string; kind: CodeDto['kind']; algorithm: CodeDto['algorithm']; digits: number; period: number; code: string; remaining: number }
+    | { ok: false; error: string }>;
+  codesUpdate(id: number, patch: { issuer?: string; account?: string; pinned?: boolean }): Promise<void>;
+  codesDelete(id: number): Promise<void>;
+  codesReorder(ids: number[]): Promise<void>;
+  codesImportParse(req: { name: string; content: string; password?: string; path?: string | null }): Promise<ImportParseResult>;
+  codesImportCommit(token: string, keys: string[]): Promise<{ ok: true; imported: number } | { ok: false; error: string }>;
+  codesImportCancel(token: string): Promise<void>;
+  codesDeleteImportFile(token: string): Promise<boolean>;
+  pathForFile(f: File): string | null;
+  screenSharing(): Promise<boolean>;
+  onScreenSharing(cb: (on: boolean) => void): () => void;
+  onCodesChanged(cb: () => void): () => void;
 }
 
 declare global {

@@ -19,6 +19,12 @@ export interface PollHandle {
    * image re-read on the next tick and switches off the periodic recheck.
    */
   markChanged: () => void;
+  /**
+   * Treat `text` as already seen: when the clipboard next shows exactly this
+   * text it's not emitted. Clippy calls this before writing a 2FA code, so the
+   * code never becomes a clip (and so is never auto-synced to a phone).
+   */
+  ignoreText: (text: string) => void;
 }
 
 export interface PollOptions {
@@ -53,6 +59,7 @@ export function startPolling(
   let shellDriven = false;
   let lastImageReadAt = 0;
   let stopped = false;
+  const ignored = new Set<string>();
   const timer = setInterval(() => {
     if (stopped || isPaused()) return;
 
@@ -60,6 +67,7 @@ export function startPolling(
       const text = reader.readText();
       if (text && text !== lastText) {
         lastText = text;
+        if (ignored.delete(text)) return;
         onEvent({ kind: 'text', content: text, mime: 'text/plain' });
       }
     } catch {}
@@ -102,6 +110,9 @@ export function startPolling(
     markChanged: () => {
       shellDriven = true;
       imageDirty = true;
+    },
+    ignoreText: (text) => {
+      ignored.add(text);
     },
   };
 }
