@@ -70,7 +70,8 @@
     "files": [
       "dist/**/*",
       "dist-electron/**/*",
-      "assets/**/*"
+      "assets/**/*",
+      "!**/node_modules/usocket/**"
     ],
     "extraResources": [
       {

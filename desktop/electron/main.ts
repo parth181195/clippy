@@ -37,6 +37,8 @@ let codes: CodesService | null = null;
 let poll: PollHandle | null = null;
 /** App that had focus when the panel was summoned — "Pasted into Firefox". */
 let appBeforeShow: string | null = null;
+/** Last non-Clippy app the GNOME extension reported focused (no subprocess on the hotkey path). */
+let lastExternalApp: string | null = null;
 /** GNOME reports an active screen cast / remote desktop session (auto-masks codes). */
 let screenSharing = false;
 /** Settings as last loaded/saved — for hot paths (poll ticks) that shouldn't hit SQLite. */
@@ -79,7 +81,7 @@ function panelBounds(position: string): { x: number; y: number; width: number; h
 /** Bring the panel up straight into the Codes view (open-codes hotkey / D-Bus). */
 function openCodesView() {
   if (!mainWindow) createWindow();
-  appBeforeShow = platform.getFocusedApp();
+  appBeforeShow = lastExternalApp;
   mainWindow?.show();
   mainWindow?.focus();
   mainWindow?.webContents.send(IPC.EVT_OPEN_CODES);
@@ -158,7 +160,7 @@ function toggleWindow() {
   if (mainWindow.isVisible() && mainWindow.isFocused()) {
     mainWindow.hide();
   } else {
-    appBeforeShow = platform.getFocusedApp();
+    appBeforeShow = lastExternalApp;
     mainWindow.show();
     mainWindow.focus();
   }
@@ -533,7 +535,7 @@ app.whenReady().then(() => {
     onHide: () => mainWindow?.hide(),
     onPasteLast: () => doPasteLast(),
     onToggleIncognito: () => incognito?.toggle(),
-    onSetFocusedApp: () => {},
+    onSetFocusedApp: (id) => { if (id && !/clippy/i.test(id)) lastExternalApp = id; },
     onPickColor: () => { void doPickColor(); },
     onClipboardChanged: () => poll?.markChanged(),
     onScreenSharing: (on) => {

@@ -1,4 +1,5 @@
 import dbus from 'dbus-next';
+import { sessionBus } from './session-bus';
 import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { app } from 'electron';
@@ -63,7 +64,7 @@ export interface AppHandlers {
 
 export async function startDbusApp(handlers: AppHandlers): Promise<void> {
   try {
-    const bus = dbus.sessionBus();
+    const bus = sessionBus();
     const iface = new ClippyAppInterface(handlers);
     bus.export(OBJECT_PATH, iface);
     await bus.requestName(BUS_NAME, 0);
