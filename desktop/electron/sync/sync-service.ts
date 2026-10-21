@@ -53,6 +53,8 @@ export class SyncService {
   private backfilledDevices = new Set<string>();
   /** Active phone sessions keyed by device_id (populated after HELLO). */
   private sessionsByDevice = new Map<string, TransportSession>();
+  /** Last envelope exchanged with any phone — drives "synced · 2s ago". */
+  private lastActivityAt: number | null = null;
 
   constructor(deps: SyncServiceDeps) {
     this.deps = deps;
@@ -60,6 +62,7 @@ export class SyncService {
 
   state_(): ConnState { return this.state; }
   pairedDeviceName(): string | null { return this.deviceName; }
+  lastSyncAt(): number | null { return this.lastActivityAt; }
 
   private setState(s: ConnState, name?: string | null) {
     if (this.state === s && this.deviceName === (name ?? this.deviceName)) return;
@@ -139,6 +142,26 @@ export class SyncService {
     }
   }
 
+  /** Stop an in-flight file transfer (either direction). */
+  cancelTransfer(transferId: string): void {
+    this.filePlugin?.cancel(transferId);
+  }
+
+  /** Forget one phone: tell it, close its sessions, drop its row. */
+  async unpairDevice(deviceId: string): Promise<void> {
+    try { await this.transport?.send(makeEnvelope('core', TYPES.UNPAIR, {}), deviceId); } catch {}
+    this.transport?.dropDevice(deviceId);
+    this.sessionsByDevice.delete(deviceId);
+    this.deps.db.raw().prepare('DELETE FROM paired_devices WHERE device_id = ?').run(deviceId);
+    if (this.loadAllPaired().length === 0) await this.stop();
+    this.refreshAggregateState();
+  }
+
+  /** Local display name for a paired phone (the phone's own name is kept). */
+  renameDevice(deviceId: string, label: string): void {
+    this.deps.db.raw().prepare('UPDATE paired_devices SET local_label = ? WHERE device_id = ?').run(label.trim() || null, deviceId);
+  }
+
   /** Unpair: drop saved device + tear down sync. */
   async unpair(): Promise<void> {
     this.deps.db.raw().prepare('DELETE FROM paired_devices').run();
@@ -183,7 +206,7 @@ export class SyncService {
       db: this.deps.db,
       isOutgoingEnabled: this.deps.isOutgoingEnabled,
       isIncomingEnabled: this.deps.isIncomingEnabled,
-      send: (env) => transport.send(env),
+      send: (env) => { this.lastActivityAt = Date.now(); return transport.send(env); },
       onRemoteClipInserted: (id) => {
         log(`remote clip inserted #${id}`);
         this.deps.onRemoteClipInserted?.(id);
@@ -191,7 +214,7 @@ export class SyncService {
     });
     this.filePlugin = new FileTransferPlugin({
       db: this.deps.db,
-      send: (env) => transport.send(env),
+      send: (env) => { this.lastActivityAt = Date.now(); return transport.send(env); },
       onRemoteClipInserted: (id) => {
         log(`remote file received → clip #${id}`);
         this.deps.onRemoteClipInserted?.(id);
@@ -223,6 +246,7 @@ export class SyncService {
 
   private async dispatch(env: Envelope, session: TransportSession): Promise<void> {
     log(`recv ${env.plugin}/${env.type} (sess=${session.id} dev=${session.deviceId ?? '?'})`);
+    this.lastActivityAt = Date.now();
     if (env.type === TYPES.HELLO) {
       const name = (env.payload['name'] as string) || 'phone';
       const deviceId = (env.payload['device_id'] as string) || 'phone';
@@ -333,6 +357,14 @@ export class SyncService {
         this.deps.db.raw()
           .prepare('UPDATE paired_devices SET last_seen = ? WHERE device_id = ?')
           .run(Date.now(), deviceId);
+        // Optional since Clippy Android 0.4 — shown on the Devices cards.
+        const os = typeof env.payload['os'] === 'string' ? (env.payload['os'] as string).slice(0, 60) : null;
+        const ver = typeof env.payload['app_version'] === 'string' ? (env.payload['app_version'] as string).slice(0, 30) : null;
+        if (os || ver) {
+          this.deps.db.raw()
+            .prepare('UPDATE paired_devices SET device_os = coalesce(?, device_os), app_version = coalesce(?, app_version) WHERE device_id = ?')
+            .run(os, ver, deviceId);
+        }
       }
 
       // Attach identity to the session + map it for targeted sends.
@@ -394,13 +426,15 @@ export class SyncService {
     isRevoked: boolean;
     isConnected: boolean;
     lastSeen: number;
+    os: string | null;
+    appVersion: string | null;
   }> {
     try {
       const rows = this.deps.db
         .raw()
         .prepare(
           `SELECT device_id, name, primary_device AS is_primary,
-                  is_revoked, last_seen, local_label
+                  is_revoked, last_seen, local_label, device_os, app_version
              FROM paired_devices
             ORDER BY primary_device DESC, last_seen DESC`
         )
@@ -411,6 +445,8 @@ export class SyncService {
         is_revoked: number;
         last_seen: number;
         local_label: string | null;
+        device_os: string | null;
+        app_version: string | null;
       }>;
       return rows.map((r) => ({
         deviceId: r.device_id,
@@ -419,6 +455,8 @@ export class SyncService {
         isRevoked: r.is_revoked === 1,
         isConnected: this.sessionsByDevice.has(r.device_id),
         lastSeen: r.last_seen,
+        os: r.device_os,
+        appVersion: r.app_version,
       }));
     } catch {
       return [];

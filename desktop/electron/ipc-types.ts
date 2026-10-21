@@ -16,6 +16,11 @@ export interface ClipDto {
   isFavorite: boolean;
   isPinned: boolean;
   createdAt: number;
+  /** Stored content size in bytes (files/images show it on the card). */
+  byteSize: number;
+  /** Fetched page title for link clips (only when link previews are on). */
+  linkTitle: string | null;
+  hasFavicon: boolean;
 }
 
 export interface Settings {
@@ -27,6 +32,10 @@ export interface Settings {
   hotkeyPanel: string;
   hotkeyPasteLast: string;
   hotkeyIncognito: string;
+  /** '' = not bound. */
+  hotkeyPickColor: string;
+  /** '' = not bound. Opens the panel straight into the Codes view. */
+  hotkeyCodes: string;
   historySize: number;
   pollingMs: number;
   soundOnCopy: boolean;
@@ -38,6 +47,16 @@ export interface Settings {
   autostart: boolean;
   windowTransparent: boolean;
   errorReporting: boolean;
+  /** 2FA: wipe the clipboard 30 s after pasting/copying a code (if it still holds it). */
+  codesClearClipboard: boolean;
+  /** 2FA: blur codes until a card is focused or hovered. */
+  codesMask: boolean;
+  /** 2FA: show the next code during the last 5 s of each period. */
+  codesShowNext: boolean;
+  /** Skip clipboard content flagged by password managers (x-kde-passwordManagerHint). */
+  skipSensitive: boolean;
+  /** Check GitHub Releases for a newer version once a day (network request). */
+  autoUpdateCheck: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -49,6 +68,8 @@ export const DEFAULT_SETTINGS: Settings = {
   hotkeyPanel: 'Ctrl+Alt+Shift+V',
   hotkeyPasteLast: 'Ctrl+Alt+V',
   hotkeyIncognito: 'Ctrl+Shift+I',
+  hotkeyPickColor: '',
+  hotkeyCodes: '',
   historySize: 500,
   pollingMs: 300,
   soundOnCopy: true,
@@ -60,6 +81,11 @@ export const DEFAULT_SETTINGS: Settings = {
   autostart: true,
   windowTransparent: true,
   errorReporting: true,
+  codesClearClipboard: true,
+  codesMask: false,
+  codesShowNext: true,
+  skipSensitive: true,
+  autoUpdateCheck: false,
 };
 
 // IPC channel names — used by both sides.
@@ -101,8 +127,50 @@ export const IPC = {
   copyText: 'clip:copy-text',
   // Theme sync
   syncTheme: 'theme:sync',
+  // Panel chrome
+  clipCounts: 'clip:counts',
+  incognitoState: 'incognito:state',
+  toggleIncognito: 'incognito:toggle',
+  getFavicon: 'clip:get-favicon',
+  // Two-factor codes
+  codesList: 'codes:list',
+  codesNow: 'codes:now',
+  codesPaste: 'codes:paste',
+  codesCopy: 'codes:copy',
+  codesHotpNext: 'codes:hotp-next',
+  codesAdd: 'codes:add',
+  codesPreviewUri: 'codes:preview-uri',
+  codesUpdate: 'codes:update',
+  codesDelete: 'codes:delete',
+  codesReorder: 'codes:reorder',
+  codesImportParse: 'codes:import-parse',
+  codesImportCommit: 'codes:import-commit',
+  codesImportCancel: 'codes:import-cancel',
+  codesDeleteImportFile: 'codes:delete-import-file',
+  codesStorage: 'codes:storage',
+  screenSharing: 'screen:sharing',
+  // Settings extras
+  clearHistory: 'clip:clear-history',
+  hotkeyConflict: 'hotkey:conflict',
+  exclusionsDetect: 'excl:detect',
+  renameDevice: 'sync:rename-device',
+  unpairDevice: 'sync:unpair-device',
+  appInfo: 'app:info',
+  checkUpdate: 'app:check-update',
+  // Multi-select + transfers
+  mergeClips: 'clip:merge',
+  cancelTransfer: 'sync:cancel-transfer',
+  openExternal: 'shell:open-external',
   // Events from main → renderer
   EVT_CLIP_NEW: 'evt:clip-new',
+  /** An existing clip gained metadata (e.g. a link preview) — re-list. */
+  EVT_CLIP_UPDATED: 'evt:clip-updated',
+  /** The code list changed (import, add, delete…). */
+  EVT_CODES_CHANGED: 'evt:codes-changed',
+  /** GNOME reports a screen cast / remote desktop session started or ended. */
+  EVT_SCREEN_SHARING: 'evt:screen-sharing',
+  /** Open-codes hotkey fired — show the Codes view. */
+  EVT_OPEN_CODES: 'evt:open-codes',
   EVT_INCOGNITO_CHANGED: 'evt:incognito-changed',
   EVT_CONN_STATE: 'evt:conn-state',
   EVT_TRANSFER_PROGRESS: 'evt:transfer-progress',
@@ -124,6 +192,21 @@ export type ConnState = 'unpaired' | 'connecting' | 'connected' | 'disconnected'
 export interface ConnStatus {
   state: ConnState;
   deviceName: string | null;
+  /** Last envelope sent to / received from any phone (ms epoch). */
+  lastSyncAt?: number | null;
+}
+
+/** Whole-history counts for the header chips (independent of the active filter). */
+export interface ClipCounts {
+  all: number;
+  favorites: number;
+  byType: Partial<Record<ContentType, number>>;
+}
+
+export interface IncognitoState {
+  on: boolean;
+  /** When auto-resume fires (ms epoch), null when off. */
+  endsAt: number | null;
 }
 
 export interface ClipActionDto {
@@ -139,6 +222,8 @@ export interface ClipActionDto {
 export interface PairingResult {
   qrSvg: string;
   shortCode: string;
+  /** The QR / code stops being accepted at this time (ms epoch). */
+  expiresAt: number;
 }
 
 export interface SyncDeviceDto {
@@ -148,6 +233,9 @@ export interface SyncDeviceDto {
   isRevoked: boolean;
   isConnected: boolean;
   lastSeen: number;
+  /** Reported by the phone in HELLO (Clippy Android ≥ 0.4). */
+  os: string | null;
+  appVersion: string | null;
 }
 
 export interface ListClipsArgs {
@@ -155,4 +243,99 @@ export interface ListClipsArgs {
   contentTypeFilter?: string | null;
   favoritesOnly?: boolean;
   limit?: number;
+}
+
+export type OtpKind = 'totp' | 'hotp' | 'steam';
+
+/** A stored 2FA code — never carries the secret. */
+export interface CodeDto {
+  id: number;
+  issuer: string;
+  account: string;
+  kind: OtpKind;
+  algorithm: 'SHA1' | 'SHA256' | 'SHA512';
+  digits: number;
+  period: number;
+  counter: number;
+  pinned: boolean;
+  tags: string[];
+  note: string | null;
+  createdAt: number;
+}
+
+/** Current (and next) code for one entry, computed in main. HOTP: next is null, remaining 0. */
+export interface CodeNow {
+  id: number;
+  code: string;
+  next: string | null;
+  remaining: number;
+}
+
+export interface CodeInput {
+  issuer: string;
+  account: string;
+  secret: string;
+  kind: OtpKind;
+  algorithm: 'SHA1' | 'SHA256' | 'SHA512';
+  digits: number;
+  period: number;
+  counter?: number;
+}
+
+export interface ImportPreviewItem {
+  key: string;
+  issuer: string;
+  account: string;
+  kind: OtpKind;
+  tags: string[];
+  pinned: boolean;
+  /** Same secret + issuer + account already stored. */
+  duplicate: boolean;
+}
+
+export type ImportParseResult =
+  | { ok: true; token: string; encrypted: boolean; items: ImportPreviewItem[]; trashedSkipped: number; invalidSkipped: number }
+  | { ok: false; error: 'share-link' | 'unrecognised' | 'needs-password' | 'wrong-password' | 'empty' | 'no-keyring' | 'failed'; message: string };
+
+export interface CodesStorage {
+  /** Secrets can be encrypted with an OS keyring-backed key. */
+  ok: boolean;
+  backend: string;
+}
+
+export interface CodePasteResult {
+  ok: boolean;
+  /** App the code was pasted into, when known. */
+  app: string | null;
+  /** When the clipboard will be wiped (ms epoch), null if not scheduled. */
+  clearsAt: number | null;
+  error?: string;
+}
+
+export interface AppInfo {
+  version: string;
+  electron: string;
+  node: string;
+  chrome: string;
+  commit: string | null;
+  platform: string;
+  /** Bundled GNOME Shell extension version + running GNOME, Linux only. */
+  shellExtension: string | null;
+  gnome: string | null;
+  dataDir: string;
+  dbBytes: number;
+  historyCount: number;
+  codesCount: number;
+  codesBackend: string;
+  phones: Array<{ name: string; appVersion: string | null }>;
+}
+
+export interface UpdateInfo {
+  ok: boolean;
+  current: string;
+  latest: string | null;
+  newer: boolean;
+  url: string | null;
+  checkedAt: number;
+  error?: string;
 }

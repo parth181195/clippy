@@ -1,11 +1,14 @@
-import { ipcMain, clipboard } from 'electron';
+import { ipcMain, clipboard, shell } from 'electron';
 import { execFile } from 'node:child_process';
+import { detectText } from './detect';
 import type { Db } from './db';
 import {
   DEFAULT_SETTINGS,
   IPC,
   type ClipActionDto,
+  type ClipCounts,
   type ClipDto,
+  type IncognitoState,
   type ListClipsArgs,
   type Settings,
 } from './ipc-types';
@@ -36,36 +39,102 @@ function rowToDto(r: any): ClipDto {
     isFavorite: r.is_favorite === 1,
     isPinned: r.is_pinned === 1,
     createdAt: r.created_at,
+    byteSize: r.byte_size ?? 0,
+    linkTitle: r.link_title ?? null,
+    hasFavicon: r.has_favicon === 1,
   };
+}
+
+/**
+ * The one settings parser (main + renderer both use it). `defaults` lets the
+ * caller supply per-OS defaults such as hotkeys for keys with no row yet.
+ */
+export function readSettings(raw: Db['raw'] extends () => infer R ? R : never, defaults: Settings = DEFAULT_SETTINGS): Settings {
+  const out: Settings = { ...defaults };
+  const rows = raw.prepare('SELECT key, value FROM settings').all() as Array<{ key: string; value: string }>;
+  for (const { key, value } of rows) applySetting(out, key, value);
+  return out;
 }
 
 export function registerIpc(opts: {
   db: Db;
+  loadSettings: () => Settings;
   onPaste: (id: number, shiftForTerminal: boolean) => Promise<void>;
   onPasteMany: (ids: number[], shiftForTerminal: boolean) => Promise<void>;
   onHidePanel: () => void;
   onShowPanel: () => void;
   onTogglePanel: () => void;
   onSettingsSaved: (next: Settings) => void;
-  onPairingBegin: (deviceName: string) => Promise<{ qrSvg: string; shortCode: string }>;
+  onPairingBegin: (deviceName: string) => Promise<{ qrSvg: string; shortCode: string; expiresAt: number }>;
   onPairingCancel: () => void;
   onUnpair: () => Promise<void>;
-  onPairingState: () => { state: string; deviceName: string | null };
+  onPairingState: () => { state: string; deviceName: string | null; lastSyncAt: number | null };
   onSendClipToPeer: (clipId: number) => Promise<string | null>;
   onSendClipToDevice: (clipId: number, deviceId: string) => Promise<void>;
   onListSyncDevices: () => Promise<unknown[]>;
   onPickColor: () => Promise<string | null>;
   onSyncTheme: (mode: string, accent: string) => void;
+  onIncognitoState: () => IncognitoState;
+  onCancelTransfer: (transferId: string) => void;
+  onToggleIncognito: () => IncognitoState;
 }): void {
   const { db, onPaste, onPasteMany, onHidePanel, onShowPanel, onTogglePanel, onSettingsSaved,
     onPairingBegin, onPairingCancel, onUnpair, onPairingState, onSendClipToPeer,
-    onSendClipToDevice, onListSyncDevices, onPickColor, onSyncTheme } = opts;
+    onSendClipToDevice, onListSyncDevices, onPickColor, onSyncTheme,
+    onIncognitoState, onToggleIncognito } = opts;
   const raw = db.raw();
+
+  ipcMain.handle(IPC.clipCounts, (): ClipCounts => {
+    const rows = raw
+      .prepare('SELECT content_type AS t, count(*) AS n, sum(is_favorite) AS f FROM clips GROUP BY content_type')
+      .all() as Array<{ t: ClipDto['contentType']; n: number; f: number }>;
+    const counts: ClipCounts = { all: 0, favorites: 0, byType: {} };
+    for (const r of rows) {
+      counts.byType[r.t] = r.n;
+      counts.all += r.n;
+      counts.favorites += r.f ?? 0;
+    }
+    return counts;
+  });
+  // Multi-select "Merge": the selected text-shaped clips (in the given order)
+  // joined by newlines become one new clip; the originals stay.
+  ipcMain.handle(IPC.mergeClips, (_e, ids: number[]): number | null => {
+    const parts: string[] = [];
+    for (const id of ids) {
+      const row = raw.prepare('SELECT content, mime FROM clips WHERE id = ?').get(id) as { content: Buffer; mime: string } | undefined;
+      if (row && row.mime.startsWith('text/')) parts.push(row.content.toString('utf8'));
+    }
+    if (parts.length < 2) return null;
+    const text = parts.join('\n');
+    return db.insertClip(detectText(text, null), Buffer.from(text, 'utf8'), 'text/plain', text.slice(0, 280), 'Clippy (merged)', Date.now()).id;
+  });
+  ipcMain.handle(IPC.cancelTransfer, (_e, transferId: string) => opts.onCancelTransfer(transferId));
+
+  ipcMain.handle(IPC.getFavicon, (_e, id: number): Buffer | null => {
+    const row = raw.prepare('SELECT favicon_png FROM link_previews WHERE clip_id = ?').get(id) as
+      | { favicon_png: Buffer | null }
+      | undefined;
+    return row?.favicon_png ?? null;
+  });
+  ipcMain.handle(IPC.openExternal, async (_e, url: string): Promise<boolean> => {
+    // Only web links — never file://, javascript:, custom schemes.
+    try {
+      const u = new URL(url.trim());
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+      await shell.openExternal(u.href);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  ipcMain.handle(IPC.incognitoState, (): IncognitoState => onIncognitoState());
+  ipcMain.handle(IPC.toggleIncognito, (): IncognitoState => onToggleIncognito());
 
   ipcMain.handle(IPC.listClips, (_e, args: ListClipsArgs = {}): ClipDto[] => {
     const params: any[] = [];
-    let sql = `SELECT id, content_type, mime, content_hash, preview, source_app, is_favorite, is_pinned, created_at
-               FROM clips WHERE 1=1`;
+    let sql = `SELECT id, content_type, mime, content_hash, preview, source_app, is_favorite, is_pinned, created_at,
+                      length(content) AS byte_size, lp.title AS link_title, (lp.favicon_png IS NOT NULL) AS has_favicon
+               FROM clips LEFT JOIN link_previews lp ON lp.clip_id = clips.id WHERE 1=1`;
     if (args.search && args.search.length > 0) {
       sql += ` AND id IN (SELECT rowid FROM clips_fts WHERE clips_fts MATCH ?)`;
       params.push(`${args.search}*`);
@@ -151,15 +220,7 @@ export function registerIpc(opts: {
     await onPaste(id, shiftForTerminal);
   });
 
-  ipcMain.handle(IPC.loadSettings, (): Settings => {
-    const out: Settings = { ...DEFAULT_SETTINGS };
-    const rows = raw.prepare('SELECT key, value FROM settings').all() as Array<{
-      key: string;
-      value: string;
-    }>;
-    for (const { key, value } of rows) applySetting(out, key, value);
-    return out;
-  });
+  ipcMain.handle(IPC.loadSettings, (): Settings => opts.loadSettings());
 
   ipcMain.handle(IPC.saveSettings, (_e, s: Settings): void => {
     const upsert = raw.prepare('INSERT OR REPLACE INTO settings(key, value) VALUES (?, ?)');
@@ -183,6 +244,13 @@ export function registerIpc(opts: {
       ['autostart', String(s.autostart)],
       ['window_transparent', String(s.windowTransparent)],
       ['error_reporting', String(s.errorReporting)],
+      ['codes_clear_clipboard', String(s.codesClearClipboard)],
+      ['codes_mask', String(s.codesMask)],
+      ['codes_show_next', String(s.codesShowNext)],
+      ['hotkey_pick_color', s.hotkeyPickColor],
+      ['hotkey_codes', s.hotkeyCodes],
+      ['skip_sensitive', String(s.skipSensitive)],
+      ['auto_update_check', String(s.autoUpdateCheck)],
     ];
     const tx = raw.transaction((rows: Array<[string, string]>) => {
       for (const [k, v] of rows) upsert.run(k, v);
@@ -287,5 +355,12 @@ function applySetting(s: Settings, key: string, value: string): void {
       break;
     case 'autostart': s.autostart = value === 'true'; break;
     case 'window_transparent': s.windowTransparent = value === 'true'; break;
+    case 'codes_clear_clipboard': s.codesClearClipboard = value === 'true'; break;
+    case 'codes_mask': s.codesMask = value === 'true'; break;
+    case 'codes_show_next': s.codesShowNext = value === 'true'; break;
+    case 'hotkey_pick_color': s.hotkeyPickColor = value; break;
+    case 'hotkey_codes': s.hotkeyCodes = value; break;
+    case 'skip_sensitive': s.skipSensitive = value === 'true'; break;
+    case 'auto_update_check': s.autoUpdateCheck = value === 'true'; break;
   }
 }

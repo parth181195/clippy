@@ -150,6 +150,15 @@ export class LanWebSocketServer implements SyncTransport {
     }
   }
 
+  /** Close every live session belonging to one device (per-device unpair). */
+  dropDevice(deviceId: string): void {
+    for (const [ws, session] of this.sessions) {
+      if (session.deviceId !== deviceId) continue;
+      try { ws.close(); } catch {}
+      this.sessions.delete(ws);
+    }
+  }
+
   async close(): Promise<void> {
     for (const ws of this.sessions.keys()) {
       try { ws.close(); } catch {}

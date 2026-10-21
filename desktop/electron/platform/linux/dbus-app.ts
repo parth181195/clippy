@@ -1,4 +1,5 @@
 import dbus from 'dbus-next';
+import { sessionBus } from './session-bus';
 import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { app } from 'electron';
@@ -29,6 +30,8 @@ class ClippyAppInterface extends dbus.interface.Interface {
   SetFocusedApp(appId: string): void { this.handlers.onSetFocusedApp(appId); }
   PickColor(): void { this.handlers.onPickColor(); log('PickColor called'); }
   ClipboardChanged(): void { this.handlers.onClipboardChanged(); }
+  SetScreenSharing(on: boolean): void { this.handlers.onScreenSharing(on); log(`SetScreenSharing ${on}`); }
+  OpenCodes(): void { this.handlers.onOpenCodes(); log('OpenCodes called'); }
 }
 
 ClippyAppInterface.configureMembers({
@@ -41,6 +44,8 @@ ClippyAppInterface.configureMembers({
     SetFocusedApp:    { inSignature: 's', outSignature: '' },
     PickColor:        { inSignature: '', outSignature: '' },
     ClipboardChanged: { inSignature: '', outSignature: '' },
+    SetScreenSharing: { inSignature: 'b', outSignature: '' },
+    OpenCodes:        { inSignature: '', outSignature: '' },
   },
 });
 
@@ -53,11 +58,13 @@ export interface AppHandlers {
   onSetFocusedApp: (appId: string) => void;
   onPickColor: () => void;
   onClipboardChanged: () => void;
+  onScreenSharing: (on: boolean) => void;
+  onOpenCodes: () => void;
 }
 
 export async function startDbusApp(handlers: AppHandlers): Promise<void> {
   try {
-    const bus = dbus.sessionBus();
+    const bus = sessionBus();
     const iface = new ClippyAppInterface(handlers);
     bus.export(OBJECT_PATH, iface);
     await bus.requestName(BUS_NAME, 0);

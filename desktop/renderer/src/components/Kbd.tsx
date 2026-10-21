@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-export function Kbd({ children, size = 'sm' }: { children: ReactNode; size?: 'xs' | 'sm' }) {
+export function Kbd({ children, size = 'md' }: { children: ReactNode; size?: 'md' | 'lg' }) {
   return (
     <>
       <span className={`cm-kbd cm-kbd-${size}`}>{children}</span>
@@ -9,15 +9,26 @@ export function Kbd({ children, size = 'sm' }: { children: ReactNode; size?: 'xs
   );
 }
 
+/** A chord rendered as adjacent keycaps: <Keys k={['Ctrl', 'S']} />. */
+export function Keys({ k, size = 'md' }: { k: string[]; size?: 'md' | 'lg' }) {
+  return (
+    <span className="cm-keys">
+      {k.map((x, i) => <Kbd key={i} size={size}>{x}</Kbd>)}
+    </span>
+  );
+}
+
 const css = `
   .cm-kbd {
     display: inline-flex; align-items: center; justify-content: center;
-    border-radius: 4px;
-    background: color-mix(in srgb, var(--cm-text) 6%, transparent);
-    color: var(--cm-text-secondary);
-    font-family: 'Geist Mono', ui-monospace, monospace;
-    font-weight: 600; line-height: 1;
+    box-sizing: border-box; white-space: nowrap;
+    padding: 0 5px; border-radius: 5px;
+    background: var(--cm-surface-raised);
+    border: 1px solid var(--cm-border-strong); border-bottom-width: 2px;
+    color: var(--cm-text);
+    font-family: var(--cm-mono); font-weight: 500; line-height: 1;
   }
-  .cm-kbd-xs { min-width: 14px; height: 15px; padding: 1px 5px; font-size: 9.5px; }
-  .cm-kbd-sm { min-width: 18px; height: 18px; padding: 2px 6px; font-size: 10.5px; }
+  .cm-kbd-md { min-width: 20px; height: 20px; font-size: 11px; }
+  .cm-kbd-lg { min-width: 24px; height: 24px; font-size: 12px; }
+  .cm-keys { display: inline-flex; gap: 3px; flex-shrink: 0; }
 `;

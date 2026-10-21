@@ -1,4 +1,5 @@
 import dbus from 'dbus-next';
+import { sessionBus } from './session-bus';
 import { app, Notification } from 'electron';
 import { cpSync, existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -90,7 +91,7 @@ export async function ensureGnomeExtension(): Promise<void> {
 
   let iface: dbus.ClientInterface;
   try {
-    const obj = await dbus.sessionBus().getProxyObject('org.gnome.Shell', '/org/gnome/Shell');
+    const obj = await sessionBus().getProxyObject('org.gnome.Shell', '/org/gnome/Shell');
     iface = obj.getInterface('org.gnome.Shell.Extensions');
   } catch {
     notifyEnable(); // no Shell D-Bus (unusual) → let the user enable it manually

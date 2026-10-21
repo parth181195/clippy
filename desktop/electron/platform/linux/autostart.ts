@@ -1,5 +1,5 @@
 import { app } from 'electron';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -37,4 +37,9 @@ Terminal=false
 NoDisplay=false
 `;
   writeFileSync(file, content, { mode: 0o644 });
+}
+
+/** Remove the login entry written by installAutostart(). */
+export function uninstallAutostart(): void {
+  rmSync(join(homedir(), '.config', 'autostart', 'clippy.desktop'), { force: true });
 }

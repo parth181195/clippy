@@ -1,4 +1,5 @@
 import dbus from 'dbus-next';
+import { sessionBus } from './session-bus';
 
 const PORTAL = 'org.freedesktop.portal.Desktop';
 const PORTAL_PATH = '/org/freedesktop/portal/desktop';
@@ -18,7 +19,7 @@ function toHex(c: number): string {
  */
 export async function pickColor(timeoutMs = 60_000): Promise<string | null> {
   try {
-    const bus = dbus.sessionBus();
+    const bus = sessionBus();
     const obj = await bus.getProxyObject(PORTAL, PORTAL_PATH);
     const screenshot = obj.getInterface(SCREENSHOT_IFACE);
 

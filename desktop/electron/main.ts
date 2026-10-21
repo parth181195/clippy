@@ -1,10 +1,10 @@
-import { app, BrowserWindow, globalShortcut, Tray, Menu, nativeImage } from 'electron';
+import { app, BrowserWindow, clipboard, globalShortcut, Tray, Menu, nativeImage } from 'electron';
 import { join } from 'node:path';
 import { appendFileSync, existsSync } from 'node:fs';
 import { Db } from './db';
-import { registerIpc } from './ipc';
-import { DEFAULT_SETTINGS, IPC, type ContentType } from './ipc-types';
-import { startPolling } from './clipboard-poll';
+import { readSettings, registerIpc } from './ipc';
+import { DEFAULT_SETTINGS, IPC, type ContentType, type Settings } from './ipc-types';
+import { startPolling, type PollHandle } from './clipboard-poll';
 import { makeHandler } from './pipeline';
 import { Notifier } from './notifications';
 import { Incognito } from './incognito';
@@ -12,6 +12,11 @@ import { SyncService } from './sync/sync-service';
 import { initSentryMain, setReportingEnabled } from './sentry';
 import { getDeviceIdentity } from './device-identity';
 import { purgeStale as purgeOutboxStale } from './sync/outbox';
+import { LinkPreviews } from './link-preview';
+import { PAIRING_QR_TTL_MS } from './sync/pairing';
+import { CodesService, registerCodesIpc } from './codes';
+import { registerExtrasIpc } from './settings-extras';
+import type { CodePasteResult } from './ipc-types';
 import { getPlatformAdapter, type SoundPlayer } from './platform';
 
 const platform = getPlatformAdapter();
@@ -27,64 +32,68 @@ let incognito: Incognito | null = null;
 let sound: SoundPlayer | null = null;
 let notifier: Notifier | null = null;
 let syncService: SyncService | null = null;
+let linkPreviews: LinkPreviews | null = null;
+let codes: CodesService | null = null;
+let poll: PollHandle | null = null;
+/** App that had focus when the panel was summoned — "Pasted into Firefox". */
+let appBeforeShow: string | null = null;
+/** Last non-Clippy app the GNOME extension reported focused (no subprocess on the hotkey path). */
+let lastExternalApp: string | null = null;
+/** GNOME reports an active screen cast / remote desktop session (auto-masks codes). */
+let screenSharing = false;
+/** Settings as last loaded/saved — for hot paths (poll ticks) that shouldn't hit SQLite. */
+let liveSettings: Settings = DEFAULT_SETTINGS;
+/** Set once hotkey registration is wired (inside whenReady). */
+let applyHotkeys: ((s: Settings) => void) | null = null;
+/** Set by createWindow: snap the panel to its configured edge. */
+let reanchorNow: (() => void) | null = null;
 
 const isDev = !app.isPackaged;
 const VITE_URL = 'http://localhost:5174';
 
-function loadSettingsFromDb() {
-  if (!db) return DEFAULT_SETTINGS;
-  const rows = db.raw().prepare('SELECT key, value FROM settings').all() as Array<{
-    key: string;
-    value: string;
-  }>;
-  const map = new Map(rows.map((r) => [r.key, r.value]));
-  return {
+function loadSettingsFromDb(): Settings {
+  // Shared parser — this used to be a second, partial copy that silently
+  // ignored auto-sync and link-preview settings (always their defaults).
+  const defaults: Settings = {
     ...DEFAULT_SETTINGS,
-    windowTransparent:
-      (map.get('window_transparent') ?? String(DEFAULT_SETTINGS.windowTransparent)) === 'true',
-    autostart: (map.get('autostart') ?? String(DEFAULT_SETTINGS.autostart)) === 'true',
-    hotkeyPanel: map.get('hotkey_panel') ?? platform.defaultHotkeys.panel,
-    hotkeyPasteLast: map.get('hotkey_paste_last') ?? platform.defaultHotkeys.pasteLast,
-    hotkeyIncognito: map.get('hotkey_incognito') ?? platform.defaultHotkeys.incognito,
-    historySize: parseInt(map.get('history_size') ?? '', 10) || DEFAULT_SETTINGS.historySize,
-    pollingMs: parseInt(map.get('polling_ms') ?? '', 10) || DEFAULT_SETTINGS.pollingMs,
-    soundOnCopy: (map.get('sound_on_copy') ?? String(DEFAULT_SETTINGS.soundOnCopy)) === 'true',
-    notificationsOnCopy:
-      (map.get('notifications_on_copy') ?? String(DEFAULT_SETTINGS.notificationsOnCopy)) === 'true',
-    incognitoAutoDisableSecs:
-      parseInt(map.get('incognito_auto_disable_secs') ?? '', 10) ||
-      DEFAULT_SETTINGS.incognitoAutoDisableSecs,
-    errorReporting:
-      (map.get('error_reporting') ?? String(DEFAULT_SETTINGS.errorReporting)) === 'true',
+    hotkeyPanel: platform.defaultHotkeys.panel,
+    hotkeyPasteLast: platform.defaultHotkeys.pasteLast,
+    hotkeyIncognito: platform.defaultHotkeys.incognito,
   };
+  return db ? readSettings(db.raw(), defaults) : defaults;
 }
 
-function bottomAnchoredXY(width: number, height: number): { x: number; y: number } {
+
+/** Panel geometry per docking edge: full-width strips top/bottom, 420 px columns left/right. */
+function panelBounds(position: string): { x: number; y: number; width: number; height: number } {
   const { screen } = require('electron') as typeof import('electron');
-  const display = screen.getPrimaryDisplay();
-  const { bounds } = display;
-  // Use bounds (full physical screen), not workArea. The panel sits flush
-  // against the bottom of the monitor (bottom corners squared).
-  const result = {
-    x: bounds.x + Math.round((bounds.width - width) / 2),
-    y: bounds.y + bounds.height - height,
-  };
-  return result;
+  const { bounds: b } = screen.getPrimaryDisplay();
+  const V = 420;
+  const H = 380;
+  switch (position) {
+    case 'top': return { x: b.x, y: b.y, width: b.width, height: H };
+    case 'left': return { x: b.x, y: b.y, width: V, height: b.height };
+    case 'right': return { x: b.x + b.width - V, y: b.y, width: V, height: b.height };
+    default: return { x: b.x, y: b.y + b.height - H, width: b.width, height: H };
+  }
+}
+
+/** Bring the panel up straight into the Codes view (open-codes hotkey / D-Bus). */
+function openCodesView() {
+  if (!mainWindow) createWindow();
+  appBeforeShow = lastExternalApp;
+  mainWindow?.show();
+  mainWindow?.focus();
+  mainWindow?.webContents.send(IPC.EVT_OPEN_CODES);
 }
 
 function createWindow() {
   const settings = loadSettingsFromDb();
-  // Full-width like Pano (Clutter.ActorAlign.FILL on the x-axis); the panel
-  // spans the entire monitor width and sits flush against the bottom.
-  const { screen } = require('electron') as typeof import('electron');
-  const display = screen.getPrimaryDisplay();
-  const W = display.bounds.width;
-  const H = 380; // bumped from design's 340 so cards (240) + body padding fit without clipping
-  const { x, y } = bottomAnchoredXY(W, H);
+  // Full-width strip like Pano (bottom/top), or a 420 px column (left/right),
+  // flush against the chosen screen edge.
+  const initial = panelBounds(settings.panelPosition);
   mainWindow = new BrowserWindow({
-    x, y,
-    width: W,
-    height: H,
+    ...initial,
     icon: join(process.cwd(), 'assets', 'icons', 'icon.png'),
     frame: false,
     transparent: settings.windowTransparent,
@@ -107,12 +116,12 @@ function createWindow() {
     if (!mainWindow) return;
     try {
       const [actualW, actualH] = mainWindow.getSize();
-      const targetW = W;
-      const targetH = H;
-      const p = bottomAnchoredXY(targetW, targetH);
+      const p = panelBounds(liveSettings.panelPosition);
+      const targetW = p.width;
+      const targetH = p.height;
       // setBounds forces both size + position in one call; setPosition alone
       // sometimes lets the WM keep an oversized width on first show.
-      mainWindow.setBounds({ x: p.x, y: p.y, width: targetW, height: targetH });
+      mainWindow.setBounds(p);
       const fs = require('node:fs') as typeof import('node:fs');
       const path = require('node:path') as typeof import('node:path');
       fs.appendFileSync(
@@ -124,6 +133,7 @@ function createWindow() {
     }
   };
 
+  reanchorNow = reanchor;
   // Re-apply on ready-to-show in case Wayland positioned it elsewhere first.
   mainWindow.once('ready-to-show', reanchor);
   // Re-anchor every time we show the window so it doesn't drift to wherever
@@ -150,9 +160,39 @@ function toggleWindow() {
   if (mainWindow.isVisible() && mainWindow.isFocused()) {
     mainWindow.hide();
   } else {
+    appBeforeShow = lastExternalApp;
     mainWindow.show();
     mainWindow.focus();
   }
+}
+
+// ── Two-factor codes: paste/copy without ever becoming a clip ──
+
+/** Wipe the clipboard 30 s from now if it still holds `code` (setting-gated). */
+function scheduleCodeClear(code: string): number | null {
+  if (!loadSettingsFromDb().codesClearClipboard) return null;
+  const ms = 30_000;
+  setTimeout(() => { if (clipboard.readText() === code) clipboard.clear(); }, ms);
+  return Date.now() + ms;
+}
+
+async function pasteCode(id: number, shift: boolean): Promise<CodePasteResult> {
+  const code = codes?.codeFor(id);
+  if (!code) return { ok: false, app: null, clearsAt: null, error: 'Code not found' };
+  // Tell the poller first so the write below is never captured or synced.
+  poll?.ignoreText(code);
+  mainWindow?.hide();
+  await new Promise((r) => setTimeout(r, 50));
+  await platform.paste(Buffer.from(code, 'utf8'), 'text/plain', shift || shouldForceShiftedPaste());
+  return { ok: true, app: appBeforeShow, clearsAt: scheduleCodeClear(code) };
+}
+
+function copyCode(id: number): CodePasteResult {
+  const code = codes?.codeFor(id);
+  if (!code) return { ok: false, app: null, clearsAt: null, error: 'Code not found' };
+  poll?.ignoreText(code);
+  clipboard.writeText(code);
+  return { ok: true, app: null, clearsAt: scheduleCodeClear(code) };
 }
 
 function createTray() {
@@ -301,6 +341,32 @@ app.whenReady().then(() => {
   sound = platform.createSoundPlayer(settings.soundOnCopy);
   notifier = new Notifier(settings.notificationsOnCopy);
 
+  codes = new CodesService(db);
+  registerCodesIpc(codes, {
+    paste: pasteCode,
+    copy: copyCode,
+    onChanged: () => mainWindow?.webContents.send(IPC.EVT_CODES_CHANGED),
+    screenSharing: () => screenSharing,
+  });
+
+  const extras = registerExtrasIpc({
+    db,
+    platform,
+    sync: () => syncService,
+    codes: () => codes,
+    settings: () => liveSettings,
+    onHistoryCleared: () => mainWindow?.webContents.send(IPC.EVT_CLIP_UPDATED, 0),
+  });
+  // Opt-in daily update check (one GitHub Releases request).
+  setTimeout(() => extras.maybeAutoCheck(), 30_000);
+  setInterval(() => extras.maybeAutoCheck(), 6 * 60 * 60 * 1000);
+
+  linkPreviews = new LinkPreviews({
+    db,
+    enabled: () => loadSettingsFromDb().linkPreviewsEnabled,
+    onUpdated: (id) => mainWindow?.webContents.send(IPC.EVT_CLIP_UPDATED, id),
+  });
+
   incognito = new Incognito(settings.incognitoAutoDisableSecs, (on) => {
     mainWindow?.webContents.send(IPC.EVT_INCOGNITO_CHANGED, on);
   });
@@ -312,10 +378,13 @@ app.whenReady().then(() => {
     isOutgoingEnabled: () => loadSettingsFromDb().autoSyncOutgoing,
     isIncomingEnabled: () => loadSettingsFromDb().autoSyncIncoming,
     onConnStateChange: (state, deviceName) => {
-      mainWindow?.webContents.send(IPC.EVT_CONN_STATE, { state, deviceName });
+      mainWindow?.webContents.send(IPC.EVT_CONN_STATE, {
+        state, deviceName, lastSyncAt: syncService?.lastSyncAt() ?? null,
+      });
     },
     onRemoteClipInserted: (id) => {
       mainWindow?.webContents.send(IPC.EVT_CLIP_NEW, id);
+      void linkPreviews?.ensure(id);
     },
     onTransferProgress: (p) => {
       mainWindow?.webContents.send(IPC.EVT_TRANSFER_PROGRESS, p);
@@ -325,30 +394,36 @@ app.whenReady().then(() => {
 
   registerIpc({
     db,
+    loadSettings: loadSettingsFromDb,
     onPaste: pasteById,
     onPasteMany: pasteManyById,
     onHidePanel: () => mainWindow?.hide(),
     onShowPanel: () => { mainWindow?.show(); mainWindow?.focus(); },
     onTogglePanel: toggleWindow,
     onSettingsSaved: (next) => {
-      platform.reinstallShellHotkeys?.({
-        panel: next.hotkeyPanel,
-        pasteLast: next.hotkeyPasteLast,
-        incognito: next.hotkeyIncognito,
-      });
+      const prev = liveSettings;
+      liveSettings = next;
+      applyHotkeys?.(next);
+      if (next.autostart !== prev.autostart) {
+        if (next.autostart) platform.installAutostart(); else platform.uninstallAutostart();
+      }
+      if (next.panelPosition !== prev.panelPosition) reanchorNow?.();
       sound?.setEnabled(next.soundOnCopy);
       notifier?.setEnabled(next.notificationsOnCopy);
       setReportingEnabled(next.errorReporting);
+      if (next.linkPreviewsEnabled) void linkPreviews?.backfill();
     },
     onPairingBegin: async (deviceName) => {
-      const r = await syncService!.beginPairing(deviceName);
-      return { qrSvg: r.qrSvg, shortCode: r.shortCode };
+      // No name given → the computer's hostname, which the phone shows.
+      const r = await syncService!.beginPairing(deviceName.trim() || require('node:os').hostname());
+      return { qrSvg: r.qrSvg, shortCode: r.shortCode, expiresAt: (r.payload.ts ?? Date.now()) + PAIRING_QR_TTL_MS };
     },
     onPairingCancel: () => syncService?.cancelPairing(),
     onUnpair: async () => { await syncService?.unpair(); },
     onPairingState: () => ({
       state: syncService?.state_() ?? 'unpaired',
       deviceName: syncService?.pairedDeviceName() ?? null,
+      lastSyncAt: syncService?.lastSyncAt() ?? null,
     }),
     onSendClipToPeer: async (clipId) => (await syncService?.sendClipToPeer(clipId)) ?? null,
     onSendClipToDevice: async (clipId, deviceId) => {
@@ -357,8 +432,15 @@ app.whenReady().then(() => {
     onListSyncDevices: async () => syncService?.listDevices() ?? [],
     onPickColor: () => doPickColor(),
     onSyncTheme: (mode, accent) => { void syncService?.sendTheme(mode, accent); },
+    onIncognitoState: () => ({ on: incognito?.isActive() ?? false, endsAt: incognito?.resumesAt() ?? null }),
+    onCancelTransfer: (id) => syncService?.cancelTransfer(id),
+    onToggleIncognito: () => {
+      incognito?.toggle();
+      return { on: incognito?.isActive() ?? false, endsAt: incognito?.resumesAt() ?? null };
+    },
   });
 
+  liveSettings = settings;
   if (settings.autostart) platform.installAutostart();
   createWindow();
   // Linux skips the Electron Tray — the GNOME shell extension is our
@@ -368,13 +450,10 @@ app.whenReady().then(() => {
   if (process.platform !== 'linux') createTray();
 
   // Wire clipboard polling pipeline
-  const excludedApps = (
-    db.raw().prepare('SELECT app_id FROM excluded_apps').all() as Array<{ app_id: string }>
-  ).map((r) => r.app_id);
   const handle = makeHandler({
     db,
-    excludedApps,
-    historySize: settings.historySize,
+    excludedApps: () => (db!.raw().prepare('SELECT app_id FROM excluded_apps').all() as Array<{ app_id: string }>).map((r) => r.app_id),
+    historySize: () => liveSettings.historySize,
     getFocusedApp: () => platform.getFocusedApp(),
     onNewClip: (id, ct) => {
       sound?.play();
@@ -386,13 +465,15 @@ app.whenReady().then(() => {
       mainWindow?.webContents.send(IPC.EVT_CLIP_NEW, id);
       // Forward to sync (silent text auto-sync to peer; files won't fire here)
       syncService?.onLocalClip(id, ct as ContentType);
+      if (ct === 'link') void linkPreviews?.ensure(id);
     },
   });
   // Linux: image reads leak on Chromium's X11 clipboard, so they're gated on
   // change signals (format change / GNOME owner-changed) with a slow fallback.
   // Mac/Win keep the per-tick image check.
-  const poll = startPolling(settings.pollingMs, () => incognito?.isActive() ?? false, handle, {
+  poll = startPolling(settings.pollingMs, () => incognito?.isActive() ?? false, handle, {
     imageRecheckMs: process.platform === 'linux' ? 5000 : 0,
+    skipSensitive: () => liveSettings.skipSensitive,
   });
 
   // Hotkeys — log to a file in userData so we can diagnose Wayland registration
@@ -414,18 +495,33 @@ app.whenReady().then(() => {
       logHk(`register ${label} ${chord} threw: ${(e as Error).message}`);
     }
   };
-  reg(settings.hotkeyPanel, toggleWindow, 'panel');
   const doPasteLast = () => {
     if (!db) return;
     const row = db.raw().prepare('SELECT id FROM clips ORDER BY created_at DESC LIMIT 1')
       .get() as { id: number } | undefined;
     if (row) pasteById(row.id, false).catch((e) => logHk('paste-last failed: ' + e));
   };
-  reg(settings.hotkeyPasteLast, doPasteLast, 'paste-last');
-  reg(settings.hotkeyIncognito, () => {
-    const on = incognito?.toggle();
-    logHk('incognito: ' + (on ? 'ON' : 'OFF'));
-  }, 'incognito');
+  // (Re)register every chord — at startup and whenever Settings change, so a
+  // rebind applies immediately on every platform.
+  applyHotkeys = (s: Settings) => {
+    globalShortcut.unregisterAll();
+    reg(s.hotkeyPanel, toggleWindow, 'panel');
+    reg(s.hotkeyPasteLast, doPasteLast, 'paste-last');
+    reg(s.hotkeyIncognito, () => {
+      const on = incognito?.toggle();
+      logHk('incognito: ' + (on ? 'ON' : 'OFF'));
+    }, 'incognito');
+    if (s.hotkeyPickColor) reg(s.hotkeyPickColor, () => { void doPickColor(); }, 'pick-color');
+    if (s.hotkeyCodes) reg(s.hotkeyCodes, openCodesView, 'codes');
+    // Linux: GNOME custom keybindings (the reliable path on Wayland). Mac/Win: no-op.
+    platform.reinstallShellHotkeys?.({
+      panel: s.hotkeyPanel,
+      pasteLast: s.hotkeyPasteLast,
+      incognito: s.hotkeyIncognito,
+      pickColor: s.hotkeyPickColor,
+      codes: s.hotkeyCodes,
+    });
+  };
 
   // Shell integration:
   //  - Linux: exposes io.clippy.App on the session bus so the GNOME extension's
@@ -439,18 +535,16 @@ app.whenReady().then(() => {
     onHide: () => mainWindow?.hide(),
     onPasteLast: () => doPasteLast(),
     onToggleIncognito: () => incognito?.toggle(),
-    onSetFocusedApp: () => {},
+    onSetFocusedApp: (id) => { if (id && !/clippy/i.test(id)) lastExternalApp = id; },
     onPickColor: () => { void doPickColor(); },
-    onClipboardChanged: () => poll.markChanged(),
+    onClipboardChanged: () => poll?.markChanged(),
+    onScreenSharing: (on) => {
+      screenSharing = on;
+      mainWindow?.webContents.send(IPC.EVT_SCREEN_SHARING, on);
+    },
+    onOpenCodes: () => openCodesView(),
   });
-  // Install / refresh OS-level hotkey bindings. Linux writes GNOME custom-
-  // keybindings (idempotent on every startup, also re-called from the
-  // saveSettings IPC handler when the user changes a chord). Mac/Win: no-op.
-  platform.reinstallShellHotkeys?.({
-    panel: settings.hotkeyPanel,
-    pasteLast: settings.hotkeyPasteLast,
-    incognito: settings.hotkeyIncognito,
-  });
+  applyHotkeys(settings);
 });
 
 app.on('will-quit', () => {

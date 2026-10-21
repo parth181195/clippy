@@ -116,6 +116,27 @@ CREATE TABLE IF NOT EXISTS outbox (
 CREATE INDEX IF NOT EXISTS idx_outbox_target
     ON outbox(target_device_id, created_at);
 
+-- Two-factor codes. secret_enc is an Electron safeStorage blob (OS keyring
+-- key); secret_fp is sha256(normalised secret) for duplicate detection.
+CREATE TABLE IF NOT EXISTS otp_codes (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    issuer      TEXT NOT NULL,
+    account     TEXT NOT NULL DEFAULT '',
+    kind        TEXT NOT NULL CHECK (kind IN ('totp','hotp','steam')),
+    algorithm   TEXT NOT NULL DEFAULT 'SHA1',
+    digits      INTEGER NOT NULL DEFAULT 6,
+    period      INTEGER NOT NULL DEFAULT 30,
+    counter     INTEGER NOT NULL DEFAULT 0,
+    secret_enc  BLOB NOT NULL,
+    secret_fp   TEXT NOT NULL,
+    pinned      INTEGER NOT NULL DEFAULT 0,
+    position    INTEGER NOT NULL DEFAULT 0,
+    tags_json   TEXT NOT NULL DEFAULT '[]',
+    note        TEXT,
+    created_at  INTEGER NOT NULL,
+    last_used_at INTEGER
+);
+
 INSERT OR IGNORE INTO excluded_apps(app_id) VALUES
     ('keepassxc'), ('bitwarden'), ('1password'), ('gnome-keyring');
 
@@ -166,12 +187,25 @@ export class Db {
       add('ALTER TABLE paired_devices ADD COLUMN dnd_window TEXT');
     if (!has('paired_devices', 'local_label'))
       add('ALTER TABLE paired_devices ADD COLUMN local_label TEXT');
+    // v0.4: phone-reported OS + app version (HELLO), shown on Devices cards.
+    if (!has('paired_devices', 'device_os'))
+      add('ALTER TABLE paired_devices ADD COLUMN device_os TEXT');
+    if (!has('paired_devices', 'app_version'))
+      add('ALTER TABLE paired_devices ADD COLUMN app_version TEXT');
 
     // Network-provenance tags on clips (source_app stays for desktop-app provenance).
     if (!has('clips', 'source_device_id'))
       add('ALTER TABLE clips ADD COLUMN source_device_id TEXT');
     if (!has('clips', 'source_device_name'))
       add('ALTER TABLE clips ADD COLUMN source_device_name TEXT');
+
+    // v0.4: exclude authenticator apps once (existing users included) so codes
+    // copied from them stop landing in history and syncing to the phone.
+    const done = this.db.prepare("SELECT value FROM settings WHERE key = 'migr_excl_authenticators'").get();
+    if (!done) {
+      this.db.exec(`INSERT OR IGNORE INTO excluded_apps(app_id) VALUES ('io.ente.auth'), ('ente_auth'), ('com.belmoussaoui.Authenticator');
+                    INSERT OR REPLACE INTO settings(key, value) VALUES ('migr_excl_authenticators', '1');`);
+    }
   }
 
   static openDefault(): Db {

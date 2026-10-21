@@ -1,5 +1,7 @@
 html, body, #app { height: 100%; margin: 0; padding: 0; background: transparent; }
-body { color: #ECECF1; font-family: 'Geist', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+body { color: #ECECF1; font-family: 'Geist', system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+  /* The bundled Geist Mono's ligatures swallow the space before "--flag". */
+  font-variant-ligatures: none; font-feature-settings: "calt" 0, "liga" 0; }
 * { box-sizing: border-box; }
 html:not([data-theme]) { color-scheme: dark; }
 

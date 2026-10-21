@@ -1,6 +1,11 @@
-import { useEffect, useState } from 'react';
-import { CornerDownLeft } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import type { ClipDto } from '../../../electron/ipc-types';
+import { Badge } from './Badge';
+import { Btn } from './Btn';
+import { SourceIcon } from './SourceIcon';
+import { relTime, sourceName } from '../lib/clipMeta';
+
+const EDITABLE = ['text', 'link', 'code', 'color', 'emoji'];
 
 export function EditPane({
   clip,
@@ -17,7 +22,8 @@ export function EditPane({
   // edit back to disk.
   const [value, setValue] = useState(clip.preview);
   const [loaded, setLoaded] = useState(false);
-  const editable = ['text', 'link', 'code', 'color', 'emoji'].includes(clip.contentType);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const editable = EDITABLE.includes(clip.contentType);
 
   useEffect(() => {
     let cancelled = false;
@@ -26,8 +32,7 @@ export function EditPane({
         const bytes = await window.clippy.getClipContent(clip.id);
         if (cancelled) return;
         // Text-shaped clips are always UTF-8 in the DB.
-        const full = new TextDecoder('utf-8').decode(bytes);
-        setValue(full);
+        setValue(new TextDecoder('utf-8').decode(bytes));
       } catch {
         // Fall back to preview; save stays gated on `loaded`.
       } finally {
@@ -38,105 +43,83 @@ export function EditPane({
   }, [clip.id]);
 
   useEffect(() => {
+    const el = ref.current;
+    if (!el || !loaded) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, [loaded]);
+
+  useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onCancel();
-      }
-      if (e.key === 'Enter' && e.ctrlKey) {
-        e.preventDefault();
-        save(true);
-      }
+      if (e.key === 'Escape') { e.preventDefault(); onCancel(); }
+      else if (e.key === 'Enter' && e.ctrlKey) { e.preventDefault(); void save(true); }
+      else if ((e.key === 's' || e.key === 'S') && e.ctrlKey) { e.preventDefault(); void save(false); }
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
 
   async function save(paste: boolean) {
-    if (!editable) return;
-    // Guard against saving the still-loading preview back over the DB.
-    if (!loaded) return;
+    if (!editable || !loaded) return;
     const newId = await window.clippy.saveEditedClip(clip.id, value);
     onSave(newId, paste);
   }
 
-  if (!editable) {
-    return (
-      <div className="not-editable">Edit not available for {clip.contentType} clips.</div>
-    );
-  }
+  if (!editable) return <div className="edit-na">Edit isn’t available for {clip.contentType} clips.</div>;
+
+  const lines = value.split('\n').length;
+  const long = lines > 1 || value.length > 120;
+  const when = relTime(clip.createdAt);
+  const app = sourceName(clip.sourceApp);
   return (
-    <div className="edit-pane">
-      <div className="head">
-        <span
-          className="badge"
-          style={{
-            background: `var(--badge-${clip.contentType}-bg)`,
-            color: `var(--badge-${clip.contentType}-fg)`,
-          }}
-        >
-          {clip.contentType.toUpperCase()}
-        </span>
-        <span className="meta">
-          {clip.sourceApp ?? ''} · {new Date(clip.createdAt).toLocaleString()}
-        </span>
+    <div className="edit">
+      <div className="main">
+        <div className="meta">
+          <Badge type={clip.contentType} />
+          <SourceIcon sourceApp={clip.sourceApp} />
+          <span>{app ? `${app} · ` : ''}copied {when === 'now' ? 'just now' : `${when} ago`}</span>
+        </div>
+        <textarea
+          ref={ref}
+          className={`box ${long ? 'long' : 'short'} ${clip.contentType === 'code' || clip.contentType === 'link' ? 'mono' : ''}`}
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          spellCheck={clip.contentType === 'text'}
+          rows={long ? undefined : 1}
+        />
+        <div className="counts">
+          <span>{value.length.toLocaleString()} chars</span>
+          <span>{lines} line{lines === 1 ? '' : 's'}</span>
+          <span>Saving adds an edited copy — the original stays in history</span>
+        </div>
       </div>
-      <textarea
-        className={clip.contentType === 'code' ? 'mono' : ''}
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-        autoFocus
-      />
-      <div className="actions">
-        <button type="button" className="cancel" onClick={onCancel}>Cancel</button>
-        <button type="button" className="save" onClick={() => save(false)} disabled={!loaded}>
-          {loaded ? 'Save' : 'Loading…'}
-        </button>
-        <button type="button" className="save-paste" onClick={() => save(true)} disabled={!loaded}>
-          Save & Paste · Ctrl+<CornerDownLeft size={11} strokeWidth={2.2} style={{ verticalAlign: '-2px' }} />
-        </button>
+      <div className="side">
+        <Btn kind="primary" full kbd="Ctrl ↵" disabled={!loaded} onClick={() => void save(true)}>{loaded ? 'Save & Paste' : 'Loading…'}</Btn>
+        <div className="pair">
+          <Btn full kbd="Ctrl S" disabled={!loaded} onClick={() => void save(false)}>Save</Btn>
+          <Btn kind="ghost" full kbd="Esc" onClick={onCancel}>Cancel</Btn>
+        </div>
       </div>
-      <style>{editCss}</style>
+      <style>{css}</style>
     </div>
   );
 }
 
-const editCss = `
-  .edit-pane {
-    display: flex; flex-direction: column; gap: 12px;
-    padding: 20px; height: 100%;
-  }
-  .edit-pane .head { display: flex; align-items: center; justify-content: space-between; }
-  .edit-pane .badge {
-    padding: 3px 7px; border-radius: 6px; font-size: 10px; font-weight: 600;
-    letter-spacing: 0.4px; text-transform: uppercase;
-  }
-  .edit-pane .meta {
-    font-size: 11px; color: var(--cm-text-tertiary);
-    font-family: 'Geist Mono', ui-monospace, monospace;
-  }
-  .edit-pane textarea {
-    flex: 1; resize: none; border-radius: 10px;
-    border: 1px solid var(--cm-border-subtle);
-    background: var(--cm-surface-sunken);
-    color: var(--cm-text); padding: 12px;
-    font-family: inherit; font-size: 14px; line-height: 1.5; outline: none;
-  }
-  .edit-pane textarea.mono { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 13px; }
-  .edit-pane textarea:focus { border-color: var(--cm-accent); }
-  .edit-pane .actions { display: flex; gap: 8px; justify-content: flex-end; }
-  .edit-pane button {
-    padding: 7px 14px; border-radius: 8px; font-family: inherit;
-    font-size: 12px; font-weight: 500; cursor: pointer;
-    border: 1px solid var(--cm-border-subtle);
-    background: transparent; color: var(--cm-text-secondary);
-  }
-  .edit-pane button.save {
-    background: var(--cm-surface-raised); color: var(--cm-text);
-    border-color: var(--cm-border-strong);
-  }
-  .edit-pane button.save-paste {
-    background: var(--cm-accent); color: white; border: none;
-  }
-  .not-editable { padding: 40px; text-align: center; color: var(--cm-text-secondary); }
+const css = `
+  .edit { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; padding: 16px 20px; box-sizing: border-box; }
+  .edit .main { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; }
+  .edit .meta { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 500; color: var(--cm-text-secondary); }
+  .edit .meta .src-icon { display: inline-flex; }
+  .edit .box { resize: none; box-sizing: border-box; padding: 12px 14px; border-radius: 10px; outline: none;
+    background: var(--cm-surface-sunken); border: 1px solid var(--cm-acc-ink); box-shadow: 0 0 0 3px color-mix(in srgb, var(--cm-accent) 15%, transparent);
+    font: 400 14px/1.55 var(--cm-font); color: var(--cm-text); }
+  :root[data-theme='light'] .edit .box { background: #fff; }
+  .edit .box.mono { font-family: var(--cm-mono); }
+  .edit .box.short { height: 48px; overflow: hidden; white-space: nowrap; }
+  .edit .box.long { flex: 1; min-height: 0; }
+  .edit .counts { display: flex; gap: 14px; font: 500 11px var(--cm-mono); color: var(--cm-text-secondary); }
+  .edit .side { display: flex; flex-direction: column; gap: 8px; justify-content: flex-end; }
+  .edit .pair { display: flex; gap: 8px; }
+  .edit .pair .cm-btn { flex: 1 1 0; width: auto; min-width: 0; }
+  .edit-na { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--cm-text-secondary); font-size: 13px; }
 `;
