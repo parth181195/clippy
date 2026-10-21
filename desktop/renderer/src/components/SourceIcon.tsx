@@ -3,6 +3,8 @@
 // arrives from the GNOME extension as a desktop-id-shaped string like
 // "firefox", "org.gnome.Terminal", "code", "slack", etc.).
 
+import { hashColor, sourceName } from '../lib/clipMeta';
+
 const APPS: Record<string, React.ReactNode> = {
   chrome: (
     <svg width="14" height="14" viewBox="0 0 14 14">
@@ -75,6 +77,19 @@ const APPS: Record<string, React.ReactNode> = {
       <path d="M4 6c2-.6 4-.5 6 .5M4 8c1.5-.4 3-.3 4.5.4M4.5 10c1-.3 2-.2 3 .3" stroke="#000" strokeWidth=".9" fill="none" strokeLinecap="round" />
     </svg>
   ),
+  ghostty: (
+    <svg width="14" height="14" viewBox="0 0 14 14">
+      <rect width="14" height="14" rx="3.5" fill="#3B3B5C" />
+      <path d="M4 4.5l2.5 2.5L4 9.5M7.5 9.5H10" stroke="#fff" strokeWidth="1.3" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
+  screenshot: (
+    <svg width="14" height="14" viewBox="0 0 14 14">
+      <rect width="14" height="14" rx="3.5" fill="#3584E4" />
+      <circle cx="7" cy="7" r="2.6" fill="none" stroke="#fff" strokeWidth="1.3" />
+      <path d="M3 5V3.5A.5.5 0 0 1 3.5 3H5M9 3h1.5a.5.5 0 0 1 .5.5V5M11 9v1.5a.5.5 0 0 1-.5.5H9M5 11H3.5a.5.5 0 0 1-.5-.5V9" stroke="#fff" strokeWidth="1" fill="none" strokeLinecap="round" />
+    </svg>
+  ),
   zed: (
     <svg width="14" height="14" viewBox="0 0 14 14">
       <rect width="14" height="14" rx="3" fill="#0A0A14" />
@@ -85,6 +100,8 @@ const APPS: Record<string, React.ReactNode> = {
 
 function matchApp(sourceApp: string): React.ReactNode | null {
   const s = sourceApp.toLowerCase();
+  if (/ghostty/.test(s)) return APPS.ghostty;
+  if (/screenshot/.test(s)) return APPS.screenshot;
   if (/chrome|chromium/.test(s)) return APPS.chrome;
   if (/firefox/.test(s)) return APPS.firefox;
   if (/terminal|gnome-terminal|kitty|alacritty|wezterm|kgx|console/.test(s)) return APPS.terminal;
@@ -99,9 +116,23 @@ function matchApp(sourceApp: string): React.ReactNode | null {
   return null;
 }
 
-export function SourceIcon({ sourceApp }: { sourceApp: string | null | undefined }) {
+/** App icon for a clip's source; falls back to a tinted initial so every clip gets one. */
+export function SourceIcon({ sourceApp, size = 14 }: { sourceApp: string | null | undefined; size?: number }) {
   if (!sourceApp) return null;
   const icon = matchApp(sourceApp);
-  if (!icon) return null;
-  return <span className="src-icon" title={sourceApp}>{icon}</span>;
+  const name = sourceName(sourceApp) ?? sourceApp;
+  if (icon) return <span className="src-icon" title={sourceApp} style={{ width: size, height: size }}>{icon}</span>;
+  return (
+    <span
+      className="src-icon"
+      title={sourceApp}
+      style={{
+        width: size, height: size, borderRadius: 4, background: hashColor(name), color: '#fff',
+        alignItems: 'center', justifyContent: 'center',
+        font: `700 ${Math.round(size * 0.6)}px var(--cm-mono)`,
+      }}
+    >
+      {name[0]?.toUpperCase()}
+    </span>
+  );
 }

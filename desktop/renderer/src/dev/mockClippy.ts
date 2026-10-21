@@ -32,22 +32,25 @@ const clip = (contentType: ContentType, preview: string, sourceApp: string | nul
   isFavorite: false,
   isPinned: false,
   createdAt: now - agoMs,
+  byteSize: new TextEncoder().encode(preview).length,
+  linkTitle: null,
+  hasFavicon: false,
   ...extra,
 });
 
 let clips: ClipDto[] = q.get('empty') ? [] : [
-  clip('link', 'https://vercel.com/blog/building-an-interactive-3d-event-badge-with-react-three-fiber', 'google-chrome', 5_000, { isPinned: true, isFavorite: true }),
-  clip('image', 'Image 214533 bytes', 'org.gnome.Screenshot', 7 * min),
-  clip('image', 'Image 1830211 bytes', 'google-chrome', 13 * min),
+  clip('link', 'https://vercel.com/blog/building-an-interactive-3d-event-badge-with-react-three-fiber', 'google-chrome', 5_000, { isPinned: true, isFavorite: true, linkTitle: 'Building an interactive 3D event badge with React Three Fiber' }),
+  clip('image', 'Image 214533 bytes', 'org.gnome.Screenshot', 7 * min, { byteSize: 214_533 }),
+  clip('image', 'Image 1830211 bytes', 'google-chrome', 13 * min, { byteSize: 1_830_211 }),
   clip('code', 'cargo build --release\n./target/release/clippy --daemon\njournalctl --user -u clippy -f', 'com.mitchellh.ghostty', 26 * min),
-  clip('link', 'https://github.com/parth181195/clippy', 'com.mitchellh.ghostty', 61 * min),
+  clip('link', 'https://github.com/parth181195/clippy', 'com.mitchellh.ghostty', 61 * min, { linkTitle: 'parth181195/clippy — LAN-only clipboard manager' }),
   clip('text', 'Live: https://clippy.parthjansari.dev\nDownloads: https://github.com/parth181195/clippy/releases', 'com.mitchellh.ghostty', 62 * min),
   clip('color', '#E95678', 'figma', 63 * min),
   clip('text', 'Electron, React, TypeScript, SQLite (desktop) · Flutter/Dart (Android) · GJS GNOME Shell extension + D-Bus · WebSocket + mDNS, libsodium encryption', 'slack', 64 * min, { isFavorite: true }),
   clip('emoji', '🫠', 'slack', 2 * 60 * min),
-  clip('file', 'gcm-linux_amd64.2.4.1.deb', 'org.gnome.Nautilus', 2 * 60 * min + 1),
+  clip('file', 'gcm-linux_amd64.2.4.1.deb', 'org.gnome.Nautilus', 2 * 60 * min + 1, { mime: 'application/vnd.debian.binary-package', byteSize: 4_812_000 }),
   clip('code', 'export async function syncClip(c: Clip) {\n  const box = await seal(c, peerKey);\n  return ws.send(box);\n}', 'code', 3 * 60 * min),
-  clip('link', 'https://docs.google.com/forms/d/e/1FAIpQLScrkFf572s/viewform', 'google-chrome', 3 * 60 * min + 1),
+  clip('link', 'https://docs.google.com/forms/d/e/1FAIpQLScrkFf572s/viewform', 'google-chrome', 3 * 60 * min + 1, { linkTitle: 'Clippy beta feedback form' }),
   clip('text', 'parth@parth-ubuntu:~/projects$ ls\nIMG_20210303_183616__01.jpg  gcm-linux_amd64.2.4.1.deb', 'org.gnome.Terminal', 4 * 60 * min),
   clip('color', '#5BC0BE', 'figma', 5 * 60 * min),
 ];
@@ -73,13 +76,44 @@ const sorted = (cs: ClipDto[]) =>
 const enc = new TextEncoder();
 const noop = async () => {};
 
+// Generated stand-ins for real screenshots: a tall phone capture and a wide web page.
+async function fakeShot(kind: 'phone' | 'web'): Promise<Uint8Array> {
+  const [w, h] = kind === 'phone' ? [1080, 2400] : [2560, 1440];
+  const cv = document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  const g = cv.getContext('2d')!;
+  if (kind === 'phone') {
+    g.fillStyle = '#111216'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#ffffffcc'; g.fillRect(90, 260, 700, 70);
+    ['#E95678', '#7C7CFF', '#5BC0BE', '#C792EA', '#FFCB6B', '#7CE8B5'].forEach((c, i) => {
+      g.fillStyle = c; g.beginPath(); g.roundRect(90, 460 + i * 260, 150, 150, 40); g.fill();
+      g.fillStyle = '#ffffff30'; g.fillRect(300, 515 + i * 260, 640, 40);
+    });
+  } else {
+    g.fillStyle = '#FAFAFC'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#6D5DF5'; g.fillRect(200, 140, w - 400, 40);
+    g.fillStyle = '#16161F'; g.font = 'bold 120px sans-serif'; g.fillText('Roda 2026 — Project brief', 200, 380);
+    g.fillStyle = '#16161F22'; g.fillRect(200, 470, 1600, 34); g.fillRect(200, 540, 1280, 34);
+    g.fillStyle = '#6D5DF522'; g.fillRect(200, 640, 1040, 420);
+    g.fillStyle = '#16161F10'; g.fillRect(1320, 640, 1040, 420);
+  }
+  const blob = await new Promise<Blob>((r) => cv.toBlob((b) => r(b!), 'image/png'));
+  return new Uint8Array(await blob.arrayBuffer());
+}
+const shots = new Map<number, Promise<Uint8Array>>();
+
 const mock: ClippyApi = {
   listClips: async (args = {}) => sorted(clips.filter((c) =>
     (!args.search || c.preview.toLowerCase().includes(args.search.toLowerCase())) &&
     (!args.contentTypeFilter || c.contentType === args.contentTypeFilter) &&
     (!args.favoritesOnly || c.isFavorite))).slice(0, args.limit ?? 500),
   getClipContent: async (id) => enc.encode(clips.find((c) => c.id === id)?.preview ?? ''),
-  getThumbnail: async () => null,
+  getThumbnail: async (id) => {
+    const c = clips.find((x) => x.id === id);
+    if (c?.contentType !== 'image') return null;
+    if (!shots.has(id)) shots.set(id, fakeShot(c.sourceApp?.includes('Screenshot') ? 'phone' : 'web'));
+    return shots.get(id)!;
+  },
   toggleFavorite: async (id) => { clips = clips.map((c) => (c.id === id ? { ...c, isFavorite: !c.isFavorite } : c)); return true; },
   togglePin: async (id) => { clips = clips.map((c) => (c.id === id ? { ...c, isPinned: !c.isPinned } : c)); return true; },
   deleteClip: async (id) => { clips = clips.filter((c) => c.id !== id); },
@@ -125,6 +159,9 @@ const mock: ClippyApi = {
     return { all: clips.length, favorites: clips.filter((c) => c.isFavorite).length, byType };
   },
   incognitoState: async () => incognito,
+  getFavicon: async () => null,
+  openExternal: async () => true,
+  onClipUpdated: () => () => {},
   toggleIncognito: async () => {
     incognito = incognito.on ? { on: false, endsAt: null } : { on: true, endsAt: Date.now() + 5 * min };
     listeners.incog.forEach((f) => f(incognito.on));

@@ -1,4 +1,4 @@
-import { ipcMain, clipboard } from 'electron';
+import { ipcMain, clipboard, shell } from 'electron';
 import { execFile } from 'node:child_process';
 import type { Db } from './db';
 import {
@@ -38,6 +38,9 @@ function rowToDto(r: any): ClipDto {
     isFavorite: r.is_favorite === 1,
     isPinned: r.is_pinned === 1,
     createdAt: r.created_at,
+    byteSize: r.byte_size ?? 0,
+    linkTitle: r.link_title ?? null,
+    hasFavicon: r.has_favicon === 1,
   };
 }
 
@@ -79,13 +82,31 @@ export function registerIpc(opts: {
     }
     return counts;
   });
+  ipcMain.handle(IPC.getFavicon, (_e, id: number): Buffer | null => {
+    const row = raw.prepare('SELECT favicon_png FROM link_previews WHERE clip_id = ?').get(id) as
+      | { favicon_png: Buffer | null }
+      | undefined;
+    return row?.favicon_png ?? null;
+  });
+  ipcMain.handle(IPC.openExternal, async (_e, url: string): Promise<boolean> => {
+    // Only web links — never file://, javascript:, custom schemes.
+    try {
+      const u = new URL(url.trim());
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+      await shell.openExternal(u.href);
+      return true;
+    } catch {
+      return false;
+    }
+  });
   ipcMain.handle(IPC.incognitoState, (): IncognitoState => onIncognitoState());
   ipcMain.handle(IPC.toggleIncognito, (): IncognitoState => onToggleIncognito());
 
   ipcMain.handle(IPC.listClips, (_e, args: ListClipsArgs = {}): ClipDto[] => {
     const params: any[] = [];
-    let sql = `SELECT id, content_type, mime, content_hash, preview, source_app, is_favorite, is_pinned, created_at
-               FROM clips WHERE 1=1`;
+    let sql = `SELECT id, content_type, mime, content_hash, preview, source_app, is_favorite, is_pinned, created_at,
+                      length(content) AS byte_size, lp.title AS link_title, (lp.favicon_png IS NOT NULL) AS has_favicon
+               FROM clips LEFT JOIN link_previews lp ON lp.clip_id = clips.id WHERE 1=1`;
     if (args.search && args.search.length > 0) {
       sql += ` AND id IN (SELECT rowid FROM clips_fts WHERE clips_fts MATCH ?)`;
       params.push(`${args.search}*`);

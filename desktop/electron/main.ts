@@ -12,6 +12,7 @@ import { SyncService } from './sync/sync-service';
 import { initSentryMain, setReportingEnabled } from './sentry';
 import { getDeviceIdentity } from './device-identity';
 import { purgeStale as purgeOutboxStale } from './sync/outbox';
+import { LinkPreviews } from './link-preview';
 import { getPlatformAdapter, type SoundPlayer } from './platform';
 
 const platform = getPlatformAdapter();
@@ -27,6 +28,7 @@ let incognito: Incognito | null = null;
 let sound: SoundPlayer | null = null;
 let notifier: Notifier | null = null;
 let syncService: SyncService | null = null;
+let linkPreviews: LinkPreviews | null = null;
 
 const isDev = !app.isPackaged;
 const VITE_URL = 'http://localhost:5174';
@@ -301,6 +303,12 @@ app.whenReady().then(() => {
   sound = platform.createSoundPlayer(settings.soundOnCopy);
   notifier = new Notifier(settings.notificationsOnCopy);
 
+  linkPreviews = new LinkPreviews({
+    db,
+    enabled: () => loadSettingsFromDb().linkPreviewsEnabled,
+    onUpdated: (id) => mainWindow?.webContents.send(IPC.EVT_CLIP_UPDATED, id),
+  });
+
   incognito = new Incognito(settings.incognitoAutoDisableSecs, (on) => {
     mainWindow?.webContents.send(IPC.EVT_INCOGNITO_CHANGED, on);
   });
@@ -318,6 +326,7 @@ app.whenReady().then(() => {
     },
     onRemoteClipInserted: (id) => {
       mainWindow?.webContents.send(IPC.EVT_CLIP_NEW, id);
+      void linkPreviews?.ensure(id);
     },
     onTransferProgress: (p) => {
       mainWindow?.webContents.send(IPC.EVT_TRANSFER_PROGRESS, p);
@@ -341,6 +350,7 @@ app.whenReady().then(() => {
       sound?.setEnabled(next.soundOnCopy);
       notifier?.setEnabled(next.notificationsOnCopy);
       setReportingEnabled(next.errorReporting);
+      if (next.linkPreviewsEnabled) void linkPreviews?.backfill();
     },
     onPairingBegin: async (deviceName) => {
       const r = await syncService!.beginPairing(deviceName);
@@ -394,6 +404,7 @@ app.whenReady().then(() => {
       mainWindow?.webContents.send(IPC.EVT_CLIP_NEW, id);
       // Forward to sync (silent text auto-sync to peer; files won't fire here)
       syncService?.onLocalClip(id, ct as ContentType);
+      if (ct === 'link') void linkPreviews?.ensure(id);
     },
   });
   // Linux: image reads leak on Chromium's X11 clipboard, so they're gated on

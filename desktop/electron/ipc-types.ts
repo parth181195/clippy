@@ -16,6 +16,11 @@ export interface ClipDto {
   isFavorite: boolean;
   isPinned: boolean;
   createdAt: number;
+  /** Stored content size in bytes (files/images show it on the card). */
+  byteSize: number;
+  /** Fetched page title for link clips (only when link previews are on). */
+  linkTitle: string | null;
+  hasFavicon: boolean;
 }
 
 export interface Settings {
@@ -105,8 +110,12 @@ export const IPC = {
   clipCounts: 'clip:counts',
   incognitoState: 'incognito:state',
   toggleIncognito: 'incognito:toggle',
+  getFavicon: 'clip:get-favicon',
+  openExternal: 'shell:open-external',
   // Events from main → renderer
   EVT_CLIP_NEW: 'evt:clip-new',
+  /** An existing clip gained metadata (e.g. a link preview) — re-list. */
+  EVT_CLIP_UPDATED: 'evt:clip-updated',
   EVT_INCOGNITO_CHANGED: 'evt:incognito-changed',
   EVT_CONN_STATE: 'evt:conn-state',
   EVT_TRANSFER_PROGRESS: 'evt:transfer-progress',

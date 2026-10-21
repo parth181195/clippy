@@ -42,6 +42,9 @@ export interface ClippyApi {
   clipCounts(): Promise<ClipCounts>;
   incognitoState(): Promise<IncognitoState>;
   toggleIncognito(): Promise<IncognitoState>;
+  getFavicon(id: number): Promise<Uint8Array | null>;
+  openExternal(url: string): Promise<boolean>;
+  onClipUpdated(cb: (id: number) => void): () => void;
 }
 
 declare global {

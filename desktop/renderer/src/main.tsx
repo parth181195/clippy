@@ -5,8 +5,9 @@ import './styles/tokens.css';
 import { initSentryRenderer } from './sentry';
 import { App } from './App';
 
-function boot() {
-  initSentryRenderer();
+function boot(mocked = false) {
+  // The mock has no Electron IPC for Sentry to talk to.
+  if (!mocked) initSentryRenderer();
 
   // Pre-apply dark theme before first paint so CSS vars resolve immediately.
   document.documentElement.dataset.theme = 'dark';
@@ -17,7 +18,7 @@ function boot() {
 
 // Plain-browser dev (no preload): stand in a mock API so the panel renders.
 if (import.meta.env.DEV && !window.clippy) {
-  void import('./dev/mockClippy').then(boot);
+  void import('./dev/mockClippy').then(() => boot(true));
 } else {
   boot();
 }

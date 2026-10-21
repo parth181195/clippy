@@ -64,6 +64,13 @@ const api = {
   clipCounts: () => ipcRenderer.invoke(IPC.clipCounts) as Promise<ClipCounts>,
   incognitoState: () => ipcRenderer.invoke(IPC.incognitoState) as Promise<IncognitoState>,
   toggleIncognito: () => ipcRenderer.invoke(IPC.toggleIncognito) as Promise<IncognitoState>,
+  getFavicon: (id: number) => ipcRenderer.invoke(IPC.getFavicon, id) as Promise<Uint8Array | null>,
+  openExternal: (url: string) => ipcRenderer.invoke(IPC.openExternal, url) as Promise<boolean>,
+  onClipUpdated: (cb: (id: number) => void) => {
+    const h = (_e: any, id: number) => cb(id);
+    ipcRenderer.on(IPC.EVT_CLIP_UPDATED, h);
+    return () => ipcRenderer.off(IPC.EVT_CLIP_UPDATED, h);
+  },
   onConnState: (cb: (s: ConnStatus) => void) => {
     const h = (_e: any, s: ConnStatus) => cb(s);
     ipcRenderer.on(IPC.EVT_CONN_STATE, h);

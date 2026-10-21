@@ -14,7 +14,7 @@ import { FilterChip } from './components/FilterChip';
 import { SettingsView } from './components/SettingsView';
 import { EditPane } from './components/EditPane';
 import { PairingView } from './components/PairingView';
-import type { ConnStatus, IncognitoState, TransferProgressEvent } from '../../electron/ipc-types';
+import type { ClipDto, ConnStatus, IncognitoState, TransferProgressEvent } from '../../electron/ipc-types';
 import { TransferBanner } from './components/TransferBanner';
 import {
   useClipsStore,
@@ -83,6 +83,11 @@ export function App() {
         if (first) setByHash(first.hash);
       });
     });
+    // A clip gained metadata (link preview fetched) — re-list in place.
+    const offUpdated = window.clippy.onClipUpdated(() => {
+      const f = useFilterStore.getState();
+      void refresh(f.search, f.type, f.favoritesOnly);
+    });
     // Incognito: hydrate, then re-query on change (event carries only on/off).
     void window.clippy.incognitoState().then(setIncog);
     const offIncog = window.clippy.onIncognitoChanged(() => {
@@ -114,7 +119,7 @@ export function App() {
         }, 1500);
       }
     });
-    return () => { offClip(); offIncog(); offConn(); offTr(); };
+    return () => { offClip(); offUpdated(); offIncog(); offConn(); offTr(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -176,6 +181,20 @@ export function App() {
       await window.clippy.pasteById(c.id, shift);
     } catch (e) {
       console.error('paste failed', e);
+    }
+  }
+
+  async function pasteClip(c: ClipDto, shift = false) {
+    try { await window.clippy.hidePanel(); } catch {}
+    await new Promise((r) => setTimeout(r, 80));
+    try { await window.clippy.pasteById(c.id, shift); } catch (e) { console.error('paste failed', e); }
+  }
+  async function openLink(c: ClipDto) {
+    if (c.contentType !== 'link') return;
+    if (await window.clippy.openExternal(c.preview)) {
+      try { await window.clippy.hidePanel(); } catch {}
+    } else {
+      showToast('Not a web link', 'warn');
     }
   }
 
@@ -283,6 +302,10 @@ export function App() {
         await togglePinSelected();
       } else if (e.key === 'Alt') {
         filter.setFavoritesOnly(!filter.favoritesOnly);
+      } else if ((e.key === 'o' || e.key === 'O') && !e.ctrlKey && !e.metaKey) {
+        const c = clips[selectedIndex()];
+        if (c?.contentType === 'link') { e.preventDefault(); await openLink(c); }
+        else searchRef.current?.focus();
       } else if (e.key === 'e' || e.key === 'E') {
         e.preventDefault();
         openEditor();
@@ -479,7 +502,7 @@ export function App() {
                 setByHash(c.hash);
                 if (['text', 'link', 'code', 'color', 'emoji'].includes(c.contentType)) {
                   setEditingId(c.id);
-                  setMode('edit');
+                  setMode(c.contentType === 'color' ? 'color' : 'edit');
                 }
               },
               onToggleFavorite: () => toggleFavorite(c.id),
@@ -492,6 +515,12 @@ export function App() {
               },
             })}
             canSend={(c) => conn.state === 'connected' && (c.contentType === 'image' || c.contentType === 'file')}
+            onPaste={(c) => void pasteClip(c)}
+            onOpen={(c) => void openLink(c)}
+            hotkeyPanel={settings.hotkeyPanel}
+            onClearSearch={() => filter.setSearch('')}
+            onPair={() => setMode('pair')}
+            paired={conn.state !== 'unpaired'}
           />
         ) : null}
       </main>

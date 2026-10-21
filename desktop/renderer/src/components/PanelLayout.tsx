@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react';
 import { Code2, Copy, File, Image, Link, Palette, Search, Smile, Smartphone, Star, Type, type LucideIcon } from 'lucide-react';
 import { LayoutCards } from '../layouts/LayoutCards';
 import { LayoutSpotlight } from '../layouts/LayoutSpotlight';
@@ -16,10 +15,11 @@ export function PanelLayout({
   density,
   filter,
   onSelect,
-  focusOverride = null,
   buildActions,
   canSend,
   multiSelected,
+  onPaste,
+  onOpen,
   hotkeyPanel,
   onClearSearch,
   onPair,
@@ -31,10 +31,11 @@ export function PanelLayout({
   density: Density;
   filter: { search: string; type: string | null; favoritesOnly: boolean };
   onSelect: (hash: string, mod?: { ctrlKey: boolean; metaKey: boolean }) => void;
-  focusOverride?: ReactNode | null;
   buildActions?: (clip: ClipDto) => ClipCardActions;
   canSend?: (clip: ClipDto) => boolean;
   multiSelected?: Set<string>;
+  onPaste?: (clip: ClipDto) => void;
+  onOpen?: (clip: ClipDto) => void;
   hotkeyPanel?: string;
   onClearSearch?: () => void;
   onPair?: () => void;
@@ -65,11 +66,12 @@ export function PanelLayout({
       </EmptyState>
     );
   }
+  const props = { clips, selectedHash, density, onSelect, buildActions, canSend, multiSelected, onPaste, onOpen, searchActive: !!filter.search };
   switch (layout) {
-    case 'cards':     return <LayoutCards   clips={clips} selectedHash={selectedHash} density={density} onSelect={onSelect} buildActions={buildActions} canSend={canSend} multiSelected={multiSelected} />;
-    case 'spotlight': return <LayoutSpotlight clips={clips} selectedHash={selectedHash} onSelect={onSelect} focusOverride={focusOverride} />;
-    case 'sectioned': return <LayoutSectioned clips={clips} selectedHash={selectedHash} onSelect={onSelect} searchActive={!!filter.search} />;
-    case 'mosaic':    return <LayoutMosaic    clips={clips} selectedHash={selectedHash} onSelect={onSelect} filterActive={!!filter.type} />;
+    case 'spotlight': return <LayoutSpotlight {...props} />;
+    case 'sectioned': return <LayoutSectioned {...props} />;
+    case 'mosaic':    return <LayoutMosaic {...props} />;
+    default:          return <LayoutCards {...props} />;
   }
 }
 
