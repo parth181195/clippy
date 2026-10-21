@@ -5,10 +5,19 @@ import './styles/tokens.css';
 import { initSentryRenderer } from './sentry';
 import { App } from './App';
 
-initSentryRenderer();
+function boot() {
+  initSentryRenderer();
 
-// Pre-apply dark theme before first paint so CSS vars resolve immediately.
-document.documentElement.dataset.theme = 'dark';
+  // Pre-apply dark theme before first paint so CSS vars resolve immediately.
+  document.documentElement.dataset.theme = 'dark';
 
-const root = createRoot(document.getElementById('app')!);
-root.render(<App />);
+  const root = createRoot(document.getElementById('app')!);
+  root.render(<App />);
+}
+
+// Plain-browser dev (no preload): stand in a mock API so the panel renders.
+if (import.meta.env.DEV && !window.clippy) {
+  void import('./dev/mockClippy').then(boot);
+} else {
+  boot();
+}

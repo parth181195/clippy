@@ -1,7 +1,7 @@
 // Types for the preload-exposed `window.clippy` API.
 // Mirror of electron/preload.ts. Keep in sync.
 
-import type { ClipActionDto, ClipDto, ConnStatus, ListClipsArgs, PairingResult, Settings, SyncDeviceDto, TransferProgressEvent } from '../../electron/ipc-types.js';
+import type { ClipActionDto, ClipCounts, ClipDto, ConnStatus, IncognitoState, ListClipsArgs, PairingResult, Settings, SyncDeviceDto, TransferProgressEvent } from '../../electron/ipc-types.js';
 
 export interface ClippyApi {
   listClips(args?: ListClipsArgs): Promise<ClipDto[]>;
@@ -39,6 +39,9 @@ export interface ClippyApi {
   pickColor(): Promise<string | null>;
   copyText(text: string): Promise<void>;
   syncTheme(mode: string, accent: string): Promise<void>;
+  clipCounts(): Promise<ClipCounts>;
+  incognitoState(): Promise<IncognitoState>;
+  toggleIncognito(): Promise<IncognitoState>;
 }
 
 declare global {

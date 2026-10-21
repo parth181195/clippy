@@ -5,7 +5,9 @@ import {
   DEFAULT_SETTINGS,
   IPC,
   type ClipActionDto,
+  type ClipCounts,
   type ClipDto,
+  type IncognitoState,
   type ListClipsArgs,
   type Settings,
 } from './ipc-types';
@@ -50,17 +52,35 @@ export function registerIpc(opts: {
   onPairingBegin: (deviceName: string) => Promise<{ qrSvg: string; shortCode: string }>;
   onPairingCancel: () => void;
   onUnpair: () => Promise<void>;
-  onPairingState: () => { state: string; deviceName: string | null };
+  onPairingState: () => { state: string; deviceName: string | null; lastSyncAt: number | null };
   onSendClipToPeer: (clipId: number) => Promise<string | null>;
   onSendClipToDevice: (clipId: number, deviceId: string) => Promise<void>;
   onListSyncDevices: () => Promise<unknown[]>;
   onPickColor: () => Promise<string | null>;
   onSyncTheme: (mode: string, accent: string) => void;
+  onIncognitoState: () => IncognitoState;
+  onToggleIncognito: () => IncognitoState;
 }): void {
   const { db, onPaste, onPasteMany, onHidePanel, onShowPanel, onTogglePanel, onSettingsSaved,
     onPairingBegin, onPairingCancel, onUnpair, onPairingState, onSendClipToPeer,
-    onSendClipToDevice, onListSyncDevices, onPickColor, onSyncTheme } = opts;
+    onSendClipToDevice, onListSyncDevices, onPickColor, onSyncTheme,
+    onIncognitoState, onToggleIncognito } = opts;
   const raw = db.raw();
+
+  ipcMain.handle(IPC.clipCounts, (): ClipCounts => {
+    const rows = raw
+      .prepare('SELECT content_type AS t, count(*) AS n, sum(is_favorite) AS f FROM clips GROUP BY content_type')
+      .all() as Array<{ t: ClipDto['contentType']; n: number; f: number }>;
+    const counts: ClipCounts = { all: 0, favorites: 0, byType: {} };
+    for (const r of rows) {
+      counts.byType[r.t] = r.n;
+      counts.all += r.n;
+      counts.favorites += r.f ?? 0;
+    }
+    return counts;
+  });
+  ipcMain.handle(IPC.incognitoState, (): IncognitoState => onIncognitoState());
+  ipcMain.handle(IPC.toggleIncognito, (): IncognitoState => onToggleIncognito());
 
   ipcMain.handle(IPC.listClips, (_e, args: ListClipsArgs = {}): ClipDto[] => {
     const params: any[] = [];

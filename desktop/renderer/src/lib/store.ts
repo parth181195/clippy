@@ -1,10 +1,13 @@
 import { create } from 'zustand';
-import type { ClipDto, Settings } from '../../../electron/ipc-types';
+import type { ClipCounts, ClipDto, Settings } from '../../../electron/ipc-types';
 import '../clippy.d';
 
 interface ClipsState {
   clips: ClipDto[];
+  /** Whole-history counts for the header chips (not affected by the active filter). */
+  counts: ClipCounts | null;
   loading: boolean;
+  refreshCounts: () => Promise<void>;
   refresh: (search?: string, contentTypeFilter?: string | null, favoritesOnly?: boolean) => Promise<void>;
   toggleFavorite: (id: number) => Promise<void>;
   togglePin: (id: number) => Promise<void>;
@@ -13,7 +16,11 @@ interface ClipsState {
 
 export const useClipsStore = create<ClipsState>((set, get) => ({
   clips: [],
+  counts: null,
   loading: false,
+  refreshCounts: async () => {
+    try { set({ counts: await window.clippy.clipCounts() }); } catch {}
+  },
   refresh: async (search, contentTypeFilter, favoritesOnly = false) => {
     set({ loading: true });
     try {
@@ -23,6 +30,7 @@ export const useClipsStore = create<ClipsState>((set, get) => ({
         favoritesOnly,
       });
       set({ clips });
+      void get().refreshCounts();
     } finally {
       set({ loading: false });
     }
@@ -32,6 +40,7 @@ export const useClipsStore = create<ClipsState>((set, get) => ({
     set({
       clips: get().clips.map((c) => (c.id === id ? { ...c, isFavorite: !c.isFavorite } : c)),
     });
+    void get().refreshCounts();
   },
   togglePin: async (id) => {
     await window.clippy.togglePin(id);
@@ -47,6 +56,7 @@ export const useClipsStore = create<ClipsState>((set, get) => ({
   delete: async (id, force = false) => {
     await window.clippy.deleteClip(id, force);
     set({ clips: get().clips.filter((c) => c.id !== id) });
+    void get().refreshCounts();
   },
 }));
 
@@ -73,6 +83,14 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   },
 }));
 
+/** Relative luminance (0–1) of a #rrggbb colour; null if unparseable. */
+function luminance(hex: string): number | null {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return null;
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16) / 255);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
 function applyTheme(s: Settings): void {
   const theme =
     s.theme === 'auto'
@@ -80,8 +98,20 @@ function applyTheme(s: Settings): void {
         ? 'dark'
         : 'light'
       : s.theme;
-  document.documentElement.dataset.theme = theme;
-  document.documentElement.style.setProperty('--cm-accent', s.accent);
+  const root = document.documentElement;
+  root.dataset.theme = theme;
+  root.style.setProperty('--cm-accent', s.accent);
+  // Accent-derived inks (v0.4 DS): when the accent is too close to the
+  // background (Bone on light), focus rings / selection borders / active
+  // icons fall back to text ink; text on an accent fill flips dark on light
+  // accents.
+  const css = getComputedStyle(root);
+  const bg = css.getPropertyValue('--cm-bg').trim();
+  const text = css.getPropertyValue('--cm-text').trim();
+  const la = luminance(s.accent);
+  const lb = luminance(bg);
+  root.style.setProperty('--cm-acc-ink', la != null && lb != null && Math.abs(la - lb) < 0.3 ? text : s.accent);
+  root.style.setProperty('--cm-on-acc', la != null && la > 0.6 ? '#16161F' : '#FFFFFF');
   // Push the resolved theme + accent to the paired phone so it matches.
   window.clippy.syncTheme?.(theme, s.accent).catch(() => {});
 }

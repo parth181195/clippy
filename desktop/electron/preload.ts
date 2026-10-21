@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { IPC, type ClipActionDto, type ClipDto, type ConnStatus, type ListClipsArgs, type PairingResult, type Settings, type TransferProgressEvent } from './ipc-types';
+import { IPC, type ClipActionDto, type ClipCounts, type ClipDto, type ConnStatus, type IncognitoState, type ListClipsArgs, type PairingResult, type Settings, type TransferProgressEvent } from './ipc-types';
 
 const api = {
   listClips: (args?: ListClipsArgs) => ipcRenderer.invoke(IPC.listClips, args ?? {}) as Promise<ClipDto[]>,
@@ -61,6 +61,9 @@ const api = {
   pickColor: () => ipcRenderer.invoke(IPC.pickColor) as Promise<string | null>,
   copyText: (text: string) => ipcRenderer.invoke(IPC.copyText, text) as Promise<void>,
   syncTheme: (mode: string, accent: string) => ipcRenderer.invoke(IPC.syncTheme, mode, accent) as Promise<void>,
+  clipCounts: () => ipcRenderer.invoke(IPC.clipCounts) as Promise<ClipCounts>,
+  incognitoState: () => ipcRenderer.invoke(IPC.incognitoState) as Promise<IncognitoState>,
+  toggleIncognito: () => ipcRenderer.invoke(IPC.toggleIncognito) as Promise<IncognitoState>,
   onConnState: (cb: (s: ConnStatus) => void) => {
     const h = (_e: any, s: ConnStatus) => cb(s);
     ipcRenderer.on(IPC.EVT_CONN_STATE, h);

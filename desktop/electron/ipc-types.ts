@@ -101,6 +101,10 @@ export const IPC = {
   copyText: 'clip:copy-text',
   // Theme sync
   syncTheme: 'theme:sync',
+  // Panel chrome
+  clipCounts: 'clip:counts',
+  incognitoState: 'incognito:state',
+  toggleIncognito: 'incognito:toggle',
   // Events from main → renderer
   EVT_CLIP_NEW: 'evt:clip-new',
   EVT_INCOGNITO_CHANGED: 'evt:incognito-changed',
@@ -124,6 +128,21 @@ export type ConnState = 'unpaired' | 'connecting' | 'connected' | 'disconnected'
 export interface ConnStatus {
   state: ConnState;
   deviceName: string | null;
+  /** Last envelope sent to / received from any phone (ms epoch). */
+  lastSyncAt?: number | null;
+}
+
+/** Whole-history counts for the header chips (independent of the active filter). */
+export interface ClipCounts {
+  all: number;
+  favorites: number;
+  byType: Partial<Record<ContentType, number>>;
+}
+
+export interface IncognitoState {
+  on: boolean;
+  /** When auto-resume fires (ms epoch), null when off. */
+  endsAt: number | null;
 }
 
 export interface ClipActionDto {

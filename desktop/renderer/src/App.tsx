@@ -1,14 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Palette, Settings as SettingsIcon, Smartphone, Star, WifiOff, Zap } from 'lucide-react';
+import { ArrowLeft, Check, EyeOff, Pipette, Settings as SettingsIcon, Star } from 'lucide-react';
 import { PanelLayout } from './components/PanelLayout';
 import { Kbd } from './components/Kbd';
+import { Mark } from './components/Mark';
+import { IconBtn } from './components/IconBtn';
+import { Hints, type Hint } from './components/Hints';
+import { Conn, ago, type ConnChipState } from './components/Conn';
+import { Btn } from './components/Btn';
+import { Toast } from './components/Toast';
 import { ColorDetail } from './components/ColorDetail';
 import { SearchBar, type SearchBarHandle } from './components/SearchBar';
 import { FilterChip } from './components/FilterChip';
 import { SettingsView } from './components/SettingsView';
 import { EditPane } from './components/EditPane';
 import { PairingView } from './components/PairingView';
-import type { ConnStatus, TransferProgressEvent } from '../../electron/ipc-types';
+import type { ConnStatus, IncognitoState, TransferProgressEvent } from '../../electron/ipc-types';
 import { TransferBanner } from './components/TransferBanner';
 import {
   useClipsStore,
@@ -28,6 +34,7 @@ export function App() {
   const toggleFavorite = useClipsStore((s) => s.toggleFavorite);
   const togglePin = useClipsStore((s) => s.togglePin);
   const deleteClip = useClipsStore((s) => s.delete);
+  const counts = useClipsStore((s) => s.counts);
 
   const settings = useSettingsStore((s) => s.s);
   const loadSettings = useSettingsStore((s) => s.load);
@@ -39,11 +46,28 @@ export function App() {
   const [mode, setMode] = useState<Mode>('list');
   const [editingId, setEditingId] = useState<number | null>(null);
   const [conn, setConn] = useState<ConnStatus>({ state: 'unpaired', deviceName: null });
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ msg: string; tone?: 'ok' | 'warn' } | null>(null);
   const [transfers, setTransfers] = useState<TransferProgressEvent[]>([]);
   const [multiSel, setMultiSel] = useState<Set<string>>(new Set());
-  const [syncDevices, setSyncDevices] = useState<{ deviceId: string; name: string; isConnected: boolean }[]>([]);
+  const [syncDevices, setSyncDevices] = useState<{ deviceId: string; name: string; isConnected: boolean; lastSeen: number }[]>([]);
+  const [incog, setIncog] = useState<IncognitoState>({ on: false, endsAt: null });
+  const [now, setNow] = useState(() => Date.now());
   const searchRef = useRef<SearchBarHandle>(null);
+
+  // 1 s clock for the incognito countdown and "synced · 2s ago" — only ticks
+  // while something on screen depends on it.
+  useEffect(() => {
+    if (!incog.on && conn.state !== 'connected' && conn.state !== 'disconnected') return;
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, [incog.on, conn.state]);
+
+  // Refresh last-sync time while connected (main doesn't push activity events).
+  useEffect(() => {
+    if (conn.state !== 'connected') return;
+    const t = window.setInterval(() => { void window.clippy.pairingState().then(setConn); }, 5000);
+    return () => window.clearInterval(t);
+  }, [conn.state]);
 
   // Initial load
   useEffect(() => {
@@ -59,6 +83,11 @@ export function App() {
         if (first) setByHash(first.hash);
       });
     });
+    // Incognito: hydrate, then re-query on change (event carries only on/off).
+    void window.clippy.incognitoState().then(setIncog);
+    const offIncog = window.clippy.onIncognitoChanged(() => {
+      void window.clippy.incognitoState().then(setIncog);
+    });
     // Hydrate + subscribe to connection-state events
     void window.clippy.pairingState().then(setConn);
     const offConn = window.clippy.onConnState((s) => {
@@ -66,12 +95,12 @@ export function App() {
       // Refresh paired-devices list whenever connection state changes — covers
       // pairings added/removed and (re)connections that flip isConnected.
       window.clippy.listSyncDevices().then((ds) =>
-        setSyncDevices(ds.map((d) => ({ deviceId: d.deviceId, name: d.name, isConnected: d.isConnected })))
+        setSyncDevices(ds.map((d) => ({ deviceId: d.deviceId, name: d.name, isConnected: d.isConnected, lastSeen: d.lastSeen })))
       ).catch(() => {});
     });
     // Initial fetch.
     window.clippy.listSyncDevices().then((ds) =>
-      setSyncDevices(ds.map((d) => ({ deviceId: d.deviceId, name: d.name, isConnected: d.isConnected })))
+      setSyncDevices(ds.map((d) => ({ deviceId: d.deviceId, name: d.name, isConnected: d.isConnected, lastSeen: d.lastSeen })))
     ).catch(() => {});
     // Transfer progress: keep up to 4 most-recent, drop done ones after 1.5s.
     const offTr = window.clippy.onTransferProgress((p) => {
@@ -85,7 +114,7 @@ export function App() {
         }, 1500);
       }
     });
-    return () => { offClip(); offConn(); offTr(); };
+    return () => { offClip(); offIncog(); offConn(); offTr(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -176,14 +205,15 @@ export function App() {
     showToast(`Sending to ${conn.deviceName ?? 'phone'}…`);
     try {
       const tid = await window.clippy.sendClipToPeer(c.id);
-      showToast(tid ? 'Sent ✓' : 'Send failed');
+      showToast(tid ? `Sent to ${conn.deviceName ?? 'phone'}` : 'Send failed', tid ? 'ok' : 'warn');
     } catch (e: any) {
-      showToast(`Send failed: ${e?.message ?? e}`);
+      showToast(`Send failed: ${e?.message ?? e}`, 'warn');
     }
   }
-  function showToast(msg: string) {
-    setToast(msg);
-    window.setTimeout(() => setToast((t) => (t === msg ? null : t)), 2400);
+  function showToast(msg: string, tone?: 'ok' | 'warn') {
+    const next = { msg, tone };
+    setToast(next);
+    window.setTimeout(() => setToast((t) => (t === next ? null : t)), 2400);
   }
   function openEditor() {
     const c = clips[selectedIndex()];
@@ -206,6 +236,12 @@ export function App() {
           setMode('list');
           e.preventDefault();
         }
+        return;
+      }
+      if ((mode === 'color' || mode === 'pair') && e.key === 'Escape') {
+        e.preventDefault();
+        setMode('list');
+        setEditingId(null);
         return;
       }
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -232,12 +268,16 @@ export function App() {
       } else if (e.key === 'Delete') {
         e.preventDefault();
         await deleteSelected(e.shiftKey);
-      } else if (e.ctrlKey && e.shiftKey && (e.key === 'S' || e.key === 's')) {
+      } else if (e.ctrlKey && (e.key === 's' || e.key === 'S')) {
+        // v0.4 key map: Ctrl S sends (Ctrl Shift S kept as an alias), F favorites.
         e.preventDefault();
         await sendSelectedToPeer();
-      } else if (e.ctrlKey && !e.shiftKey && (e.key === 's' || e.key === 'S')) {
+      } else if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         await toggleFavoriteSelected();
+      } else if (e.ctrlKey && e.shiftKey && (e.key === 'I' || e.key === 'i')) {
+        e.preventDefault();
+        setIncog(await window.clippy.toggleIncognito());
       } else if ((e.key === 'p' || e.key === 'P') && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
         await togglePinSelected();
@@ -261,79 +301,119 @@ export function App() {
 
   const selectedClipForEdit = clips.find((c) => c.id === editingId) ?? null;
 
+  const crumbs: Record<Exclude<Mode, 'list'>, string[]> = {
+    settings: ['Settings'],
+    edit: ['Edit clip'],
+    color: ['Color', selectedClipForEdit?.preview.toUpperCase() ?? ''],
+    pair: ['Pair phone'],
+  };
+  const hints: Hint[] =
+    mode === 'edit' ? [[['Ctrl', '↵'], 'Save & paste'], [['Esc'], 'Cancel']]
+    : mode === 'settings' ? [[['Esc'], 'Back']]
+    : mode === 'color' || mode === 'pair' ? [[['Esc'], 'Back']]
+    : multiSel.size > 0 ? [[['↵'], 'Paste all'], [['Ctrl', 'Click'], 'Toggle'], [['Esc'], 'Clear']]
+    : [[['↵'], 'Paste'], [['Ctrl', 'S'], 'Send'], [['F'], 'Favorite'], [['E'], 'Edit'], [['Ctrl', 'Click'], 'Multi'], [['/'], 'Search']];
+  const connDevice = syncDevices.find((d) => d.name === conn.deviceName) ?? syncDevices[0];
+  const connState: ConnChipState = incog.on ? 'paused'
+    : conn.state === 'connected' ? 'synced'
+    : conn.state === 'connecting' ? 'connecting'
+    : conn.state === 'disconnected' ? 'offline'
+    : 'unpaired';
+  const connAgo = connState === 'synced' ? ago(conn.lastSyncAt, now)
+    : connState === 'offline' ? ago(conn.lastSyncAt ?? connDevice?.lastSeen, now)
+    : null;
+  const total = counts?.all ?? clips.length;
+  const resumeIn = incog.endsAt ? Math.max(0, Math.round((incog.endsAt - now) / 1000)) : null;
+  const filtered = !!filter.search || !!filter.type || filter.favoritesOnly;
+
   return (
-    <div className="panel">
+    <div className={`panel ${incog.on ? 'incognito' : ''}`}>
       <header>
-        {mode !== 'list' && (
-          <button
-            className="back-btn"
-            onClick={() => { setMode('list'); setEditingId(null); }}
-            aria-label="Back"
-            title="Back (Esc)"
-            type="button"
-          >
-            <ArrowLeft size={16} strokeWidth={2} />
-          </button>
-        )}
-        <span className="brand">Clippy{mode !== 'list' && ` · ${mode === 'pair' ? 'Pair device' : mode === 'settings' ? 'Settings' : mode === 'color' ? 'Color' : 'Edit'}`}</span>
-        <SearchBar
-          ref={searchRef}
-          value={filter.search}
-          onChange={(v) => filter.setSearch(v)}
-        />
-        <div className="chips">
-          <FilterChip
-            label="All"
-            count={clips.length}
-            active={filter.type === null && !filter.favoritesOnly}
-            onClick={() => {
-              filter.setType(null);
-              filter.setFavoritesOnly(false);
-            }}
-          />
-          <FilterChip
-            label="Favorites"
-            count={clips.filter((c) => c.isFavorite).length}
-            icon={<Star size={12} strokeWidth={2} fill={filter.favoritesOnly ? 'currentColor' : 'none'} />}
-            active={filter.favoritesOnly}
-            onClick={() => filter.setFavoritesOnly(!filter.favoritesOnly)}
-          />
-          {TYPES.map((t) => {
-            const n = clips.filter((c) => c.contentType === t).length;
-            return (
+        {mode === 'list' ? (
+          <>
+            <span className="brand"><Mark size={18} />Clippy</span>
+            <SearchBar
+              ref={searchRef}
+              value={filter.search}
+              onChange={(v) => filter.setSearch(v)}
+            />
+            <div className="chips">
               <FilterChip
-                key={t}
-                label={t[0].toUpperCase() + t.slice(1)}
-                count={n}
-                active={filter.type === t}
-                onClick={() => filter.setType(filter.type === t ? null : t)}
+                label="All"
+                count={total}
+                active={filter.type === null && !filter.favoritesOnly}
+                onClick={() => {
+                  filter.setType(null);
+                  filter.setFavoritesOnly(false);
+                }}
               />
-            );
-          })}
-        </div>
-        <button
-          className="settings-btn"
+              <FilterChip
+                label="Favorites"
+                count={counts?.favorites ?? null}
+                icon={<Star size={13} strokeWidth={1.8} fill={filter.favoritesOnly ? 'currentColor' : 'none'} />}
+                active={filter.favoritesOnly}
+                onClick={() => filter.setFavoritesOnly(!filter.favoritesOnly)}
+              />
+              <span className="chip-sep" />
+              {TYPES.map((t) => (
+                <FilterChip
+                  key={t}
+                  label={t[0].toUpperCase() + t.slice(1)}
+                  count={counts?.byType[t] ?? 0}
+                  active={filter.type === t}
+                  onClick={() => filter.setType(filter.type === t ? null : t)}
+                />
+              ))}
+            </div>
+          </>
+        ) : (
+          <>
+            <span className="back">
+              <IconBtn icon={ArrowLeft} label="Back (Esc)" onClick={() => { setMode('list'); setEditingId(null); }} />
+              <Kbd>Esc</Kbd>
+            </span>
+            <span className="crumb">
+              <Mark size={16} />
+              {crumbs[mode].filter(Boolean).map((c, i, all) => (
+                <span key={i} className={i === all.length - 1 ? 'cur' : ''}>{i > 0 && <span className="sep">/</span>}{c}</span>
+              ))}
+            </span>
+            <span className="spacer" />
+          </>
+        )}
+        <IconBtn
+          icon={EyeOff}
+          warn={incog.on}
+          label={incog.on ? 'Resume capture (Ctrl Shift I)' : 'Incognito — pause capture (Ctrl Shift I)'}
+          onClick={async () => setIncog(await window.clippy.toggleIncognito())}
+        />
+        <IconBtn
+          icon={Pipette}
+          label="Pick a color from the screen"
           onClick={async () => {
             showToast('Pick a color from the screen…');
             try { await window.clippy.hidePanel(); } catch {}
             const hex = await window.clippy.pickColor();
-            if (hex) { try { await window.clippy.showPanel(); } catch {} showToast(`Picked ${hex.toUpperCase()}`); }
+            if (hex) { try { await window.clippy.showPanel(); } catch {} showToast(`Picked ${hex.toUpperCase()}`, 'ok'); }
           }}
-          aria-label="Pick color"
-          title="Pick a color from the screen"
-          type="button"
-        >
-          <Palette size={16} strokeWidth={2} />
-        </button>
-        <button
-          className="settings-btn"
+        />
+        <IconBtn
+          icon={SettingsIcon}
+          active={mode === 'settings'}
+          label="Settings"
           onClick={() => setMode(mode === 'settings' ? 'list' : 'settings')}
-          aria-label="Settings"
-          type="button"
-        >
-          <SettingsIcon size={16} strokeWidth={2} />
-        </button>
+        />
       </header>
+      {incog.on && (
+        <div className="incog-banner">
+          <EyeOff size={14} strokeWidth={1.8} />
+          <b>Incognito</b>
+          <span className="why">New copies aren’t saved to history or sent to your phone.</span>
+          {resumeIn != null && <span className="resume">resumes in {Math.floor(resumeIn / 60)}:{String(resumeIn % 60).padStart(2, '0')}</span>}
+          <span className="spacer" />
+          <Btn sm kbd="Ctrl ⇧ I" onClick={async () => setIncog(await window.clippy.toggleIncognito())}>Resume capture</Btn>
+        </div>
+      )}
       <main>
         {mode === 'pair' ? (
           <PairingView onClose={() => setMode('list')} />
@@ -385,13 +465,14 @@ export function App() {
                 try {
                   await window.clippy.sendClipToDevice(c.id, deviceId);
                   const dev = syncDevices.find((d) => d.deviceId === deviceId);
-                  setToast(
+                  showToast(
                     dev?.isConnected
                       ? `Sent to ${dev.name}`
-                      : `Queued for ${dev?.name ?? 'device'}`
+                      : `Queued for ${dev?.name ?? 'device'}`,
+                    'ok'
                   );
                 } catch (e) {
-                  setToast(`Send failed: ${e}`);
+                  showToast(`Send failed: ${e}`, 'warn');
                 }
               },
               onEdit: () => {
@@ -406,7 +487,7 @@ export function App() {
               onDelete: () => deleteClip(c.id, false),
               onRunAction: async (actionId) => {
                 const r = await window.clippy.actionRun(c.id, actionId);
-                if (!r.ok) showToast(`Action failed: ${r.error ?? 'unknown'}`);
+                if (!r.ok) showToast(`Action failed: ${r.error ?? 'unknown'}`, 'warn');
                 else { try { await window.clippy.hidePanel(); } catch {} }
               },
             })}
@@ -415,61 +496,21 @@ export function App() {
         ) : null}
       </main>
       <footer>
-        {multiSel.size > 0 ? (
-          <span className="multi-count">{multiSel.size} selected · <Kbd size="xs">↵</Kbd> paste all · <Kbd size="xs">Esc</Kbd> clear</span>
-        ) : (
-          <span>{clips.length} items</span>
-        )}
-        <span className="dot">·</span>
-        <ConnIndicator conn={conn} onPair={() => setMode('pair')} />
-        <span className="spacer" />
-        <span className="hints">
-          <Kbd size="xs">↵</Kbd> paste
-          <span className="dot">·</span>
-          <Kbd size="xs">⌃</Kbd>click multi
-          <span className="dot">·</span>
-          <Kbd size="xs">⇧</Kbd><Kbd size="xs">⌃</Kbd><Kbd size="xs">S</Kbd> send
+        <span className="count">
+          {multiSel.size > 0 ? <><b>{multiSel.size}</b> selected</> : filtered ? <>{clips.length} of {total}</> : <>{total} items</>}
         </span>
+        <Conn state={connState} device={conn.deviceName ?? connDevice?.name} ago={connAgo} onPair={() => setMode('pair')} />
+        <span className="spacer" />
+        <Hints items={hints} />
       </footer>
-      {toast && <div className="toast">{toast}</div>}
+      {toast && (
+        <div className="toast-slot">
+          <Toast icon={toast.tone === 'ok' ? Check : undefined} tone={toast.tone} title={toast.msg} width={380} />
+        </div>
+      )}
       <TransferBanner transfers={transfers} />
       <style>{shellCss}</style>
     </div>
-  );
-}
-
-function ConnIndicator({ conn, onPair }: { conn: ConnStatus; onPair: () => void }) {
-  if (conn.state === 'unpaired') {
-    return (
-      <span className="conn">
-        <Smartphone size={11} strokeWidth={2} />
-        No device paired ·{' '}
-        <a className="pair-link" onClick={onPair}>Pair phone <ArrowRight size={11} strokeWidth={2.2} /></a>
-      </span>
-    );
-  }
-  if (conn.state === 'connecting') {
-    return (
-      <span className="conn">
-        <Smartphone size={11} strokeWidth={2} />
-        Connecting to {conn.deviceName ?? 'phone'}…
-      </span>
-    );
-  }
-  if (conn.state === 'connected') {
-    return (
-      <span className="conn">
-        <Smartphone size={11} strokeWidth={2} />
-        <span className="dev-name">{conn.deviceName}</span>
-        <Zap size={11} strokeWidth={2.2} className="zap" />
-      </span>
-    );
-  }
-  return (
-    <span className="conn offline">
-      <WifiOff size={11} strokeWidth={2} />
-      {conn.deviceName ?? 'phone'} (offline)
-    </span>
   );
 }
 
@@ -481,64 +522,49 @@ const shellCss = `
     border-radius: var(--cm-radius-panel) var(--cm-radius-panel) 0 0;
     border: 1px solid var(--cm-border-subtle);
     border-bottom: none;
-    color: var(--cm-text); overflow: hidden;
+    color: var(--cm-text); overflow: hidden; position: relative;
+    font-family: var(--cm-font);
   }
+  .panel.incognito { border: 1.5px solid color-mix(in srgb, var(--cm-warn) 67%, transparent); border-bottom: none; }
   header {
-    display: flex; align-items: center; gap: 14px;
-    height: 48px; padding: 0 16px;
+    display: flex; align-items: center; gap: 12px;
+    height: 52px; padding: 0 14px 0 18px;
     border-bottom: 1px solid var(--cm-border-subtle); flex-shrink: 0;
     white-space: nowrap;
   }
   header .brand {
-    font-weight: 600; font-size: 13px; color: var(--cm-text);
-    letter-spacing: -0.2px; flex-shrink: 0;
+    display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0;
+    font-weight: 700; font-size: 14px; color: var(--cm-text); letter-spacing: -0.2px;
   }
   header .chips {
     display: flex; gap: 6px; flex: 1; overflow: hidden; min-width: 0; align-items: center;
   }
-  .settings-btn, .back-btn {
-    width: 32px; height: 32px; border-radius: 8px;
-    background: transparent; border: none;
-    color: var(--cm-text-secondary); cursor: pointer; font-size: 16px;
-    display: inline-flex; align-items: center; justify-content: center;
-    flex-shrink: 0;
+  header .chip-sep { width: 1px; height: 18px; background: var(--cm-border-subtle); flex-shrink: 0; }
+  header .back { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  header .crumb { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--cm-text-secondary); min-width: 0; }
+  header .crumb > span { display: inline-flex; align-items: center; gap: 8px; }
+  header .crumb .cur { color: var(--cm-text); }
+  header .crumb .sep { color: var(--cm-text-tertiary); }
+  header .spacer, footer .spacer, .incog-banner .spacer { flex: 1; }
+  .incog-banner {
+    height: 34px; flex-shrink: 0; display: flex; align-items: center; gap: 10px; padding: 0 18px;
+    background: repeating-linear-gradient(135deg,
+      color-mix(in srgb, var(--cm-warn) 11%, transparent) 0 10px,
+      color-mix(in srgb, var(--cm-warn) 7%, transparent) 10px 20px);
+    border-bottom: 1px solid color-mix(in srgb, var(--cm-warn) 33%, transparent);
+    font-size: 12.5px; font-weight: 500; color: var(--cm-warn-text);
   }
-  .settings-btn:hover, .back-btn:hover { background: var(--cm-surface-raised); color: var(--cm-text); }
-  .back-btn { font-size: 18px; }
+  .incog-banner b { font-weight: 600; }
+  .incog-banner .why { color: var(--cm-text-secondary); }
+  .incog-banner .resume { font-family: var(--cm-mono); font-size: 11.5px; }
   main { flex: 1; min-height: 0; position: relative; }
   footer {
-    height: 28px; padding: 0 20px; display: flex; align-items: center; gap: 10px;
+    height: 36px; padding: 0 18px; display: flex; align-items: center; gap: 12px;
     border-top: 1px solid var(--cm-border-subtle);
-    font-size: 11px; color: var(--cm-text-tertiary);
-    font-family: 'Geist Mono', ui-monospace, monospace;
-    background: rgba(0,0,0,.15); flex-shrink: 0;
+    background: color-mix(in srgb, var(--cm-text) 1.5%, transparent); flex-shrink: 0;
+    min-width: 0;
   }
-  footer .dot { opacity: .5; }
-  footer .spacer { flex: 1; }
-  footer .multi-count { color: var(--cm-accent); font-weight: 500; display: inline-flex; align-items: center; gap: 4px; }
-  footer .multi-count svg { vertical-align: -1px; }
-  footer .hints { opacity: .8; display: inline-flex; align-items: center; gap: 5px; }
-  footer .hints .dot { opacity: .4; }
-  footer .pair-link svg { vertical-align: -1px; }
-  footer .conn svg { vertical-align: -1px; }
-  footer .conn .dev-name { color: var(--cm-text); font-weight: 500; }
-  footer .conn .zap { color: var(--cm-accent); }
-  .toast {
-    position: fixed; bottom: 56px; left: 50%; transform: translateX(-50%);
-    background: var(--cm-surface-raised); color: var(--cm-text);
-    border: 1px solid var(--cm-border-strong); padding: 8px 14px;
-    border-radius: 999px; font-size: 12px; font-weight: 500;
-    box-shadow: 0 4px 12px rgba(0,0,0,.35); z-index: 9999;
-    animation: toast-in 150ms ease-out;
-  }
-  @keyframes toast-in {
-    from { opacity: 0; transform: translateX(-50%) translateY(6px); }
-    to   { opacity: 1; transform: translateX(-50%) translateY(0); }
-  }
-  footer .conn { display: inline-flex; align-items: center; gap: 6px; }
-  footer .conn .dot.live {
-    width: 6px; height: 6px; border-radius: 3px;
-    background: var(--cm-accent); display: inline-block;
-  }
-  footer .pair-link { color: var(--cm-accent); text-decoration: underline; cursor: pointer; }
+  footer .count { font-family: var(--cm-mono); font-size: 11.5px; font-weight: 500; color: var(--cm-text-secondary); white-space: nowrap; }
+  footer .count b { color: var(--cm-acc-ink); font-weight: 600; }
+  .toast-slot { position: absolute; right: 20px; bottom: 50px; z-index: 50; }
 `;

@@ -312,7 +312,9 @@ app.whenReady().then(() => {
     isOutgoingEnabled: () => loadSettingsFromDb().autoSyncOutgoing,
     isIncomingEnabled: () => loadSettingsFromDb().autoSyncIncoming,
     onConnStateChange: (state, deviceName) => {
-      mainWindow?.webContents.send(IPC.EVT_CONN_STATE, { state, deviceName });
+      mainWindow?.webContents.send(IPC.EVT_CONN_STATE, {
+        state, deviceName, lastSyncAt: syncService?.lastSyncAt() ?? null,
+      });
     },
     onRemoteClipInserted: (id) => {
       mainWindow?.webContents.send(IPC.EVT_CLIP_NEW, id);
@@ -349,6 +351,7 @@ app.whenReady().then(() => {
     onPairingState: () => ({
       state: syncService?.state_() ?? 'unpaired',
       deviceName: syncService?.pairedDeviceName() ?? null,
+      lastSyncAt: syncService?.lastSyncAt() ?? null,
     }),
     onSendClipToPeer: async (clipId) => (await syncService?.sendClipToPeer(clipId)) ?? null,
     onSendClipToDevice: async (clipId, deviceId) => {
@@ -357,6 +360,11 @@ app.whenReady().then(() => {
     onListSyncDevices: async () => syncService?.listDevices() ?? [],
     onPickColor: () => doPickColor(),
     onSyncTheme: (mode, accent) => { void syncService?.sendTheme(mode, accent); },
+    onIncognitoState: () => ({ on: incognito?.isActive() ?? false, endsAt: incognito?.resumesAt() ?? null }),
+    onToggleIncognito: () => {
+      incognito?.toggle();
+      return { on: incognito?.isActive() ?? false, endsAt: incognito?.resumesAt() ?? null };
+    },
   });
 
   if (settings.autostart) platform.installAutostart();

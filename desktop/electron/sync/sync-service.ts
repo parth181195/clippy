@@ -53,6 +53,8 @@ export class SyncService {
   private backfilledDevices = new Set<string>();
   /** Active phone sessions keyed by device_id (populated after HELLO). */
   private sessionsByDevice = new Map<string, TransportSession>();
+  /** Last envelope exchanged with any phone — drives "synced · 2s ago". */
+  private lastActivityAt: number | null = null;
 
   constructor(deps: SyncServiceDeps) {
     this.deps = deps;
@@ -60,6 +62,7 @@ export class SyncService {
 
   state_(): ConnState { return this.state; }
   pairedDeviceName(): string | null { return this.deviceName; }
+  lastSyncAt(): number | null { return this.lastActivityAt; }
 
   private setState(s: ConnState, name?: string | null) {
     if (this.state === s && this.deviceName === (name ?? this.deviceName)) return;
@@ -183,7 +186,7 @@ export class SyncService {
       db: this.deps.db,
       isOutgoingEnabled: this.deps.isOutgoingEnabled,
       isIncomingEnabled: this.deps.isIncomingEnabled,
-      send: (env) => transport.send(env),
+      send: (env) => { this.lastActivityAt = Date.now(); return transport.send(env); },
       onRemoteClipInserted: (id) => {
         log(`remote clip inserted #${id}`);
         this.deps.onRemoteClipInserted?.(id);
@@ -191,7 +194,7 @@ export class SyncService {
     });
     this.filePlugin = new FileTransferPlugin({
       db: this.deps.db,
-      send: (env) => transport.send(env),
+      send: (env) => { this.lastActivityAt = Date.now(); return transport.send(env); },
       onRemoteClipInserted: (id) => {
         log(`remote file received → clip #${id}`);
         this.deps.onRemoteClipInserted?.(id);
@@ -223,6 +226,7 @@ export class SyncService {
 
   private async dispatch(env: Envelope, session: TransportSession): Promise<void> {
     log(`recv ${env.plugin}/${env.type} (sess=${session.id} dev=${session.deviceId ?? '?'})`);
+    this.lastActivityAt = Date.now();
     if (env.type === TYPES.HELLO) {
       const name = (env.payload['name'] as string) || 'phone';
       const deviceId = (env.payload['device_id'] as string) || 'phone';
