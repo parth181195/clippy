@@ -6,6 +6,7 @@ import GLib from 'gi://GLib';
 import St from 'gi://St';
 import Gio from 'gi://Gio';
 import Clutter from 'gi://Clutter';
+import Meta from 'gi://Meta';
 
 import Shell from 'gi://Shell';
 
@@ -94,6 +95,10 @@ class ClippyIndicator extends PanelMenu.Button {
         (b, res) => {
           try { b.call_finish(res); } catch (e) {
             log(`[clippy-ext] ${method} failed: ${e.message}`);
+            // Not on the bus (crashed / never started): clicking the
+            // indicator starts it; a fresh instance opens with the panel up.
+            if (method === 'TogglePanel' && Gio.DBusError.get_remote_error(e) === 'org.freedesktop.DBus.Error.ServiceUnknown')
+              Shell.AppSystem.get_default().lookup_app('clippy.desktop')?.activate();
           }
         }
       );
@@ -168,6 +173,31 @@ class FocusedAppPusher {
   }
 }
 
+// Tells Clippy when the clipboard owner changes, so it only fetches image data
+// on a real change — Chromium's X11 clipboard leaks memory on every image read,
+// which rules out reading images on each poll tick. Best-effort like above.
+class ClipboardWatcher {
+  constructor() {
+    this._selection = global.display.get_selection();
+    this._handler = this._selection.connect('owner-changed', (_sel, type) => {
+      if (type !== Meta.SelectionType.SELECTION_CLIPBOARD) return;
+      Gio.DBus.session.call(
+        CLIPPY_DBUS_NAME, CLIPPY_DBUS_PATH, CLIPPY_DBUS_IFACE,
+        'ClipboardChanged',
+        null, null, Gio.DBusCallFlags.NONE, 1000, null,
+        (b, res) => { try { b.call_finish(res); } catch (_) {} }
+      );
+    });
+  }
+
+  destroy() {
+    if (this._handler && this._selection) {
+      this._selection.disconnect(this._handler);
+      this._handler = null;
+    }
+  }
+}
+
 // D-Bus service the desktop calls to synthesize Ctrl+V (or Ctrl+Shift+V) from
 // inside gnome-shell. Uses Clutter's virtual input device — Wayland-native,
 // no portal prompt. The desktop writes the target text to the system
@@ -227,12 +257,15 @@ export default class ClippyExtension extends Extension {
     this._indicator = new ClippyIndicator(this);
     Main.panel.addToStatusArea(this.uuid, this._indicator);
     this._focusPusher = new FocusedAppPusher();
+    this._clipboardWatcher = new ClipboardWatcher();
     this._shellSvc = new ClippyShellService();
   }
 
   disable() {
     this._shellSvc?.destroy();
     this._shellSvc = null;
+    this._clipboardWatcher?.destroy();
+    this._clipboardWatcher = null;
     this._focusPusher?.destroy();
     this._focusPusher = null;
     this._indicator?.destroy();

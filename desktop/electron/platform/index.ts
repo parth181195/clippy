@@ -34,6 +34,8 @@ export interface ShellIntegrationHandlers {
   onToggleIncognito: () => void;
   onSetFocusedApp: (appId: string) => void;
   onPickColor: () => void;
+  /** Shell saw a new clipboard owner (GNOME extension). */
+  onClipboardChanged: () => void;
 }
 
 export interface PlatformAdapter {

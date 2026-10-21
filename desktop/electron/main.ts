@@ -271,6 +271,22 @@ async function doPickColor(): Promise<string | null> {
   return hex;
 }
 
+// One instance only. A relaunch (app grid, the hotkey's launch fallback, an
+// autostart race) hands off to the running copy instead of starting a second
+// poller + sync server on the same DB and port.
+if (!app.requestSingleInstanceLock()) {
+  app.exit(0);
+}
+app.on('second-instance', (_e, argv) => {
+  if (argv.includes('--hidden')) return;
+  if (!mainWindow) {
+    createWindow();
+    return;
+  }
+  mainWindow.show();
+  mainWindow.focus();
+});
+
 app.whenReady().then(() => {
   db = Db.openDefault();
   const settings = loadSettingsFromDb();
@@ -372,7 +388,12 @@ app.whenReady().then(() => {
       syncService?.onLocalClip(id, ct as ContentType);
     },
   });
-  startPolling(settings.pollingMs, () => incognito?.isActive() ?? false, handle);
+  // Linux: image reads leak on Chromium's X11 clipboard, so they're gated on
+  // change signals (format change / GNOME owner-changed) with a slow fallback.
+  // Mac/Win keep the per-tick image check.
+  const poll = startPolling(settings.pollingMs, () => incognito?.isActive() ?? false, handle, {
+    imageRecheckMs: process.platform === 'linux' ? 5000 : 0,
+  });
 
   // Hotkeys — log to a file in userData so we can diagnose Wayland registration
   // failures regardless of how Electron was launched (npx, npm, .desktop, etc.).
@@ -420,6 +441,7 @@ app.whenReady().then(() => {
     onToggleIncognito: () => incognito?.toggle(),
     onSetFocusedApp: () => {},
     onPickColor: () => { void doPickColor(); },
+    onClipboardChanged: () => poll.markChanged(),
   });
   // Install / refresh OS-level hotkey bindings. Linux writes GNOME custom-
   // keybindings (idempotent on every startup, also re-called from the

@@ -28,6 +28,7 @@ class ClippyAppInterface extends dbus.interface.Interface {
   ToggleIncognito(): void { this.handlers.onToggleIncognito(); log('ToggleIncognito called'); }
   SetFocusedApp(appId: string): void { this.handlers.onSetFocusedApp(appId); }
   PickColor(): void { this.handlers.onPickColor(); log('PickColor called'); }
+  ClipboardChanged(): void { this.handlers.onClipboardChanged(); }
 }
 
 ClippyAppInterface.configureMembers({
@@ -39,6 +40,7 @@ ClippyAppInterface.configureMembers({
     ToggleIncognito:  { inSignature: '', outSignature: '' },
     SetFocusedApp:    { inSignature: 's', outSignature: '' },
     PickColor:        { inSignature: '', outSignature: '' },
+    ClipboardChanged: { inSignature: '', outSignature: '' },
   },
 });
 
@@ -50,6 +52,7 @@ export interface AppHandlers {
   onToggleIncognito: () => void;
   onSetFocusedApp: (appId: string) => void;
   onPickColor: () => void;
+  onClipboardChanged: () => void;
 }
 
 export async function startDbusApp(handlers: AppHandlers): Promise<void> {

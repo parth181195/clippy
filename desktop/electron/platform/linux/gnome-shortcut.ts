@@ -78,13 +78,13 @@ export function installShortcut(action: ShortcutAction, accel: string): boolean 
       setList(list);
     }
     const dbusMethod = ACTION_TO_DBUS[action];
+    const call = `gdbus call --session --dest io.clippy.App --object-path /io/clippy/App --method io.clippy.App.${dbusMethod}`;
+    // Toggle doubles as "start Clippy": if nothing owns io.clippy.App (crashed
+    // or never started) launch it — a fresh instance opens with the panel up.
+    // gsd-media-keys spawns without a shell, hence the sh -c.
+    const command = action === 'toggle' ? `sh -c '${call} >/dev/null 2>&1 || gtk-launch clippy'` : call;
     gsettings('set', `${SCHEMA_CUSTOM}:${path}`, 'name', `Clippy: ${action}`);
-    gsettings(
-      'set',
-      `${SCHEMA_CUSTOM}:${path}`,
-      'command',
-      `gdbus call --session --dest io.clippy.App --object-path /io/clippy/App --method io.clippy.App.${dbusMethod}`
-    );
+    gsettings('set', `${SCHEMA_CUSTOM}:${path}`, 'command', command);
     gsettings('set', `${SCHEMA_CUSTOM}:${path}`, 'binding', toGnomeBinding(accel));
     log(`${action} → ${accel} (${toGnomeBinding(accel)}) → io.clippy.App.${dbusMethod}`);
     return true;

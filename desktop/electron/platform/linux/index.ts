@@ -67,6 +67,7 @@ export const LinuxAdapter: PlatformAdapter = {
         handlers.onSetFocusedApp(appId);
       },
       onPickColor: handlers.onPickColor,
+      onClipboardChanged: handlers.onClipboardChanged,
     });
     ensureGnomeExtension().catch((e) =>
       console.warn('gnome-ext setup failed', e),
