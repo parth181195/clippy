@@ -386,6 +386,21 @@ class ClippyDb {
   Map<String, String> settingsRows() =>
       {for (final r in _db.select('SELECT key, value FROM settings')) r['key'] as String: r['value'] as String};
 
+  /// Writes [rows] in one transaction (v0.4.2 `settings:save`, PX-24).
+  void setSettings(Map<String, String> rows) {
+    if (rows.isEmpty) return;
+    _db.execute('BEGIN');
+    try {
+      for (final e in rows.entries) {
+        _db.execute('INSERT OR REPLACE INTO settings(key, value) VALUES (?, ?)', [e.key, e.value]);
+      }
+      _db.execute('COMMIT');
+    } catch (_) {
+      _db.execute('ROLLBACK');
+      rethrow;
+    }
+  }
+
   void setSetting(String key, String value) =>
       _db.execute('INSERT OR REPLACE INTO settings(key, value) VALUES (?, ?)', [key, value]);
 

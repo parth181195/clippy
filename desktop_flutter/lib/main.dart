@@ -18,7 +18,7 @@ import 'capture/pipeline.dart';
 import 'capture/thumbnail_backfill.dart';
 import 'capture/watcher.dart';
 import 'data/clippy_db.dart';
-import 'data/settings.dart';
+import 'data/settings_store.dart';
 import 'panel/geometry.dart';
 import 'panel/mem_selftest.dart';
 import 'panel/panel_window.dart';
@@ -62,7 +62,8 @@ Future<void> main(List<String> argv) async {
   //    opens its fixture copy, never the real one (Review Focus 5).
   final selftest = args.memSelftest;
   final db = ClippyDb.open(selftest != null ? p.join(selftest, 'clippy.db') : ClippyDb.defaultPath());
-  final settings = Settings.fromRows(db.settingsRows());
+  // Live settings: Settings edits them, and what reads them below sees the change.
+  final settings = SettingsStore(db);
   // The panel's state outlives its widget tree, which hides unmount (P03-08).
   final model = PanelModel(db: db)..refresh();
   // 3. Capture.
@@ -71,13 +72,13 @@ Future<void> main(List<String> argv) async {
   final watcher = ClipboardWatcher(
     clipboard,
     isPaused: () => false, // incognito arrives in roadmap M3
-    skipSensitive: () => settings.skipSensitive,
-    textPoll: Duration(milliseconds: settings.pollingMs),
+    skipSensitive: () => settings.value.skipSensitive,
+    textPoll: Duration(milliseconds: settings.value.pollingMs),
   );
   final pipeline = CapturePipeline(
     db: db,
     excludedApps: db.excludedApps,
-    historySize: () => settings.historySize,
+    historySize: () => settings.value.historySize,
     focusedApp: focused.current,
     onNewClip: (id, type) {
       logLine('clip $id ${type.name}');
@@ -91,7 +92,7 @@ Future<void> main(List<String> argv) async {
   final panel = PanelWindow(
     shell: shell,
     screen: const ScreenChannel(),
-    position: () => PanelPosition.parse(settings.panelPosition),
+    position: () => PanelPosition.parse(settings.value.panelPosition),
     trim: clipboard.trim,
     onHidden: model.onHidden,
   );
@@ -137,8 +138,8 @@ Future<void> main(List<String> argv) async {
                 model: model,
                 db: db,
                 controller: scroll,
-                panelChord: settings.hotkeyPanel,
-                pasteLastChord: settings.hotkeyPasteLast,
+                panelChord: settings.value.hotkeyPanel,
+                pasteLastChord: settings.value.hotkeyPasteLast,
                 showTips: true,
                 on: PanelCallbacks(
                   paste: (id, mode) => unawaited(paste.pasteClip(id, mode: mode)),

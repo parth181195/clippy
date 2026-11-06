@@ -32,6 +32,7 @@ class Settings {
     this.autoUpdateCheck = false,
     this.uiTipStep = 0,
     this.uiAccent,
+    this.uiSettingsSection = 'general',
   });
 
   final String theme;
@@ -69,6 +70,72 @@ class Settings {
   /// `accent`: Electron wrote its default Coral into every saved row, so
   /// that value alone can't mean the user chose it (plan 2b Call 3).
   final String? uiAccent;
+
+  /// The Settings section open last (plan 2b Call 14).
+  final String uiSettingsSection;
+
+  Settings copyWith({
+    String? theme,
+    String? layout,
+    String? density,
+    String? accent,
+    String? panelPosition,
+    String? hotkeyPanel,
+    String? hotkeyPasteLast,
+    String? hotkeyIncognito,
+    String? hotkeyPickColor,
+    String? hotkeyCodes,
+    int? historySize,
+    int? pollingMs,
+    bool? soundOnCopy,
+    bool? notificationsOnCopy,
+    bool? linkPreviewsEnabled,
+    bool? autoSyncOutgoing,
+    bool? autoSyncIncoming,
+    int? incognitoAutoDisableSecs,
+    bool? autostart,
+    bool? windowTransparent,
+    bool? errorReporting,
+    bool? codesClearClipboard,
+    bool? codesMask,
+    bool? codesShowNext,
+    bool? skipSensitive,
+    bool? autoUpdateCheck,
+    int? uiTipStep,
+    String? uiAccent,
+    String? uiSettingsSection,
+  }) =>
+      Settings(
+        theme: theme ?? this.theme,
+        layout: layout ?? this.layout,
+        density: density ?? this.density,
+        accent: accent ?? this.accent,
+        panelPosition: panelPosition ?? this.panelPosition,
+        hotkeyPanel: hotkeyPanel ?? this.hotkeyPanel,
+        hotkeyPasteLast: hotkeyPasteLast ?? this.hotkeyPasteLast,
+        hotkeyIncognito: hotkeyIncognito ?? this.hotkeyIncognito,
+        hotkeyPickColor: hotkeyPickColor ?? this.hotkeyPickColor,
+        hotkeyCodes: hotkeyCodes ?? this.hotkeyCodes,
+        historySize: historySize ?? this.historySize,
+        pollingMs: pollingMs ?? this.pollingMs,
+        soundOnCopy: soundOnCopy ?? this.soundOnCopy,
+        notificationsOnCopy: notificationsOnCopy ?? this.notificationsOnCopy,
+        linkPreviewsEnabled: linkPreviewsEnabled ?? this.linkPreviewsEnabled,
+        autoSyncOutgoing: autoSyncOutgoing ?? this.autoSyncOutgoing,
+        autoSyncIncoming: autoSyncIncoming ?? this.autoSyncIncoming,
+        incognitoAutoDisableSecs: incognitoAutoDisableSecs ?? this.incognitoAutoDisableSecs,
+        autostart: autostart ?? this.autostart,
+        windowTransparent: windowTransparent ?? this.windowTransparent,
+        errorReporting: errorReporting ?? this.errorReporting,
+        codesClearClipboard: codesClearClipboard ?? this.codesClearClipboard,
+        codesMask: codesMask ?? this.codesMask,
+        codesShowNext: codesShowNext ?? this.codesShowNext,
+        skipSensitive: skipSensitive ?? this.skipSensitive,
+        autoUpdateCheck: autoUpdateCheck ?? this.autoUpdateCheck,
+        uiTipStep: uiTipStep ?? this.uiTipStep,
+        uiAccent: uiAccent ?? this.uiAccent,
+        uiSettingsSection: uiSettingsSection ?? this.uiSettingsSection,
+      );
 
   factory Settings.fromRows(Map<String, String> rows) {
     const d = Settings();
@@ -110,6 +177,7 @@ class Settings {
       autoUpdateCheck: flag('auto_update_check', d.autoUpdateCheck),
       uiTipStep: (int.tryParse(rows['ui_tip_step'] ?? '') ?? 0).clamp(0, 3),
       uiAccent: rows['ui_accent'],
+      uiSettingsSection: str('ui_settings_section', d.uiSettingsSection),
     );
   }
 
@@ -143,5 +211,6 @@ class Settings {
         'auto_update_check': '$autoUpdateCheck',
         'ui_tip_step': '$uiTipStep',
         'ui_accent': ?uiAccent,
+        'ui_settings_section': uiSettingsSection,
       };
 }
