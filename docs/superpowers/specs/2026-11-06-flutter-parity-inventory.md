@@ -593,7 +593,7 @@ Every row the roadmap assigns to M1, ticked with the test or loop that shows the
 | P13-05 | done | tool/it/dbus.sh: ClipboardChanged reads the image |
 | P13-07 | done | ShellClient.pasteChord → tool/it/paste.sh (fake io.clippy.Shell logs PasteChord false/true). The extension itself is unchanged |
 | P13-08 | done | test/shell/app_service_test.dart::exports exactly the v0.4.2 io.clippy.App methods; tool/it/dbus.sh: exports the v0.4.2 methods |
-| PX-01 | done | tool/it/dbus.sh: second instance exits 0, asked the first to show, says why it left |
+| PX-01 | done | tool/it/dbus.sh: second instance exits 0 and says why; a hidden second launch leaves the panel alone; a plain second launch shows the panel |
 | PX-02 | done | tool/it/dbus.sh: Quit exits; test/shell/app_service_test.dart::Quit replies before it quits. The frameless panel has no close button; Esc hides |
 | PX-28 | done | tool/it/capture.sh reads $CLIPPY_DB = $XDG_CONFIG_HOME/clippy/clippy/clippy.db, where the app wrote; WAL and foreign keys from schemaV1 |
 | PX-29 | done | lib/data/schema.dart is v0.4.2 SCHEMA_V1 verbatim; test/data/clippy_db_test.dart::opens a 0.3.1 database… |

@@ -108,11 +108,13 @@ class ClippyAppService extends DBusObject {
 }
 
 /// Claims `io.clippy.App`. If another Clippy (Flutter or Electron) already
-/// owns it, asks that one to show its panel and returns false: this process
-/// must then exit without touching the database (Review Focus 3).
-Future<bool> claimAppName(DBusClient bus) async {
+/// owns it, returns false: this process must then exit without touching the
+/// database (Review Focus 3). Unless [hidden] (an autostart launch), it first
+/// asks the running one to show its panel (v0.4.2 second-instance, PX-01).
+Future<bool> claimAppName(DBusClient bus, {bool hidden = false}) async {
   final reply = await bus.requestName(appBusName, flags: {DBusRequestNameFlag.doNotQueue});
   if (reply == DBusRequestNameReply.primaryOwner || reply == DBusRequestNameReply.alreadyOwner) return true;
+  if (hidden) return false;
   try {
     await DBusRemoteObject(bus, name: appBusName, path: DBusObjectPath(appObjectPath))
         .callMethod(appBusName, 'Show', const [], replySignature: DBusSignature(''))

@@ -45,8 +45,8 @@ Future<void> main(List<String> argv) async {
   // 1. Claim the name. A second Clippy hands off to the first and exits
   //    before it touches the database (Review Focus 3).
   final bus = DBusClient.session();
-  if (!await claimAppName(bus)) {
-    logLine('another Clippy owns $appBusName; asked it to show its panel');
+  if (!await claimAppName(bus, hidden: args.hidden)) {
+    logLine('another Clippy owns $appBusName${args.hidden ? '' : '; asked it to show its panel'}');
     exit(0);
   }
   // 2. Open the database in place (spec §5.2). The memory self-test only ever

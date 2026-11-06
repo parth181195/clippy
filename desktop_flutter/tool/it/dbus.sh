@@ -26,11 +26,16 @@ METHODS=$(gdbus introspect --session --dest io.clippy.App --object-path /io/clip
 [ "$METHODS" = "ClipboardChanged Hide OpenCodes PasteLast PickColor Quit SetFocusedApp SetScreenSharing Show ToggleIncognito TogglePanel " ] \
   && ok 'exports the v0.4.2 methods' || bad "exports the v0.4.2 methods (got: $METHODS)"
 
+# A second launch with --hidden (autostart) leaves the running panel alone;
+# a plain second launch asks it to show (v0.4.2 main.ts second-instance, PX-01).
 timeout 10 "$APP" --hidden >"$T/a2.log" 2>&1
 RC=$?
 [ "$RC" = 0 ] && ok 'second instance exits 0' || bad "second instance exits 0 (rc=$RC)"
-waitfor 'grep -q "dbus Show called" "$T/a1.log"' 12 && ok 'second instance asked the first to show' || bad 'second instance asked the first to show'
 grep -q 'another Clippy owns' "$T/a2.log" && ok 'second instance says why it left' || bad 'second instance says why it left'
+sleep 2
+grep -q "dbus Show called" "$T/a1.log" && bad 'a hidden second launch leaves the panel alone' || ok 'a hidden second launch leaves the panel alone'
+timeout 10 "$APP" >"$T/a3.log" 2>&1
+waitfor 'grep -q "dbus Show called" "$T/a1.log"' 12 && ok 'a plain second launch shows the panel' || bad 'a plain second launch shows the panel'
 
 IMAGES="python3 -c \"import sqlite3; print(sqlite3.connect('$CLIPPY_DB').execute(\\\"SELECT count(*) FROM clips WHERE preview = 'Image 640×400'\\\").fetchone()[0])\""
 sleep 2
