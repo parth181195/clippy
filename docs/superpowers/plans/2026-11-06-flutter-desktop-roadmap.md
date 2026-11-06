@@ -124,6 +124,22 @@ Each lands in the milestone named; its plan must include it.
 | paste.sh's "own write not captured" check can't fail (dedupe keeps the count at 1): paste an image with a different encoder | M2a ✓ (plan 2a Task 1: counts reads instead) |
 | Three wrong comments: clipboard_channel.cc (same-owner re-own), session.sh and the Task 4 note (mutter bridging, unverified) | M2a ✓ (plan 2a Task 1; the ledger note went with plan 1's workspace) |
 
+## Carried from plan 2a's final review (deferred minors)
+
+| Finding | Milestone |
+|---|---|
+| `open_clip` falls back to a shared `/tmp` when `XDG_RUNTIME_DIR` is unset (symlink risk), ignores `chmod`'s result, writes synchronously, and main doesn't catch its `FileSystemException` | M2b |
+| `run_action`'s stderr decoder throws on non-UTF-8 output, so that failure shows no "Action failed" toast | M2b |
+| Keys stay live behind the shortcuts sheet and the type menu (Enter pastes, Del deletes); the type menu has no click-outside dismiss | M2b |
+| Del deletes the selected clip even when Home or a click moved the caret inside a query | M2b |
+| The context menu's `choose()` indexes an empty list if its clip is pruned while it's open | M2b |
+| A long toast ("Action failed: …") has no width bound and overflows | M2b |
+| The merge toast counts images too; paste all with only images clears the selection silently | M2b |
+| Two stale comments (`chosenText`, the keymap's paste all) still say list order | M2b |
+| `saveEdited` throws when the original was pruned while editing | M2b |
+| `Settings.toRows` writes `ui_tip_step` from the start-up snapshot: saving Settings would reset the tip step | M2b |
+| Enter on a Tab-focused button pastes the selected clip instead of pressing the button | M2b |
+
 ## Not planned for 0.5 (ideas)
 
 - **From the survey's "later" list:** OCR, paste-next stack, time-based retention, encryption at rest, sound off by default, the Flathub name clash.
