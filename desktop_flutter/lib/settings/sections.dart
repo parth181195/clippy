@@ -1,8 +1,7 @@
-import 'package:flutter/widgets.dart';
-
 import '../data/clippy_db.dart';
 import '../data/settings_store.dart';
 import '../panel/panel_model.dart';
+import 'actions_section.dart';
 import 'general_section.dart';
 import 'layout_section.dart';
 import 'settings_view.dart';
@@ -39,5 +38,5 @@ List<SettingsSectionDef> defaultSettingsSections(SettingsDeps d) => [
           id: 'actions',
           title: 'Actions',
           description: 'Your own commands in the right-click menu, by type.',
-          build: (_) => const SizedBox()),
+          build: (_) => ActionsSection(deps: d)),
     ];

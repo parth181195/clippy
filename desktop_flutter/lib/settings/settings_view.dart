@@ -48,6 +48,7 @@ class _SettingsViewState extends State<SettingsView> {
   @override
   void initState() {
     super.initState();
+    FocusManager.instance.addListener(_keepFocus);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _focus.requestFocus();
     });
@@ -55,8 +56,20 @@ class _SettingsViewState extends State<SettingsView> {
 
   @override
   void dispose() {
+    FocusManager.instance.removeListener(_keepFocus);
     _focus.dispose();
     super.dispose();
+  }
+
+  /// When focus leaves Settings (a saved form closing its field, a click
+  /// outside a field), it comes back here, so Esc and the arrows still work.
+  void _keepFocus() {
+    final p = FocusManager.instance.primaryFocus;
+    if (p == _focus || (p != null && _focus.descendants.contains(p))) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final now = FocusManager.instance.primaryFocus;
+      if (mounted && now != _focus && !(now != null && _focus.descendants.contains(now))) _focus.requestFocus();
+    });
   }
 
   SettingsSectionDef get _current {
@@ -238,12 +251,15 @@ class SettingsGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = ClippyColors.of(context);
-    return SizedBox(
-      width: width,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SizedBox(height: 22, child: Text(title, style: ClippyText.sans(12, color: c.ink(c.t3)))),
-        ...rows,
-      ]),
+    // As wide as asked, or as the panel allows (the column is 420).
+    return LayoutBuilder(
+      builder: (context, box) => SizedBox(
+        width: box.maxWidth.isFinite && box.maxWidth < width ? box.maxWidth : width,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SizedBox(height: 22, child: Text(title, style: ClippyText.sans(12, color: c.ink(c.t3)))),
+          ...rows,
+        ]),
+      ),
     );
   }
 }

@@ -356,6 +356,13 @@ class ClippyDb {
     return _db.lastInsertRowId;
   }
 
+  /// Settings → Actions' Remove (PX-14). The type's built-in action stays:
+  /// v0.4.2 hid its Remove; here the database refuses it too.
+  bool deleteAction(int id) {
+    _db.execute("DELETE FROM clip_actions WHERE id = ? AND is_default = 0 AND kind != 'open_url'", [id]);
+    return _db.updatedRows > 0;
+  }
+
   /// An image clip's real size: from its preview when the Flutter pipeline
   /// wrote one, else from its content's PNG header, read once and remembered
   /// (a clip's content never changes). Null for anything that isn't a PNG.

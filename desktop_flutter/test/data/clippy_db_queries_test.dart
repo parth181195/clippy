@@ -222,4 +222,14 @@ void main() {
     expect(previews(const ClipQuery())..sort(), ['a', 'b']);
     expect(db.clearableCount(), 0);
   });
+
+  test("deleteAction removes a custom action and refuses the type's built-in one (PX-14)", () {
+    final builtIn = db.actionsFor(ContentType.link).firstWhere((a) => a.isDefault || a.kind == 'open_url');
+    expect(db.deleteAction(builtIn.id), false);
+    expect(db.actionsFor(ContentType.link).map((a) => a.id), contains(builtIn.id));
+    final mine = db.insertAction(type: ContentType.text, label: 'Upper', command: 'tr', args: ['a-z', 'A-Z']);
+    expect(db.deleteAction(mine), true);
+    expect(db.actionsFor(ContentType.text), isEmpty);
+    expect(db.deleteAction(mine), false);
+  });
 }

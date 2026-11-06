@@ -142,9 +142,8 @@ class LayoutPicker extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.all(2),
           foregroundDecoration: _ring(c, focused),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            for (final (i, (id, label)) in layouts.indexed) ...[
-              if (i > 0) const SizedBox(width: 10),
+          child: Wrap(spacing: 10, runSpacing: 8, children: [
+            for (final (id, label) in layouts)
               GestureDetector(
                 key: ValueKey('layout-thumb-$id'),
                 behavior: HitTestBehavior.opaque,
@@ -165,7 +164,6 @@ class LayoutPicker extends StatelessWidget {
                           weight: id == value ? FontWeight.w500 : FontWeight.w400)),
                 ]),
               ),
-            ],
           ]),
         ),
       ),
@@ -382,9 +380,13 @@ class SettingsStepper extends StatelessWidget {
 /// and leaving the field both submit.
 class SettingsTextInput extends StatefulWidget {
   const SettingsTextInput({super.key, required this.value, required this.onSubmitted, this.hint = '', this.error,
-      this.width = 200, this.mono = false, this.autofocus = false});
+      this.width = 200, this.mono = false, this.autofocus = false, this.onChanged, this.onEnter});
   final String value;
   final ValueChanged<String> onSubmitted;
+
+  /// Every edit, and every Enter (a form of several fields saves on Enter).
+  final ValueChanged<String>? onChanged;
+  final VoidCallback? onEnter;
   final String hint;
   final String? error;
   final double width;
@@ -456,7 +458,11 @@ class _SettingsTextInputState extends State<SettingsTextInput> {
           cursorColor: c.ring,
           cursorWidth: 1.5,
           onTapOutside: (_) => _node.unfocus(),
-          onSubmitted: _submit,
+          onChanged: widget.onChanged,
+          onSubmitted: (text) {
+            _submit(text);
+            widget.onEnter?.call();
+          },
           decoration: InputDecoration.collapsed(hintText: widget.hint, hintStyle: style.copyWith(color: c.ink(c.t3))),
         ),
       ),
