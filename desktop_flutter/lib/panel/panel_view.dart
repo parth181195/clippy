@@ -10,6 +10,7 @@ import '../codes/add_code_view.dart';
 import '../codes/codes_controller.dart';
 import '../codes/codes_view.dart';
 import '../codes/import_view.dart';
+import '../codes/manage_view.dart';
 import 'cards/clip_card.dart' show cardHeight;
 import 'incognito_banner.dart';
 import 'layouts/layout.dart';
@@ -219,7 +220,8 @@ class PanelViewState extends State<PanelView> {
                     vertical: _layout(s) == PanelLayout.vertical,
                     sections: widget.settingsSections ??
                         defaultSettingsSections(
-                            SettingsDeps(model: m, store: store, db: widget.db, gnome: widget.gnome)),
+                            SettingsDeps(
+                                model: m, store: store, db: widget.db, gnome: widget.gnome, codes: widget.codes?.codes)),
                   ),
                 ),
                 if (m.toast case final toast?) Positioned(right: 16, bottom: 16, child: ToastView(toast: toast)),
@@ -266,6 +268,8 @@ class PanelViewState extends State<PanelView> {
                           ? AddCodeView(controller: widget.codes!)
                           : m.view == PanelScreen.codesImport && widget.codes != null
                           ? ImportView(controller: widget.codes!)
+                          : m.view == PanelScreen.codesManage && widget.codes != null
+                          ? ManageView(controller: widget.codes!)
                           : inCodes
                           ? CodesView(controller: widget.codes!)
                           : colourClip != null

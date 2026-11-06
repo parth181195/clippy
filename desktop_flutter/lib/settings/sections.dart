@@ -1,7 +1,9 @@
+import '../codes/codes_service.dart';
 import '../data/clippy_db.dart';
 import '../data/settings_store.dart';
 import '../panel/panel_model.dart';
 import 'actions_section.dart';
+import 'codes_section.dart';
 import 'exclusions_section.dart';
 import 'general_section.dart';
 import 'layout_section.dart';
@@ -11,17 +13,20 @@ import '../shell/gnome_shortcuts.dart';
 
 /// What the sections act on.
 class SettingsDeps {
-  const SettingsDeps({required this.model, required this.store, required this.db, this.gnome});
+  const SettingsDeps({required this.model, required this.store, required this.db, this.gnome, this.codes});
   final PanelModel model;
   final SettingsStore store;
   final ClippyDb db;
+
+  /// Two-factor codes; without it the section isn't shown.
+  final CodesService? codes;
 
   /// Looks up GNOME's own bindings for the conflict warnings (PX-08).
   final GnomeShortcuts? gnome;
 }
 
-/// The sections so far (PX-23 ~): Two-factor codes (M4), Devices (M5) and
-/// About (M7) arrive with their milestones.
+/// The sections so far (PX-23 ~): Devices (M5) and About (M7) arrive with
+/// their milestones.
 List<SettingsSectionDef> defaultSettingsSections(SettingsDeps d) => [
       SettingsSectionDef(
           id: 'general', title: 'General', description: 'History and what Clippy keeps.', build: (_) => GeneralSection(deps: d)),
@@ -35,6 +40,13 @@ List<SettingsSectionDef> defaultSettingsSections(SettingsDeps d) => [
           title: 'Exclusions',
           description: 'Copies made while one of these apps is focused are never kept or sent to your phone.',
           build: (_) => ExclusionsSection(deps: d)),
+      if (d.codes != null)
+        SettingsSectionDef(
+            id: 'codes',
+            title: 'Two-factor codes',
+            description: 'Generated on this computer from secrets in the system keyring. Never kept in history or '
+                'sent to your phone.',
+            build: (_) => CodesSection(deps: d)),
       SettingsSectionDef(
           id: 'layout',
           title: 'Layout',

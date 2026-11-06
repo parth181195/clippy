@@ -106,6 +106,11 @@ class ImportCodesIntent extends Intent {
   const ImportCodesIntent();
 }
 
+/// Ctrl Shift E in Codes: Manage codes (P09-35 ~).
+class ManageCodesIntent extends Intent {
+  const ManageCodesIntent();
+}
+
 /// Ctrl N on an HOTP code (P09-12).
 class HotpNextIntent extends Intent {
   const HotpNextIntent();
@@ -170,6 +175,8 @@ final Map<ShortcutActivator, Intent> panelShortcuts = {
   const SingleActivator(LogicalKeyboardKey.keyA, control: true, shift: true, includeRepeats: false): const AddCodeIntent(),
   const SingleActivator(LogicalKeyboardKey.keyO, control: true, shift: true, includeRepeats: false):
       const ImportCodesIntent(),
+  const SingleActivator(LogicalKeyboardKey.keyE, control: true, shift: true, includeRepeats: false):
+      const ManageCodesIntent(),
   const SingleActivator(LogicalKeyboardKey.space, includeRepeats: false): const PreviewIntent(),
   const SingleActivator(LogicalKeyboardKey.space, control: true, includeRepeats: false): const PreviewIntent(always: true),
   const SingleActivator(LogicalKeyboardKey.keyI, control: true, shift: true, includeRepeats: false):
@@ -280,6 +287,7 @@ class _PanelKeysState extends State<PanelKeys> {
       MergeIntent: _act<MergeIntent>((_) => k.toggleMask()),
       AddCodeIntent: _act<AddCodeIntent>((_) => m.openCodesScreen(PanelScreen.codesAdd)),
       ImportCodesIntent: _act<ImportCodesIntent>((_) => m.openCodesScreen(PanelScreen.codesImport)),
+      ManageCodesIntent: _act<ManageCodesIntent>((_) => m.openCodesScreen(PanelScreen.codesManage)),
       ExtendIntent: off<ExtendIntent>(),
       CopyOnlyIntent: off<CopyOnlyIntent>(),
       PickIntent: off<PickIntent>(),
@@ -307,6 +315,7 @@ class _PanelKeysState extends State<PanelKeys> {
             HotpNextIntent: _PanelAction<HotpNextIntent>((_) {}, (_) => false),
             AddCodeIntent: _PanelAction<AddCodeIntent>((_) {}, (_) => false),
             ImportCodesIntent: _PanelAction<ImportCodesIntent>((_) {}, (_) => false),
+            ManageCodesIntent: _PanelAction<ManageCodesIntent>((_) {}, (_) => false),
           },
           MoveIntent: _act<MoveIntent>((i) => _menu != null ? _menu!.move(i.delta) : m.move(i.delta)),
           ExtendIntent: _act<ExtendIntent>((i) => m.extend(i.delta)),

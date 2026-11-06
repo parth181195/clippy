@@ -1,0 +1,341 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../panel/panel_model.dart';
+import '../ui/glyphs.dart';
+import '../ui/tokens.dart';
+import 'code_card.dart' show issuerColour;
+import 'codes_controller.dart';
+import 'codes_service.dart';
+import 'otp.dart';
+
+/// Manage codes (P09-35, P09-36): rename (F2), pin (Ctrl Shift P), reorder
+/// (Alt+↑/↓), delete (Del, then Del or Enter). The list re-reads the store
+/// after every change (P09-39).
+class ManageView extends StatefulWidget {
+  const ManageView({super.key, required this.controller});
+  final CodesController controller;
+
+  @override
+  State<ManageView> createState() => _ManageViewState();
+}
+
+class _ManageViewState extends State<ManageView> {
+  final _focus = FocusNode(debugLabel: 'manage');
+  final _renameNode = FocusNode(debugLabel: 'manage-rename');
+  final _renameText = TextEditingController();
+  final _scroll = ScrollController();
+  static const _rowHeight = 36.0;
+  int? _selected, _renaming, _confirming;
+
+  CodesController get k => widget.controller;
+  CodesService get codes => k.codes;
+  PanelModel get m => k.model;
+
+  @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addListener(_keepFocus);
+    // Leaving the field saves, unless Esc already dropped the rename.
+    _renameNode.addListener(() {
+      if (!_renameNode.hasFocus && _renaming != null) _saveRename();
+    });
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeListener(_keepFocus);
+    _renaming = null;
+    _renameNode.dispose();
+    _renameText.dispose();
+    _scroll.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _keepFocus() {
+    final p = FocusManager.instance.primaryFocus;
+    if (p == _focus || p == _renameNode) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final now = FocusManager.instance.primaryFocus;
+      if (mounted && now != _focus && now != _renameNode) _focus.requestFocus();
+    });
+  }
+
+  List<CodeEntry> get _list => codes.list();
+
+  int _index(List<CodeEntry> l) {
+    final i = l.indexWhere((e) => e.id == _selected);
+    return i < 0 ? 0 : i;
+  }
+
+  void _select(List<CodeEntry> l, int i) {
+    if (l.isEmpty) return;
+    setState(() {
+      _selected = l[i.clamp(0, l.length - 1)].id;
+      _confirming = null;
+    });
+    _reveal(i.clamp(0, l.length - 1));
+  }
+
+  void _reveal(int i) {
+    if (!_scroll.hasClients) return;
+    final p = _scroll.position;
+    final top = i * _rowHeight, bottom = top + _rowHeight;
+    var to = p.pixels;
+    if (top < to) {
+      to = top;
+    } else if (bottom > to + p.viewportDimension) {
+      to = bottom - p.viewportDimension;
+    }
+    if (to != p.pixels) _scroll.jumpTo(to.clamp(0, p.maxScrollExtent));
+  }
+
+  void _startRename(CodeEntry e) {
+    _renameText.text = e.issuer;
+    _renameText.selection = TextSelection(baseOffset: 0, extentOffset: e.issuer.length);
+    setState(() {
+      _renaming = e.id;
+      _confirming = null;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _renameNode.requestFocus();
+    });
+  }
+
+  void _saveRename() {
+    final id = _renaming;
+    if (id == null) return;
+    _renaming = null;
+    codes.rename(id, _renameText.text);
+    if (mounted) {
+      setState(() {});
+      _focus.requestFocus();
+    }
+  }
+
+  void _abortRename() {
+    setState(() => _renaming = null);
+    _focus.requestFocus();
+  }
+
+  /// Swaps with the neighbour in the same group: pinned codes stay first.
+  void _move(List<CodeEntry> l, int by) {
+    final i = _index(l), j = i + by;
+    if (l.isEmpty || j < 0 || j >= l.length || l[j].pinned != l[i].pinned) return;
+    final ids = [for (final e in l) e.id];
+    ids[i] = l[j].id;
+    ids[j] = l[i].id;
+    _selected = l[i].id; // the moved code stays selected
+    codes.reorder(ids);
+    _reveal(j);
+  }
+
+  void _delete(CodeEntry e, List<CodeEntry> l) {
+    final i = _index(l);
+    codes.delete(e.id);
+    final rest = _list;
+    setState(() {
+      _confirming = null;
+      _selected = rest.isEmpty ? null : rest[i.clamp(0, rest.length - 1)].id;
+    });
+  }
+
+  KeyEventResult _onKey(FocusNode _, KeyEvent e) {
+    if (e is! KeyDownEvent && e is! KeyRepeatEvent) return KeyEventResult.ignored;
+    final key = e.logicalKey;
+    final keys = HardwareKeyboard.instance;
+    if (key == LogicalKeyboardKey.escape) {
+      if (_renaming != null) {
+        _abortRename();
+      } else if (_confirming != null) {
+        setState(() => _confirming = null);
+      } else {
+        m.closeCodesScreen();
+      }
+      return KeyEventResult.handled;
+    }
+    // Every other key belongs to the rename field while it's open.
+    if (FocusManager.instance.primaryFocus != _focus) return KeyEventResult.ignored;
+    final l = _list;
+    if (l.isEmpty) return KeyEventResult.ignored;
+    final i = _index(l);
+    final sel = l[i];
+    if (_confirming != null) {
+      if (key == LogicalKeyboardKey.delete || key == LogicalKeyboardKey.enter) {
+        _delete(sel, l);
+      } else {
+        setState(() => _confirming = null);
+      }
+      return KeyEventResult.handled;
+    }
+    final up = key == LogicalKeyboardKey.arrowUp, down = key == LogicalKeyboardKey.arrowDown;
+    if ((up || down) && keys.isAltPressed) {
+      _move(l, up ? -1 : 1);
+    } else if (up || down) {
+      _select(l, i + (up ? -1 : 1));
+    } else if (key == LogicalKeyboardKey.f2) {
+      _startRename(sel);
+    } else if (key == LogicalKeyboardKey.delete) {
+      setState(() => _confirming = sel.id);
+    } else if (key == LogicalKeyboardKey.keyP && keys.isControlPressed && keys.isShiftPressed) {
+      codes.setPinned(sel.id, !sel.pinned);
+    } else {
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
+  static String kindLabel(CodeEntry e) => switch (e.kind) {
+        OtpKind.totp => 'TOTP · ${e.period}s',
+        OtpKind.hotp => 'HOTP',
+        OtpKind.steam => 'Steam',
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final c = ClippyColors.of(context);
+    return Focus(
+      focusNode: _focus,
+      autofocus: true,
+      onKeyEvent: _onKey,
+      child: ListenableBuilder(
+        listenable: codes,
+        builder: (context, _) {
+          final l = _list;
+          final i = _index(l);
+          final confirming = l.where((e) => e.id == _confirming).firstOrNull;
+          return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Container(
+              width: 220,
+              padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
+              decoration: BoxDecoration(border: Border(right: BorderSide(color: c.ink(c.hl)))),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Manage codes',
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: ClippyText.sans(14, weight: FontWeight.w600, color: c.fg)),
+                const SizedBox(height: 4),
+                Text('${l.length} ${l.length == 1 ? 'code' : 'codes'}',
+                    style: ClippyText.sans(12, tabular: true, color: c.ink(c.t3))),
+                const SizedBox(height: 12),
+                for (final (label, keys) in [
+                  ('Rename', 'F2'),
+                  ('Pin', 'Ctrl Shift P'),
+                  ('Move', 'Alt ↑↓'),
+                  ('Delete', 'Del'),
+                  ('Back', 'Esc'),
+                ])
+                  SizedBox(
+                    height: 24,
+                    child: Row(children: [
+                      Expanded(
+                        child: Text(label,
+                            maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: ClippyText.sans(12, color: c.ink(c.t2))),
+                      ),
+                      Text(keys, style: ClippyText.sans(11, color: c.ink(c.t3))),
+                    ]),
+                  ),
+              ]),
+            ),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                if (confirming != null)
+                  Container(
+                    height: 34,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    alignment: Alignment.centerLeft,
+                    color: c.ink(0.06),
+                    child: Text('Delete ${confirming.issuer}? Press Del or Enter again.',
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: ClippyText.sans(13, color: c.warnt)),
+                  ),
+                Expanded(
+                  child: l.isEmpty
+                      ? Center(child: Text('No codes', style: ClippyText.sans(13, color: c.ink(c.t3))))
+                      : ListView.builder(
+                          controller: _scroll,
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          itemExtent: _rowHeight,
+                          itemCount: l.length,
+                          itemBuilder: (context, n) => _row(c, l[n], n == i),
+                        ),
+                ),
+              ]),
+            ),
+          ]);
+        },
+      ),
+    );
+  }
+
+  Widget _row(ClippyColors c, CodeEntry e, bool selected) {
+    final renaming = _renaming == e.id;
+    final soft = c.ink(c.t3);
+    return GestureDetector(
+      key: ValueKey('manage-row-${e.id}'),
+      behavior: HitTestBehavior.opaque,
+      onTap: () => setState(() {
+        _selected = e.id;
+        _confirming = null;
+      }),
+      onDoubleTap: () => _startRename(e),
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        decoration: BoxDecoration(
+          color: selected ? c.sel : null,
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: Row(children: [
+          Container(
+            width: 20,
+            height: 20,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: issuerColour(e.issuer), borderRadius: BorderRadius.circular(4)),
+            child: Text(e.issuer.isEmpty ? '?' : e.issuer.characters.first.toUpperCase(),
+                style: ClippyText.sans(11, weight: FontWeight.w600, color: const Color(0xFFFFFFFF))),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: renaming
+                ? Container(
+                    height: 26,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    alignment: Alignment.centerLeft,
+                    decoration: BoxDecoration(
+                      color: c.ink(0.06),
+                      borderRadius: BorderRadius.circular(4),
+                      border: Border.all(color: c.ring),
+                    ),
+                    child: TextField(
+                      controller: _renameText,
+                      focusNode: _renameNode,
+                      style: ClippyText.sans(13, color: c.fg),
+                      cursorColor: c.ring,
+                      cursorWidth: 1.5,
+                      onEditingComplete: () {},
+                      onSubmitted: (_) => _saveRename(),
+                      decoration: const InputDecoration.collapsed(hintText: 'Issuer'),
+                    ),
+                  )
+                : Text.rich(
+                    TextSpan(children: [
+                      TextSpan(text: e.issuer, style: ClippyText.sans(13, weight: FontWeight.w500, color: c.fg)),
+                      if (e.account.isNotEmpty) TextSpan(text: '  ${e.account}', style: ClippyText.sans(12, color: soft)),
+                    ]),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+          ),
+          const SizedBox(width: 10),
+          if (e.pinned) ...[GlyphIcon(Glyph.pin, size: 12, color: soft, filled: true), const SizedBox(width: 8)],
+          SizedBox(
+            width: 80,
+            child: Text(kindLabel(e),
+                textAlign: TextAlign.right, maxLines: 1, style: ClippyText.sans(11, tabular: true, color: soft)),
+          ),
+        ]),
+      ),
+    );
+  }
+}
