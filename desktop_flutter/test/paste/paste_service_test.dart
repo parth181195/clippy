@@ -80,6 +80,15 @@ void main() {
     expect(clipboard.writes.single, png);
   });
 
+  test('file clips paste as their bytes decoded as UTF-8 text (v0.4.2 P04-06)', () async {
+    final id = db
+        .insertClip(type: ContentType.file, content: Uint8List.fromList([104, 105, 0xff]), mime: 'application/pdf',
+            preview: 'f.pdf', nowMs: 1)
+        .id;
+    await service().pasteClip(id);
+    expect(clipboard.writes, ['hi\uFFFD']);
+  });
+
   test('paste falls back to wtype, then xdotool, then ydotool', () async {
     await service(chordWorks: false).pasteClip(text('x', 1));
     expect(events, [

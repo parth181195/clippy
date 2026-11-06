@@ -76,6 +76,14 @@ void main() {
     expect(added, hasLength(1));
   });
 
+  test('a failed insert skips that copy and capture keeps running (P01-20)', () {
+    final p = pipeline();
+    db.close(); // every insert now throws
+    expect(() => p.handle(const CapturedText('lost', 'text/plain')), returnsNormally);
+    expect(added, isEmpty);
+    db = ClippyDb.open('${tmp.path}/c.db'); // for tearDown
+  });
+
   test('history is pruned after each new clip', () {
     final p = pipeline(history: 3);
     for (var i = 0; i < 5; i++) {

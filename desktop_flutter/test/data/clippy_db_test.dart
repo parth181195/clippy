@@ -47,6 +47,7 @@ void main() {
     expect(columns(path, 'clips'), containsAll(['source_device_id', 'source_device_name']));
     expect(columns(path, 'paired_devices'), containsAll(['last_seen', 'device_os', 'app_version']));
     expect(tables(path), contains('otp_codes'));
+    expect(db.excludedApps(), containsAll(['keepassxc', 'bitwarden', '1password', 'gnome-keyring']));
     expect(db.excludedApps(), containsAll(['io.ente.auth', 'ente_auth', 'com.belmoussaoui.Authenticator']));
     db.close();
   });
@@ -81,6 +82,20 @@ void main() {
     // v0.4.2 deletes (total - limit) of the oldest non-favourites, so a kept
     // favourite still counts toward the limit: c1, c2, c3 go.
     expect(db.listClips().map((c) => c.preview), unorderedEquals(['c0', 'c4']));
+    db.close();
+  });
+
+  test('pins do not protect from pruning (v0.4.2 P02-15)', () {
+    final path = '${tmp.path}/pin.db';
+    final db = ClippyDb.open(path);
+    final ids = [
+      for (var i = 0; i < 3; i++)
+        db.insertClip(type: ContentType.text, content: bytes('p$i'), mime: 'text/plain', preview: 'p$i', nowMs: i).id,
+    ];
+    final raw = sqlite3.open(path)..execute('UPDATE clips SET is_pinned = 1 WHERE id = ?', [ids.first]);
+    raw.close();
+    expect(db.prune(2), 1);
+    expect(db.listClips().map((c) => c.preview), unorderedEquals(['p1', 'p2']));
     db.close();
   });
 

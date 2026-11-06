@@ -42,7 +42,12 @@ start_fake
 APP_PID=$!
 for _ in $(seq 1 60); do grep -q '\[clippy\] ready' "$T/app.log" && break; sleep 0.25; done
 
+g=$(geom); [ "${g##* }" != IsViewable ] && ok 'starts hidden with --hidden' || bad "starts hidden with --hidden (got [$g])"
 call Show;                                 expect_panel "$SIDE" shell 'shell: pointer on the side monitor'
+# Toggle hides only a visible and focused panel; otherwise it shows (P03-02).
+call TogglePanel; sleep 1; g=$(geom)
+[ "${g##* }" != IsViewable ] && ok 'TogglePanel hides the focused panel' || bad "TogglePanel hides the focused panel (got [$g])"
+call TogglePanel;                          expect_panel "$SIDE" shell 'TogglePanel shows it again'
 echo "0 0 2560 1440" >"$T/answer"; reopen; expect_panel "$BIG" shell 'shell: pointer back on the primary'
 
 stop_fake; start_fake --old;  reopen;      expect_panel logged cursor 'old-shell (no PointerMonitor): the cursor decides'
@@ -67,5 +72,12 @@ sleep 2
 call Show;                                 expect_panel 1920x380+0+700 cursor 'switch: one 1920 monitor'
 
 call Quit; wait "$APP_PID" 2>/dev/null
+
+# A cold start without --hidden opens the panel at once (P03-32).
+echo "1920 0 1920 1080" >"$T/answer"; start_fake
+"$APP" >"$T/app.log" 2>&1 &
+APP_PID=$!
+expect_panel 1920x380+0+700 shell 'cold start without --hidden opens the panel'
+call Quit; wait "$APP_PID" 2>/dev/null; stop_fake
 echo "placement.sh: $([ "$fail" = 0 ] && echo PASS || echo FAIL)"
 exit "$fail"
