@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// Visual shots with the real fonts: widget tests draw text in a test font,
 /// so these load Ubuntu Sans and Ubuntu Sans Mono from fontconfig, render a
-/// widget and write build/shots/<name>.png to compare with the Claude Design
+/// widget and write `build/shots/<name>.png` to compare with the Claude Design
 /// frames. They run only with CLIPPY_SHOTS=1:
 ///   CLIPPY_SHOTS=1 flutter test test/shots
 final shotsSkip = Platform.environment['CLIPPY_SHOTS'] == null ? 'set CLIPPY_SHOTS=1 to render shots' : null;
