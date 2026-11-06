@@ -7,6 +7,7 @@ import '../ui/theme_choice.dart';
 import '../ui/tokens.dart';
 import 'layouts/layout.dart';
 import 'layouts/mosaic.dart';
+import 'layouts/sectioned.dart';
 import '../paste/paste_service.dart';
 import 'footer.dart';
 import 'edit_view.dart';
@@ -148,7 +149,9 @@ class PanelViewState extends State<PanelView> {
     final Widget body = switch (layout) {
       PanelLayout.mosaic =>
         Mosaic(model: m, db: widget.db, controller: widget.controller, on: widget.on, density: density),
-      // Sectioned, Spotlight and Vertical land in plan 2b Tasks 7-9.
+      PanelLayout.sectioned =>
+        Sectioned(model: m, db: widget.db, on: widget.on, panelWidth: box.maxWidth, density: density),
+      // Spotlight and Vertical land in plan 2b Tasks 8-9.
       _ => Strip(model: m, db: widget.db, controller: widget.controller, on: widget.on, panelWidth: box.maxWidth,
           density: density),
     };

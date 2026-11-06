@@ -174,7 +174,7 @@ class ClippyColors extends ThemeExtension<ClippyColors> {
 /// Ubuntu Sans and Ubuntu Sans Mono through fontconfig (§2.2), never bundled.
 /// Both are variable fonts, so every style sets the weight axis as well.
 abstract final class ClippyText {
-  static const _sansFallback = ['Adwaita Sans', 'Cantarell', 'sans-serif'];
+  static const _sansFallback = ['Adwaita Sans', 'Cantarell', 'sans-serif', 'Noto Color Emoji'];
   static const _monoFallback = ['monospace'];
 
   /// [height] is the line height in px, as the designs give it.

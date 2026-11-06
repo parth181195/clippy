@@ -32,7 +32,7 @@ void main() {
   test('text styles use Ubuntu Sans with fallbacks and set the weight axis', () {
     final s = ClippyText.sans(14, weight: FontWeight.w600, height: 21);
     expect((s.fontFamily, s.fontSize, s.height, s.fontWeight), ('Ubuntu Sans', 14.0, 1.5, FontWeight.w600));
-    expect(s.fontFamilyFallback, ['Adwaita Sans', 'Cantarell', 'sans-serif']);
+    expect(s.fontFamilyFallback, ['Adwaita Sans', 'Cantarell', 'sans-serif', 'Noto Color Emoji']);
     expect(s.fontVariations, [const FontVariation('wght', 600)]);
     expect(ClippyText.mono(13).fontFamily, 'Ubuntu Sans Mono');
     expect(ClippyText.sans(12, tabular: true).fontFeatures, [const FontFeature.tabularFigures()]);

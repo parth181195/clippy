@@ -38,8 +38,13 @@ class ListRow extends StatelessWidget {
     this.order,
     this.capsule = false,
     this.labelBudget,
+    this.middleText = false,
     this.density = Density.comfortable,
   });
+
+  /// Text is end-truncated except in the column, where it's middle-truncated
+  /// too (X§3.3).
+  final bool middleText;
 
   final ClippyDb db;
   final ClipSummary clip;
@@ -152,7 +157,8 @@ class ListRow extends StatelessWidget {
       _ => clip.preview.replaceAll(RegExp(r'\s+'), ' ').trim(),
     };
     final b = labelBudget;
-    return b == null ? raw : middleTruncate(raw, b);
+    if (b == null || (clip.type == ContentType.text && !middleText)) return raw;
+    return middleTruncate(raw, b);
   }
 
   /// Source, type and size; copy counts aren't stored (spec §6.1).
