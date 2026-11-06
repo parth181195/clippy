@@ -6,13 +6,18 @@ import '../panel/panel_model.dart';
 import 'general_section.dart';
 import 'layout_section.dart';
 import 'settings_view.dart';
+import 'shortcuts_section.dart';
+import '../shell/gnome_shortcuts.dart';
 
 /// What the sections act on.
 class SettingsDeps {
-  const SettingsDeps({required this.model, required this.store, required this.db});
+  const SettingsDeps({required this.model, required this.store, required this.db, this.gnome});
   final PanelModel model;
   final SettingsStore store;
   final ClippyDb db;
+
+  /// Looks up GNOME's own bindings for the conflict warnings (PX-08).
+  final GnomeShortcuts? gnome;
 }
 
 /// M2b's sections (PX-23 ~): Exclusions (M3), Two-factor codes (M4), Devices
@@ -24,7 +29,7 @@ List<SettingsSectionDef> defaultSettingsSections(SettingsDeps d) => [
           id: 'shortcuts',
           title: 'Shortcuts',
           description: 'Global shortcuts. Clippy keeps them registered with GNOME, and changes apply at once.',
-          build: (_) => const SizedBox()),
+          build: (_) => ShortcutsSection(deps: d)),
       SettingsSectionDef(
           id: 'layout',
           title: 'Layout',

@@ -19,6 +19,8 @@ import 'capture/thumbnail_backfill.dart';
 import 'capture/watcher.dart';
 import 'data/clippy_db.dart';
 import 'data/settings_store.dart';
+import 'settings/shortcuts_section.dart' show shortcutChords;
+import 'shell/gnome_shortcuts.dart';
 import 'shell/window_visual.dart';
 import 'panel/geometry.dart';
 import 'panel/mem_selftest.dart';
@@ -70,9 +72,17 @@ Future<void> main(List<String> argv) async {
   // in step (plan 2b Call 10).
   syncTranslucencyMarker(dbPath, settings.value);
   if (args.rgba) logLine('window: RGBA visual');
+  // The global shortcuts are GNOME custom keybindings, written at start and
+  // on every change (PX-09). The memory self-test leaves them alone.
+  final gnome = GnomeShortcuts();
+  if (selftest == null) unawaited(gnome.installAll(shortcutChords(settings.value)));
   settings.onApplied = (old, now) {
     if (old.windowTransparent != now.windowTransparent || old.theme != now.theme) {
       syncTranslucencyMarker(dbPath, now);
+    }
+    final chords = shortcutChords(now);
+    if (selftest == null && chords.entries.any((e) => shortcutChords(old)[e.key] != e.value)) {
+      unawaited(gnome.installAll(chords));
     }
   };
   // The panel's state outlives its widget tree, which hides unmount (P03-08).
@@ -152,6 +162,7 @@ Future<void> main(List<String> argv) async {
                 settings: settings,
                 docked: () => (panel.shownAt ?? PanelPosition.parse(settings.value.panelPosition)).name,
                 translucentWindow: args.rgba,
+                gnome: gnome,
                 panelChord: settings.value.hotkeyPanel,
                 pasteLastChord: settings.value.hotkeyPasteLast,
                 showTips: true,

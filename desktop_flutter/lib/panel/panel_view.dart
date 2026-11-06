@@ -12,6 +12,7 @@ import 'layouts/spotlight.dart';
 import 'layouts/vertical.dart';
 import '../settings/sections.dart';
 import '../settings/settings_view.dart';
+import '../shell/gnome_shortcuts.dart';
 import '../paste/paste_service.dart';
 import 'footer.dart';
 import 'edit_view.dart';
@@ -49,7 +50,11 @@ class PanelView extends StatefulWidget {
     this.settingsSections,
     this.docked,
     this.translucentWindow = false,
+    this.gnome,
   });
+
+  /// For Settings → Shortcuts' conflict warnings.
+  final GnomeShortcuts? gnome;
 
   /// Where the window was placed when it was last shown ("bottom", "left"…):
   /// a new position applies when the panel next opens (P03-19). Null (tests)
@@ -193,7 +198,8 @@ class PanelViewState extends State<PanelView> {
                     store: store,
                     vertical: _layout(s) == PanelLayout.vertical,
                     sections: widget.settingsSections ??
-                        defaultSettingsSections(SettingsDeps(model: m, store: store, db: widget.db)),
+                        defaultSettingsSections(
+                            SettingsDeps(model: m, store: store, db: widget.db, gnome: widget.gnome)),
                   ),
                 ),
                 if (m.toast case final toast?) Positioned(right: 16, bottom: 16, child: ToastView(toast: toast)),
