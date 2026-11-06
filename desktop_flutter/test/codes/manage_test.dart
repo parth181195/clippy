@@ -9,6 +9,7 @@ import 'package:clippy_desktop/data/clippy_db.dart';
 import 'package:clippy_desktop/data/settings.dart';
 import 'package:clippy_desktop/panel/panel_model.dart';
 import 'package:clippy_desktop/ui/tokens.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -81,6 +82,7 @@ void main() {
     await t.testTextInput.receiveAction(TextInputAction.done);
     await t.pump();
     expect(order().first, 'Acme Corp');
+    expect(find.textContaining('Acme Corp', findRichText: true), findsOneWidget); // the list re-read (P09-39)
     await key(t, LogicalKeyboardKey.f2);
     await t.enterText(find.byType(EditableText), 'nope');
     await key(t, LogicalKeyboardKey.escape);
@@ -109,6 +111,16 @@ void main() {
     await key(t, LogicalKeyboardKey.delete);
     await key(t, LogicalKeyboardKey.enter);
     expect(order(), ['Bank', 'Steam']);
+  }, variant: linux);
+
+  testWidgets('Add and Import from Manage: buttons and keys (P09-26, P09-36)', (t) async {
+    await pump(t);
+    await key(t, LogicalKeyboardKey.keyO, ctrl: true, shift: true);
+    expect(model.view, PanelScreen.codesImport);
+    model.openCodesScreen(PanelScreen.codesManage);
+    await t.pump();
+    await t.tap(find.text('Add'), kind: PointerDeviceKind.mouse);
+    expect(model.view, PanelScreen.codesAdd);
   }, variant: linux);
 
   testWidgets('opened from Settings, Esc goes back to Settings (P09-37)', (t) async {

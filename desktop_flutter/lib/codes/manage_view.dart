@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../panel/panel_model.dart';
 import '../ui/glyphs.dart';
+import '../ui/primitives.dart';
 import '../ui/tokens.dart';
 import 'code_card.dart' show issuerColour;
 import 'codes_controller.dart';
@@ -157,6 +158,16 @@ class _ManageViewState extends State<ManageView> {
     }
     // Every other key belongs to the rename field while it's open.
     if (FocusManager.instance.primaryFocus != _focus) return KeyEventResult.ignored;
+    if (keys.isControlPressed && keys.isShiftPressed) {
+      if (key == LogicalKeyboardKey.keyA) {
+        _open(PanelScreen.codesAdd);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.keyO) {
+        _open(PanelScreen.codesImport);
+        return KeyEventResult.handled;
+      }
+    }
     final l = _list;
     if (l.isEmpty) return KeyEventResult.ignored;
     final i = _index(l);
@@ -180,11 +191,16 @@ class _ManageViewState extends State<ManageView> {
       setState(() => _confirming = sel.id);
     } else if (key == LogicalKeyboardKey.keyP && keys.isControlPressed && keys.isShiftPressed) {
       codes.setPinned(sel.id, !sel.pinned);
+
     } else {
       return KeyEventResult.ignored;
     }
     return KeyEventResult.handled;
   }
+
+  /// Add and Import from the Manage header (P09-26, P09-36: their keys work
+  /// here); opened from Settings, they still go back there.
+  void _open(PanelScreen s) => m.openCodesScreen(s, fromSettings: m.codesFromSettings);
 
   static String kindLabel(CodeEntry e) => switch (e.kind) {
         OtpKind.totp => 'TOTP · ${e.period}s',
@@ -218,23 +234,38 @@ class _ManageViewState extends State<ManageView> {
                 Text('${l.length} ${l.length == 1 ? 'code' : 'codes'}',
                     style: ClippyText.sans(12, tabular: true, color: c.ink(c.t3))),
                 const SizedBox(height: 12),
-                for (final (label, keys) in [
-                  ('Rename', 'F2'),
-                  ('Pin', 'Ctrl Shift P'),
-                  ('Move', 'Alt ↑↓'),
-                  ('Delete', 'Del'),
-                  ('Back', 'Esc'),
+                // Add and Import are buttons; the rest say which key does what.
+                for (final (label, keys, tap) in <(String, String, VoidCallback?)>[
+                  ('Add', 'Ctrl Shift A', () => _open(PanelScreen.codesAdd)),
+                  ('Import', 'Ctrl Shift O', () => _open(PanelScreen.codesImport)),
+                  ('Rename', 'F2', null),
+                  ('Pin', 'Ctrl Shift P', null),
+                  ('Move', 'Alt ↑↓', null),
+                  ('Delete', 'Del', null),
+                  ('Back', 'Esc', null),
                 ])
-                  SizedBox(
-                    height: 24,
-                    child: Row(children: [
-                      Expanded(
-                        child: Text(label,
-                            maxLines: 1, overflow: TextOverflow.ellipsis,
-                            style: ClippyText.sans(12, color: c.ink(c.t2))),
-                      ),
-                      Text(keys, style: ClippyText.sans(11, color: c.ink(c.t3))),
-                    ]),
+                  Pressable(
+                    onPressed: tap ?? () {},
+                    builder: (context, hover) => Container(
+                      height: 24,
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      decoration: BoxDecoration(
+                          color: hover && tap != null ? c.ink(0.06) : null, borderRadius: BorderRadius.circular(4)),
+                      child: Row(children: [
+                        Expanded(
+                          child: Text(label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: ClippyText.sans(12,
+                                  weight: tap != null ? FontWeight.w500 : FontWeight.w400,
+                                  color: tap != null ? c.fg : c.ink(c.t2))),
+                        ),
+                        Flexible(
+                          child: Text(keys,
+                              maxLines: 1, overflow: TextOverflow.ellipsis, style: ClippyText.sans(11, color: c.ink(c.t3))),
+                        ),
+                      ]),
+                    ),
                   ),
               ]),
             ),
@@ -322,6 +353,7 @@ class _ManageViewState extends State<ManageView> {
                     TextSpan(children: [
                       TextSpan(text: e.issuer, style: ClippyText.sans(13, weight: FontWeight.w500, color: c.fg)),
                       if (e.account.isNotEmpty) TextSpan(text: '  ${e.account}', style: ClippyText.sans(12, color: soft)),
+                      if (e.tags.isNotEmpty) TextSpan(text: '  ${e.tags.join(' · ')}', style: ClippyText.sans(11, color: soft)),
                     ]),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

@@ -64,6 +64,12 @@ class CodesSection extends StatelessWidget {
               ),
             ),
             SettingsRow(
+              label: 'Open codes shortcut',
+              note: 'Set in Shortcuts.',
+              control: Text(s.hotkeyCodes.isEmpty ? 'not set' : s.hotkeyCodes.split('+').join(' '),
+                  key: const ValueKey('codes-chord'), style: ClippyText.sans(13, color: c.ink(c.t2))),
+            ),
+            SettingsRow(
               label: 'Show the next code in the last 5 s',
               control: SettingsToggle(
                 key: const ValueKey('toggle-next-code'),

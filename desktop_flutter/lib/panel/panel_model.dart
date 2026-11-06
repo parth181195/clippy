@@ -451,6 +451,9 @@ class PanelModel extends ChangeNotifier {
 
   bool _codesFromSettings = false;
 
+  /// Whether the open codes screen goes back to Settings.
+  bool get codesFromSettings => _codesFromSettings;
+
   bool get isCodesScreen =>
       _view == PanelScreen.codesAdd || _view == PanelScreen.codesImport || _view == PanelScreen.codesManage;
 

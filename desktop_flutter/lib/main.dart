@@ -24,6 +24,7 @@ import 'data/settings_store.dart';
 import 'settings/shortcuts_section.dart' show shortcutChords;
 import 'links/previews.dart';
 import 'codes/codes_controller.dart';
+import 'codes/codes_probe.dart';
 import 'codes/codes_service.dart';
 import 'codes/safe_storage.dart';
 import 'panel/clip_meta.dart' show appMark;
@@ -194,6 +195,7 @@ Future<void> main(List<String> argv) async {
     },
     // The open-codes chord and D-Bus OpenCodes land on Codes (P09-02).
     onOpenCodes: () {
+      logLine('[codes] open');
       model.setTab(PanelTab.codes);
       unawaited(panel.show());
     },
@@ -204,6 +206,7 @@ Future<void> main(List<String> argv) async {
     },
   ));
   logLine('ready');
+  if (args.codesProbe case final dir?) unawaited(runCodesProbe(dir, codes: codes, view: codesView));
   // 5. The UI. Ctrl+O's copies of images and files are emptied at start.
   final runtimeDir = Platform.environment['XDG_RUNTIME_DIR'];
   if (runtimeDir != null) emptyOpenDir(runtimeDir);

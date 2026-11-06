@@ -796,3 +796,51 @@ Every row the roadmap assigns to M3, ticked with the tests or loops that show it
 | PN-11 | done | test/shell/password_apps_test.dart::v0.4.2's six directories |
 
 Counts: 22 done, 13 changed on purpose (35 rows).
+
+## M4 evidence (plan 4, 2026-11-07)
+
+Every row the roadmap assigns to M4, ticked with the tests or loops that show it, or what plan 4 changed it to (roadmap "Changed on purpose"). Paths are under `desktop_flutter/`. tool/it/codes.sh runs the release build's import, decrypt and paste against a gnome-keyring started inside the isolated session. 29 done, 12 changed on purpose.
+
+| Row | Status | Evidence |
+|---|---|---|
+| P09-01 | changed on purpose | test/codes/codes_view_test.dart::the Codes tab, and Alt cycles All → Favourites → Codes (P09-01); the header's third tab replaces the chip (plan 4 Call 3), and the count moves to the footer's "x of y codes" |
+| P09-02 | done | test/shell/app_service_test.dart (OpenCodes on the bus); test/shell/gnome_shortcuts_test.dart (the codes chord runs io.clippy.App.OpenCodes); tool/it/codes.sh: D-Bus OpenCodes shows the panel on Codes |
+| P09-03 | done | test/codes/codes_service_test.dart::now: the code, the next one in the last 5 s, and seconds left (P09-03, P09-05); lib/codes/codes_view.dart ticks every second while Codes shows |
+| P09-04 | changed on purpose | test/codes/codes_view_test.dart::grouping; ::seconds left turn warn in the last 5 s, with the next code (P09-03–P09-05); v2's 248 × 232 card with a 2 px countdown bar, not a ring (plan 4 Call 3) |
+| P09-05 | done | test/codes/codes_view_test.dart::seconds left turn warn in the last 5 s, with the next code (P09-03–P09-05); Settings → Two-factor codes "Show the next code" (test/settings/codes_section_test.dart) |
+| P09-06 | done | test/codes/codes_view_test.dart::Enter pastes and says where; Ctrl C copies; neither is a clip (P09-06–P09-08); tool/it/codes.sh: Enter on a code asks the shell for the paste chord |
+| P09-07 | done | test/codes/codes_view_test.dart::Enter pastes and says where; Ctrl C copies; neither is a clip (P09-06–P09-08) |
+| P09-08 | done | test/codes/codes_view_test.dart::Enter pastes and says where; Ctrl C copies; neither is a clip; tool/it/codes.sh: the code never became a clip, and neither the code nor the clear was captured |
+| P09-09 | done | test/codes/codes_service_test.dart::paste and copy clear the clipboard after 30 s, only if it still holds the code (P09-06–P09-09); tool/it/codes.sh: the clipboard is cleared 30 s after the paste; the footer's "Clipboard clears in Ns" |
+| P09-10 | changed on purpose | test/codes/codes_view_test.dart::masking: the setting, Ctrl M, and screen sharing; the selected card shows (P09-10); ••• ••• and "Select to reveal" instead of a blur, Ctrl M instead of M (plan 4 Calls 2, 4) |
+| P09-11 | changed on purpose | test/codes/codes_view_test.dart::Ctrl Shift P pins; Ctrl N advances an HOTP (P09-11, P09-12); test/codes/codes_service_test.dart::pinned first, then position, then issuer A–Z; Ctrl Shift P instead of P (plan 4 Call 2) |
+| P09-12 | changed on purpose | test/codes/codes_view_test.dart::Ctrl Shift P pins; Ctrl N advances an HOTP (P09-11, P09-12); test/codes/codes_service_test.dart::HOTP: Next advances the counter; Ctrl N instead of N (plan 4 Call 2) |
+| P09-13 | done | test/codes/otp_test.dart::steam: 5 characters of Steam's alphabet; test/codes/otpauth_test.dart::a TOTP issued by Steam is a Steam code |
+| P09-14 | done | test/codes/otp_test.dart::hotp: RFC 4226 Appendix D; ::totp: RFC 6238 Appendix B, 8 digits, 30 s; ::base32: lenient about case, spaces, hyphens and padding; strict otherwise |
+| P09-15 | done | test/codes/codes_view_test.dart::the search filters issuer, account and tags: "x of y codes"; Esc clears, then leaves (P09-15, P09-16) |
+| P09-16 | changed on purpose | test/codes/codes_view_test.dart::the search filters issuer, account and tags…; Esc clears, then leaves; typing always searches, and N / I become Ctrl Shift A / Ctrl Shift O (plan 4 Call 2) |
+| P09-17 | done | test/codes/codes_view_test.dart::no codes: the empty state and the note bar (P09-17, P09-18): Import from Ente Auth and Add manually |
+| P09-18 | done | test/codes/codes_view_test.dart::no codes: the empty state and the note bar (P09-17, P09-18); the note bar's Import (Ctrl Shift O) |
+| P09-19 | done | test/codes/add_code_test.dart::a pasted otpauth link previews, live, and Enter adds it (P09-19); ::an error shows inline, without the secret |
+| P09-20 | done | test/codes/otpauth_test.dart (14 tests): raw spaces, # and a stray % in the label; Ente's legacy Algorithm.sha256; the legacy period suffix; the issuer parameter beats the label prefix |
+| P09-21 | changed on purpose | test/codes/add_code_test.dart::by hand: issuer, account, secret and the choices; a duplicate is refused (P09-21, P09-22); every digit count the parser takes is offered (the quirk fixed) |
+| P09-22 | done | test/codes/codes_service_test.dart::duplicates are refused; no keyring refuses too (P09-22, P09-24); test/codes/add_code_test.dart |
+| P09-23 | done | test/codes/safe_storage_test.dart::v0.4.2's key item (v2 schema, application clippy) decrypts Electron's v11 blobs; ::AES-128-CBC matches openssl enc; tool/it/codes.sh: the item's schema and label, v11 blobs, decrypted by the keyring's password as os_crypt would; no secret in the log |
+| P09-24 | done | test/codes/safe_storage_test.dart::no Secret Service: no keyring, and nothing to encrypt with (P09-24); test/codes/add_code_test.dart::with no keyring the form says so and is off; Settings → Two-factor codes disables Import and Add |
+| P09-25 | changed on purpose | test/codes/codes_service_test.dart::an undecryptable secret says "Needs re-import" (P09-25 ~) (roadmap) |
+| P09-26 | done | Settings "Import file…" (test/settings/codes_section_test.dart), the note bar's and empty state's Import (test/codes/codes_view_test.dart), the Manage header (test/codes/manage_test.dart::Add and Import from Manage: buttons and keys) |
+| P09-27 | changed on purpose | test/codes/import_view_test.dart::a plain export… (recent Downloads); ::a share link is explained; other files are refused (P09-27, P09-28): a path field, recent ~/Downloads exports and pasted text in the flow; no drop (plan 4 Call 5; ruling) |
+| P09-28 | done | test/codes/ente_test.dart::the four inputs are told apart; a share link is named (P09-28); test/codes/import_view_test.dart::a share link is explained; other files are refused |
+| P09-29 | done | test/codes/ente_test.dart::libsodium's encrypted export decrypts…; ::a wrong password or tampered data says so; ::cancel and the timeout give up on the isolate; ::malformed or hostile files are refused before any work; test/codes/import_view_test.dart::an encrypted export: unlock…; tool/it/codes.sh: decrypted in the release build |
+| P09-30 | done | test/codes/import_view_test.dart::a plain export: review with counts, import, done, delete the file (P09-30, P09-31, P09-33) |
+| P09-31 | done | test/codes/ente_test.dart::libsodium's encrypted export decrypts, keeping pins and tags; trash and junk are counted (P09-29–P09-31); tool/it/codes.sh: the trashed one skipped |
+| P09-32 | done | lib/codes/import_view.dart: decrypted items live in the flow's state only, dropped on Import, Esc back to Choose, leaving, or after 10 minutes; test/codes/import_view_test.dart::Esc steps back: review → choose → out |
+| P09-33 | done | test/codes/import_view_test.dart::a plain export: …delete the file (only the file chosen; its neighbour stays) |
+| P09-34 | done | test/codes/import_view_test.dart::Esc steps back: review → choose → out (P09-34); the stepper Choose export → Unlock → Review → Done |
+| P09-35 | changed on purpose | test/codes/manage_test.dart::rows show the kind; F2 renames (Enter saves, Esc aborts); ::Alt+↓ and Alt+↑ reorder; Ctrl Shift P pins; ::Del asks; Del or Enter confirms; Esc keeps it; chords instead of P, no drag, no pencil (plan 4 Call 2) |
+| P09-36 | changed on purpose | test/codes/manage_test.dart::Add and Import from Manage: buttons and keys (P09-26, P09-36): the quirk fixed, Ctrl Shift A and Ctrl Shift O work there |
+| P09-37 | done | test/codes/manage_test.dart::opened from Settings, Esc goes back to Settings (P09-37); Add and Import close through the same PanelModel.closeCodesScreen |
+| P09-38 | done | test/settings/codes_section_test.dart::the counts, Manage, Import and Add, and the three switches (P09-38), and the open-codes chord or "not set" (set in Shortcuts) |
+| P09-39 | done | test/settings/codes_section_test.dart (a delete re-reads the counts); test/codes/manage_test.dart (a rename re-reads the list); both listen to CodesService |
+| P09-40 | done | test/codes/codes_service_test.dart::HOTP: Next advances the counter (P09-12); using a code stamps last_used_at (P09-40); Ente's note is stored (lib/codes/codes_service.dart importAll) |
+| PN-14 | changed on purpose | test/codes/safe_storage_test.dart: the Secret Service is the only backend (KWallet's own API isn't read; KWallet 6 can serve the Secret Service); no Secret Service, or one that stays locked, is no keyring (plan 4 Call 1) |

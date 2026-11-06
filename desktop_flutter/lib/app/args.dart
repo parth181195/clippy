@@ -1,6 +1,7 @@
 /// Command-line flags.
 class AppArgs {
-  const AppArgs({required this.hidden, this.memSelftest, this.clipboardProbe = false, this.rgba = false});
+  const AppArgs(
+      {required this.hidden, this.memSelftest, this.clipboardProbe = false, this.rgba = false, this.codesProbe});
 
   /// `--rgba`: added by the runner when the window got an RGBA visual, so the
   /// panel can be translucent (plan 2b Call 10).
@@ -15,6 +16,10 @@ class AppArgs {
   /// `--clipboard-probe`: print clipboard changes and reads (test only).
   final bool clipboardProbe;
 
+  /// `--codes-probe <dir>`: import, decrypt and paste a code (test only,
+  /// tool/it/codes.sh).
+  final String? codesProbe;
+
   static AppArgs parse(List<String> argv) {
     String? after(String flag) {
       final i = argv.indexOf(flag);
@@ -26,6 +31,7 @@ class AppArgs {
       memSelftest: after('--mem-selftest'),
       clipboardProbe: argv.contains('--clipboard-probe'),
       rgba: argv.contains('--rgba'),
+      codesProbe: after('--codes-probe'),
     );
   }
 }
@@ -34,6 +40,6 @@ class AppArgs {
 /// exit code to refuse with, or null. Checked before anything else runs, so a
 /// refused run never opens a database.
 int? testFlagGuard(AppArgs args, Map<String, String> env) {
-  final testOnly = args.memSelftest != null || args.clipboardProbe;
+  final testOnly = args.memSelftest != null || args.clipboardProbe || args.codesProbe != null;
   return testOnly && env['CLIPPY_ISOLATED'] != '1' ? 2 : null;
 }

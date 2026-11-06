@@ -55,6 +55,13 @@ void main() {
   testWidgets('the counts, Manage, Import and Add, and the three switches (P09-38)', (t) async {
     await pump(t);
     expect(find.text('2 codes · 1 pinned'), findsOneWidget);
+    expect(find.text('not set'), findsOneWidget); // the open-codes chord (P09-38)
+    store.update((x) => x.copyWith(hotkeyCodes: 'Ctrl+Alt+O'));
+    await t.pump();
+    expect(find.text('Ctrl Alt O'), findsOneWidget);
+    codes.delete(codes.list().last.id); // any change re-reads the counts (P09-39)
+    await t.pump();
+    expect(find.text('1 code · 1 pinned'), findsOneWidget);
     await t.tap(find.text('Manage list →'), kind: PointerDeviceKind.mouse);
     expect((model.view, model.isCodesScreen), (PanelScreen.codesManage, true));
     model.closeCodesScreen();

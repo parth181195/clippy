@@ -88,11 +88,17 @@ Some rows carry a macOS or Windows part as well as Linux, e.g. P03-01's default 
 | P06-01, P06-02 | A header eye button; a striped banner with "Capture paused · sync off" | The header's incognito pill; S7's banner with "Resumes in m:ss" and Resume capture; 232 px cards; the footer reads Capture paused | Panel v2 (owner); plan 3 Call 2 |
 | P06-02 (Resume) | A copy made during incognito is captured on the first poll after resuming | Resume marks what's on the clipboard as seen; nothing is read while paused | Bug **[my call]** |
 | P06-03 | The auto-off duration is read once at start | Read each time incognito turns on | Plan 3 Call 1 **[my call]** |
-| P06-12 | Screen sharing masks 2FA codes | M3 keeps the state and refuses Ctrl U reveals while sharing; codes masking arrives with M4 | Roadmap order |
+| P06-12 | Screen sharing masks 2FA codes | M3 keeps the state and refuses Ctrl U reveals while sharing; M4 masks codes while sharing | Roadmap order |
 | P07-01–P07-06 | Opened with E or Edit; a breadcrumb; `rgb(r, g, b)`; shades light to dark; contrast on white and ink; hex clips only; copies probably captured again | S4's colour detail: Space or Ctrl+Space (and Ctrl E); formats in v2's style; shades dark to light; contrast on black and white; Copy as; `rgb()`/`hsl()` clips open; copies are Clippy's own and never captured | Panel v2 (owner); plan 3 Call 6 |
 | P07-08 | The header pipette | Ctrl+K "Pick colour from screen" and colour detail's Pick another (Panel v2 drops the pipette) | Panel v2 (owner) |
 | P08-08 | The card shows the favicon and title | A tile in the favicon's colour with a white letter, the domain at 12, the title at 16/22/500 (X§3.2.1); titles hide at once when previews are turned off | Panel v2 (owner); plan 3 Call 8 |
 | (new) Masked secrets | — | Secret-looking text or code is masked behind Ctrl U and never syncs (M5 reads the same predicate) | Survey quick win; brief §4A |
+| P09-01, P09-04 | A Codes chip with a count; cards with a countdown ring and brand colours | The header's third tab (All / Favourites / Codes; Alt cycles), the count in the footer's "x of y codes"; v2's 248 × 232 card: a 2 px countdown bar, mono 34/600, a monogram in a hashed colour from v0.4.2's palette | Panel v2 (owner); plan 4 Call 3 |
+| P09-10, P09-11, P09-12, P09-16, P09-35, P09-36 | Single letters in Codes and Manage (P, N, M, I), a pencil and drag in Manage, N and I keycaps that do nothing there | Chords, with typing always searching: Ctrl Shift P pin, Ctrl N next, Ctrl M mask, Ctrl Shift A add, Ctrl Shift O import, Ctrl Shift E manage; F2 renames, Alt ↑/↓ moves (within pinned or unpinned); Add and Import work from Manage | PX-18/PX-20; plan 4 Call 2 |
+| P09-10 | Every card but the focused one blurred, "Focus to reveal" | `••• •••` and "Select to reveal"; screen sharing forces it with "Masked: screen sharing" in the note bar | Plan 4 Call 4 |
+| P09-21 | The form offers fewer digits and periods than the parser takes | Every digit count the parser takes is offered | Quirk fixed **[my call]** |
+| P09-27 | Drop, click or O to browse (main's GTK chooser), or paste | A chooser inside the flow (a path field and the five newest ~/Downloads `.json`/`.txt`), or pasted text; no drop (Flutter needs a plugin for file drops) | Plan 4 Call 5; Task 6 ruling |
+| PN-14 | `gnome_libsecret` and `kwallet`/`kwallet5`/`kwallet6` accepted | The Secret Service only (KWallet 6 can serve it; KWallet's own API isn't read); none, or a locked v0.4.2 item, is no keyring | Plan 4 Call 1 |
 
 ## Spec wording corrected to match v0.4.2 (parity wins) **[my call]**
 
@@ -117,6 +123,10 @@ The inventory found four places where spec §4.1 describes more than v0.4.2 does
   - the legacy-binding purge with its 500 ms re-arm.
 
   The Flutter package must install the same desktop-file id.
+
+## Packaging notes for M7
+
+- **Native libraries loaded at run time (M4):** `libsodium23` (Ente import's Argon2id and XChaCha20-Poly1305 secretstream) and `libssl3` (`libcrypto.so.3`, safeStorage's AES-128-CBC) go in the package's Depends. Codes also need a Secret Service (gnome-keyring, or KWallet 6 serving it): a Recommends. Without one, codes say "No system keyring".
 
 ## D-Bus contract additions (additive only)
 

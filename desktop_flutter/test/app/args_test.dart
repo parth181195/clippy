@@ -15,6 +15,13 @@ void main() {
     expect(testFlagGuard(AppArgs.parse(['--hidden']), const {}), isNull);
   });
 
+  test('--codes-probe takes a directory and runs only isolated', () {
+    final a = AppArgs.parse(['--hidden', '--codes-probe', '/tmp/x']);
+    expect(a.codesProbe, '/tmp/x');
+    expect(testFlagGuard(a, const {}), 2);
+    expect(testFlagGuard(a, const {'CLIPPY_ISOLATED': '1'}), isNull);
+  });
+
   test('parses --clipboard-probe', () {
     expect(AppArgs.parse(['--clipboard-probe']).clipboardProbe, isTrue);
     expect(AppArgs.parse([]).clipboardProbe, isFalse);
