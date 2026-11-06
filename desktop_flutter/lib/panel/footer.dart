@@ -20,7 +20,11 @@ List<FooterAction> footerActionsFor(ContentType t) => [
 /// selected clip's actions on the right. While the stage shows, the stage
 /// carries the actions and the footer reads "Actions Ctrl K · Shortcuts ?".
 class Footer extends StatelessWidget {
-  const Footer({super.key, required this.model, required this.stageShowing, this.caption, this.actionsOff = false});
+  const Footer({super.key, required this.model, required this.stageShowing, this.caption, this.actionsOff = false,
+      this.vertical = false});
+
+  /// The column's footer: 64 h, the caption over the actions (X§3.12).
+  final bool vertical;
 
   final PanelModel model;
   final bool stageShowing;
@@ -42,17 +46,35 @@ class Footer extends StatelessWidget {
         : sel == null
             ? const []
             : footerActionsFor(sel.type);
+    final hints = [
+      for (final (i, a) in actions.indexed) ...[
+        if (i > 0) SizedBox(width: vertical ? 18 : 20),
+        KeyHint(a.label, a.keys, primary: !stageShowing && i == 0),
+      ],
+    ];
+    if (vertical) {
+      return Container(
+        key: const ValueKey('footer'),
+        height: 64,
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        decoration: BoxDecoration(border: Border(top: BorderSide(color: c.ink(c.hl)))),
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (caption != null) ...[caption!, const SizedBox(height: 8)],
+          // Scales down rather than overflow a narrow column.
+          FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Row(children: hints)),
+        ]),
+      );
+    }
     return Container(
+      key: const ValueKey('footer'),
       height: 36,
       padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(border: Border(top: BorderSide(color: c.ink(c.hl)))),
       child: Row(children: [
         ?caption,
         const Spacer(),
-        for (final (i, a) in actions.indexed) ...[
-          if (i > 0) const SizedBox(width: 20),
-          KeyHint(a.label, a.keys, primary: !stageShowing && i == 0),
-        ],
+        ...hints,
       ]),
     );
   }

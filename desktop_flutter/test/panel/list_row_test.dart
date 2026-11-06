@@ -60,6 +60,10 @@ void main() {
     await pump(t, row(clip('{"a": 1}\nmore', ContentType.code)));
     expect(find.text('{}'), findsOneWidget);
     expect(find.text('{"a": 1}'), findsOneWidget); // the first line
+    // Found by the V1 shot: a line of brackets says nothing (B3 and V1 show
+    // the first line with words).
+    await pump(t, row(clip('{\n  "layout": "cards",\n}', ContentType.code)));
+    expect(find.text('"layout": "cards",'), findsOneWidget);
     await pump(t, row(clip('ls -la', ContentType.code)));
     expect(find.text('>_'), findsOneWidget);
     await pump(t, row(clip('https://www.github.com/parth181195/clippy', ContentType.link), budget: 20));

@@ -184,4 +184,13 @@ void main() {
       await shoot(t, panel(store: store), const Size(1920, 380), 'panel-$layout', settle: () => decode(t));
     }, skip: shotsSkip != null);
   }
+
+  testWidgets('panel-vertical: V1, docked left', (t) async {
+    seedShotHistory(db);
+    final store = SettingsStore(db);
+    await t.runAsync(() => store.update((s) => s.copyWith(panelPosition: 'left', theme: 'oled')));
+    model.refresh();
+    model.select(model.clips[6].id); // the GitHub link, as in V1
+    await shoot(t, panel(store: store), const Size(420, 1440), 'panel-vertical', settle: () => decode(t));
+  }, skip: shotsSkip != null);
 }

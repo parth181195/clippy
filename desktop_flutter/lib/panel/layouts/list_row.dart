@@ -37,6 +37,9 @@ String clipSize(ClippyDb db, ClipSummary clip) {
   }
 }
 
+/// What the capsule adds under the selected row: a 16 px line and 10 below.
+const capsuleExtent = 26.0;
+
 /// A clip as one row (X§3.3 "List rows"): the leading slot, the label, the
 /// star, the source and the time. Sectioned, Spotlight and Vertical share it.
 class ListRow extends StatelessWidget {
@@ -53,8 +56,16 @@ class ListRow extends StatelessWidget {
     this.capsule = false,
     this.labelBudget,
     this.middleText = false,
+    this.showSource = true,
+    this.rowHeight,
     this.density = Density.comfortable,
   });
+
+  /// The 16 px source column; the Vertical column has none (X§3.12).
+  final bool showSource;
+
+  /// The line's height; [listRowHeight] by default, 36 inner in Vertical.
+  final double? rowHeight;
 
   /// Text is end-truncated except in the column, where it's middle-truncated
   /// too (X§3.3).
@@ -113,16 +124,17 @@ class ListRow extends StatelessWidget {
         ),
       ],
       const SizedBox(width: 10),
-      SizedBox(
-        width: 16,
-        child: Center(
-          child: mark != null
-              ? AppTile(mark: mark, size: 14)
-              : phone != null
-                  ? GlyphIcon(Glyph.phone, size: 12, color: ink.withValues(alpha: 0.62))
-                  : null,
+      if (showSource)
+        SizedBox(
+          width: 16,
+          child: Center(
+            child: mark != null
+                ? AppTile(mark: mark, size: 14)
+                : phone != null
+                    ? GlyphIcon(Glyph.phone, size: 12, color: ink.withValues(alpha: 0.62))
+                    : null,
+          ),
         ),
-      ),
       SizedBox(
         width: 72,
         child: Text(relativeTime(clip.createdAt, now),
@@ -135,17 +147,17 @@ class ListRow extends StatelessWidget {
       onSecondaryTapUp: onSecondaryTap == null ? null : (d) => onSecondaryTap!(d.globalPosition),
       child: Container(
         key: const ValueKey('list-row'),
-        constraints: BoxConstraints(minHeight: listRowHeight(density)),
         padding: const EdgeInsets.symmetric(horizontal: 8),
-        decoration: BoxDecoration(
-          color: selected ? c.stage : null,
-          borderRadius: BorderRadius.circular(6),
-          border: order != null && !selected ? Border.all(color: c.ring, width: 1.5) : null,
-        ),
+        decoration: BoxDecoration(color: selected ? c.stage : null, borderRadius: BorderRadius.circular(6)),
+        // A foreground border, so it doesn't push the line in.
+        foregroundDecoration: order != null && !selected
+            ? BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: c.ring, width: 1.5))
+            : null,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          SizedBox(height: listRowHeight(density) - 2, child: line),
+          SizedBox(height: rowHeight ?? listRowHeight(density), child: line),
           if (capsule && selected)
-            Padding(
+            Container(
+              height: capsuleExtent,
               padding: const EdgeInsets.only(left: 30, bottom: 10),
               child: Row(children: [
                 if (mark != null) ...[AppTile(mark: mark, size: 14), const SizedBox(width: 6)],
@@ -163,7 +175,13 @@ class ListRow extends StatelessWidget {
 
   String _label() {
     final raw = switch (clip.type) {
-      ContentType.code => splitLines(clip.preview).firstWhere((l) => l.trim().isNotEmpty, orElse: () => ''),
+      // The first line with words in it: a lone `{` says nothing.
+      ContentType.code => () {
+          final lines = splitLines(clip.preview).map((l) => l.trim()).where((l) => l.isNotEmpty);
+          return lines.where((l) => RegExp(r'[\p{L}\p{N}]', unicode: true).hasMatch(l)).firstOrNull ??
+              lines.firstOrNull ??
+              '';
+        }(),
       ContentType.link => switch (splitUrl(clip.preview)) {
           final u? => '${u.domain}${u.path}',
           null => clip.preview,

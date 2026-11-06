@@ -46,7 +46,11 @@ String placeholderFor(PanelModel m) {
 /// Favourites tabs (Codes arrives with M4), then incognito and settings.
 class Header extends StatelessWidget {
   const Header({super.key, required this.model, required this.on, required this.search, required this.focus,
-      this.readOnly = false});
+      this.readOnly = false, this.vertical = false});
+
+  /// Docked left or right: search, then the tabs and icons, in two 44 h
+  /// rows (X§3.12).
+  final bool vertical;
 
   final PanelModel model;
   final PanelCallbacks on;
@@ -60,19 +64,17 @@ class Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = ClippyColors.of(context);
     final token = model.typeToken;
-    return Container(
-      height: 56,
-      padding: const EdgeInsets.only(left: 20, right: 12),
-      child: Row(children: [
+    final tabH = vertical ? 44.0 : 56.0;
+    final search = <Widget>[
         GlyphIcon(Glyph.search, size: 20, color: c.ink(c.t3)),
-        const SizedBox(width: 14),
+        SizedBox(width: vertical ? 12 : 14),
         if (token != null) ...[
           _Token(label: 'type', value: typeName(token), onRemove: () => model.setType(null)),
           const SizedBox(width: 12),
         ],
         Expanded(
           child: TextField(
-            controller: search,
+            controller: this.search,
             focusNode: focus,
             autofocus: true,
             readOnly: readOnly,
@@ -95,17 +97,42 @@ class Header extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(width: 12),
-        _Tab(key: const ValueKey('tab-all'), label: 'All', selected: model.tab == PanelTab.all,
+    ];
+    final tabs = <Widget>[
+        _Tab(key: const ValueKey('tab-all'), label: 'All', selected: model.tab == PanelTab.all, height: tabH,
             onTap: () => model.setTab(PanelTab.all)),
         const SizedBox(width: 22),
         _Tab(key: const ValueKey('tab-favourites'), label: 'Favourites', selected: model.tab == PanelTab.favourites,
-            onTap: () => model.setTab(PanelTab.favourites)),
-        if (on.incognito != null || on.settings != null) ...[
-          Container(width: 1, height: 20, margin: const EdgeInsets.symmetric(horizontal: 18), color: c.ink(c.hl)),
+            height: tabH, onTap: () => model.setTab(PanelTab.favourites)),
+    ];
+    final icons = <Widget>[
           if (on.incognito != null)
             IconBtn(Glyph.incog, tooltip: 'Incognito', keys: 'Ctrl Shift I', onPressed: on.incognito),
           if (on.settings != null) IconBtn(Glyph.settings, tooltip: 'Settings', keys: 'Ctrl ,', onPressed: on.settings),
+    ];
+    if (vertical) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 12, 0),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          SizedBox(key: const ValueKey('header-search-row'), height: 44, child: Row(children: search)),
+          SizedBox(
+            key: const ValueKey('header-tabs-row'),
+            height: 44,
+            child: Row(children: [...tabs, const Spacer(), ...icons]),
+          ),
+        ]),
+      );
+    }
+    return Container(
+      height: 56,
+      padding: const EdgeInsets.only(left: 20, right: 12),
+      child: Row(children: [
+        ...search,
+        const SizedBox(width: 12),
+        ...tabs,
+        if (icons.isNotEmpty) ...[
+          Container(width: 1, height: 20, margin: const EdgeInsets.symmetric(horizontal: 18), color: c.ink(c.hl)),
+          ...icons,
         ],
       ]),
     );
@@ -140,8 +167,9 @@ class _Token extends StatelessWidget {
 }
 
 class _Tab extends StatelessWidget {
-  const _Tab({super.key, required this.label, required this.selected, required this.onTap});
+  const _Tab({super.key, required this.label, required this.selected, required this.onTap, this.height = 56});
   final String label;
+  final double height;
   final bool selected;
   final VoidCallback onTap;
 
@@ -151,7 +179,7 @@ class _Tab extends StatelessWidget {
     return Pressable(
       onPressed: onTap,
       builder: (context, hover) => SizedBox(
-        height: 56,
+        height: height,
         child: Stack(alignment: Alignment.center, children: [
           Text(label,
               style: ClippyText.sans(14,

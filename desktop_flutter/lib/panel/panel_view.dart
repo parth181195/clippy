@@ -9,6 +9,7 @@ import 'layouts/layout.dart';
 import 'layouts/mosaic.dart';
 import 'layouts/sectioned.dart';
 import 'layouts/spotlight.dart';
+import 'layouts/vertical.dart';
 import '../paste/paste_service.dart';
 import 'footer.dart';
 import 'edit_view.dart';
@@ -153,8 +154,8 @@ class PanelViewState extends State<PanelView> {
       PanelLayout.sectioned =>
         Sectioned(model: m, db: widget.db, on: widget.on, panelWidth: box.maxWidth, density: density),
       PanelLayout.spotlight => Spotlight(model: m, db: widget.db, on: widget.on, density: density),
-      // Vertical lands in plan 2b Task 9.
-      _ => Strip(model: m, db: widget.db, controller: widget.controller, on: widget.on, panelWidth: box.maxWidth,
+      PanelLayout.vertical => Vertical(model: m, db: widget.db, on: widget.on, density: density),
+      PanelLayout.cards => Strip(model: m, db: widget.db, controller: widget.controller, on: widget.on, panelWidth: box.maxWidth,
           density: density),
     };
     return KeyedSubtree(key: ValueKey('layout-${layout.name}'), child: body);
@@ -162,6 +163,7 @@ class PanelViewState extends State<PanelView> {
 
   Widget _panel(BuildContext context, BoxConstraints box, Settings s) {
             final editing = m.view == PanelScreen.edit;
+            final vertical = layoutFor(s) == PanelLayout.vertical;
             // Only Cards has the stage; elsewhere the footer carries the actions.
             final stageShowing =
                 layoutFor(s) == PanelLayout.cards && !editing && !m.multi && m.selected != null;
@@ -175,7 +177,7 @@ class PanelViewState extends State<PanelView> {
                 enabled: !editing && overlay is! Palette,
                 child: Stack(children: [
               Column(children: [
-                Header(model: m, on: widget.on, search: search, focus: searchFocus, readOnly: editing),
+                Header(model: m, on: widget.on, search: search, focus: searchFocus, readOnly: editing, vertical: vertical),
                 Expanded(
                   child: editing
                       ? EditView(
@@ -191,7 +193,7 @@ class PanelViewState extends State<PanelView> {
                 if (m.multi && !editing)
                   MultiFooter(model: m, on: widget.on)
                 else
-                  Footer(model: m, stageShowing: stageShowing, actionsOff: editing),
+                  Footer(model: m, stageShowing: stageShowing, actionsOff: editing, vertical: vertical),
               ]),
               if (overlay is TypeMenu) ...[
                 Positioned.fill(child: GestureDetector(onTap: m.closeOverlay, behavior: HitTestBehavior.opaque)),
@@ -212,7 +214,11 @@ class PanelViewState extends State<PanelView> {
                 Positioned.fill(
                   child: ShortcutsSheet(model: m, panelChord: widget.panelChord, pasteLastChord: widget.pasteLastChord),
                 ),
-              if (m.toast case final toast?) Positioned(right: 16, bottom: 48, child: ToastView(toast: toast)),
+              if (m.toast case final toast?)
+                vertical
+                    // The column is narrower than a toast can be.
+                    ? Positioned(left: 16, right: 16, bottom: 76, child: Center(child: ToastView(toast: toast)))
+                    : Positioned(right: 16, bottom: 48, child: ToastView(toast: toast)),
             ]));
   }
 }
