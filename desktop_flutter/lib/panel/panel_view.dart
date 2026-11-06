@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../data/clippy_db.dart';
+import '../paste/paste_service.dart';
 import 'footer.dart';
+import 'edit_view.dart';
 import 'header.dart';
 import 'keymap.dart';
 import 'panel_callbacks.dart';
@@ -57,8 +59,19 @@ class PanelViewState extends State<PanelView> {
     super.dispose();
   }
 
+  late PanelScreen _screen = widget.model.view;
+
   /// The model can clear the query (Esc); the field follows, caret at the end.
+  /// Leaving the editor gives the search field its focus back.
   void _syncSearch() {
+    if (m.view != _screen) {
+      _screen = m.view;
+      if (_screen == PanelScreen.list) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) searchFocus.requestFocus();
+        });
+      }
+    }
     if (search.text != m.query) {
       search.value = TextEditingValue(text: m.query, selection: TextSelection.collapsed(offset: m.query.length));
     }
@@ -69,15 +82,23 @@ class PanelViewState extends State<PanelView> {
         builder: (context, box) => ListenableBuilder(
           listenable: m,
           builder: (context, _) {
-            final stageShowing = !m.multi && m.selected != null;
-            return PanelKeys(model: m, on: widget.on, typeMenu: typeMenuKey, child: Stack(children: [
+            final editing = m.view == PanelScreen.edit;
+            final stageShowing = !editing && !m.multi && m.selected != null;
+            return PanelKeys(model: m, on: widget.on, typeMenu: typeMenuKey, enabled: !editing, child: Stack(children: [
               Column(children: [
-                Header(model: m, on: widget.on, search: search, focus: searchFocus),
+                Header(model: m, on: widget.on, search: search, focus: searchFocus, readOnly: editing),
                 Expanded(
-                  child: Strip(model: m, db: widget.db, controller: widget.controller, on: widget.on,
-                      panelWidth: box.maxWidth),
+                  child: editing
+                      ? EditView(
+                          key: ValueKey(m.editingId),
+                          model: m,
+                          db: widget.db,
+                          pasteNew: (id) => widget.on.paste(id, PasteMode.normal),
+                        )
+                      : Strip(model: m, db: widget.db, controller: widget.controller, on: widget.on,
+                          panelWidth: box.maxWidth),
                 ),
-                Footer(model: m, stageShowing: stageShowing),
+                Footer(model: m, stageShowing: stageShowing, actionsOff: editing),
               ]),
               if (m.overlay is TypeMenu)
                 Positioned(left: 44, top: 52, child: TypeMenuView(key: typeMenuKey, model: m)),

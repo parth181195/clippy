@@ -20,7 +20,7 @@ List<FooterAction> footerActionsFor(ContentType t) => [
 /// selected clip's actions on the right. While the stage shows, the stage
 /// carries the actions and the footer reads "Actions Ctrl K · Shortcuts ?".
 class Footer extends StatelessWidget {
-  const Footer({super.key, required this.model, required this.stageShowing, this.caption});
+  const Footer({super.key, required this.model, required this.stageShowing, this.caption, this.actionsOff = false});
 
   final PanelModel model;
   final bool stageShowing;
@@ -28,11 +28,16 @@ class Footer extends StatelessWidget {
   /// The sync caption: M5.
   final Widget? caption;
 
+  /// The editor carries its own buttons (X§3.9: sync caption only).
+  final bool actionsOff;
+
   @override
   Widget build(BuildContext context) {
     final c = ClippyColors.of(context);
     final sel = model.selected;
-    final List<FooterAction> actions = stageShowing
+    final List<FooterAction> actions = actionsOff
+        ? const []
+        : stageShowing
         ? const [(label: 'Actions', keys: 'Ctrl K'), (label: 'Shortcuts', keys: '?')]
         : sel == null
             ? const []

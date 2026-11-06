@@ -266,7 +266,16 @@ class PanelModel extends ChangeNotifier {
     _changed();
   }
 
+  /// Ctrl+E, the hover bar, the menu (P05-01). Images, files and colours
+  /// can't be edited here; colours get colour detail in M3 (P05-09).
   void startEdit(int id) {
+    final c = _byId(id) ?? db.summaryOf(id);
+    if (c == null) return;
+    const names = {ContentType.image: 'image', ContentType.file: 'file', ContentType.color: 'colour'};
+    if (names[c.type] case final name?) {
+      showToast("Edit isn't available for $name clips", tone: ToastTone.warn);
+      return;
+    }
     _view = PanelScreen.edit;
     _editing = id;
     _draft = null;

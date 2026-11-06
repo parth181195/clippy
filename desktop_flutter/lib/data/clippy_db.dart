@@ -168,6 +168,12 @@ class ClippyDb {
   List<ClipSummary> listClips({int limit = 50, int offset = 0}) =>
       [for (final r in _db.select('$_summaryColumns$_panelOrder LIMIT ? OFFSET ?', [limit, offset])) _summary(r)];
 
+  /// One clip's summary, listed or not.
+  ClipSummary? summaryOf(int id) {
+    final rows = _db.select('$_summaryColumns WHERE c.id = ?', [id]);
+    return rows.isEmpty ? null : _summary(rows.first);
+  }
+
   /// What the panel lists (v0.4.2 `clip:list`): pinned, then favourites, then
   /// newest, at most [limit] (P02-01); search, type and favourites combine
   /// (P02-03).

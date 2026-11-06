@@ -75,4 +75,15 @@ void main() {
       await decode(t);
     });
   }, skip: shotsSkip != null);
+
+  testWidgets('panel-s5: edit before paste', (t) async {
+    seedShotHistory(db);
+    model.refresh();
+    final slack = model.clips.firstWhere((c) => c.sourceApp == 'com.slack.Slack' && c.type == ContentType.text).id;
+    model.startEdit(slack);
+    await shoot(t, panel(), const Size(1920, 380), 'panel-s5', settle: () async {
+      await t.pump(const Duration(milliseconds: 5));
+      await decode(t);
+    });
+  }, skip: shotsSkip != null);
 }

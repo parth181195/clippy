@@ -123,7 +123,10 @@ final Map<ShortcutActivator, Intent> panelShortcuts = {
 /// Puts [panelShortcuts] over [child] and routes them to [model] and [on].
 class PanelKeys extends StatefulWidget {
   const PanelKeys({super.key, required this.model, required this.on, required this.typeMenu, required this.child,
-      this.onMerge});
+      this.onMerge, this.enabled = true});
+
+  /// Off while editing: the editor's keys are its own (P03-23 ~).
+  final bool enabled;
 
   final PanelModel model;
   final PanelCallbacks on;
@@ -163,7 +166,7 @@ class _PanelKeysState extends State<PanelKeys> {
       _altAlone = alt;
     } else if (e is KeyUpEvent && alt && _altAlone) {
       _altAlone = false;
-      if (mounted && m.view == PanelScreen.list) m.toggleFavouritesTab();
+      if (mounted && widget.enabled) m.toggleFavouritesTab();
     }
     return false;
   }
@@ -176,7 +179,7 @@ class _PanelKeysState extends State<PanelKeys> {
   @override
   Widget build(BuildContext context) {
     return Shortcuts(
-      shortcuts: panelShortcuts,
+      shortcuts: widget.enabled ? panelShortcuts : const {},
       child: Actions(
         actions: {
           MoveIntent: _act<MoveIntent>((i) => _menu != null ? _menu!.move(i.delta) : m.move(i.delta)),
