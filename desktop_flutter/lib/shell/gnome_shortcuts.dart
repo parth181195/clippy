@@ -97,14 +97,17 @@ class GnomeShortcuts {
   /// the next install waits for it.
   Future<void> installAll(Map<String, String> chords) {
     final written = Completer<void>();
-    _busy = _busy.then((_) async {
+    // A failed step never stalls the installs queued behind it.
+    _busy = _busy.catchError((Object _) {}).then((_) async {
       try {
         final purged = await _purgeLegacy();
         for (final action in shortcutActions.keys) {
           final chord = chords[action] ?? '';
+          // An empty required chord is written empty, as v0.4.2 does, so
+          // an old binding doesn't stay live.
           if (chord.isEmpty && optionalShortcuts.contains(action)) {
             await _remove(action);
-          } else if (chord.isNotEmpty) {
+          } else {
             await _install(action, chord);
           }
         }

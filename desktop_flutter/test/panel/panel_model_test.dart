@@ -203,4 +203,17 @@ void main() {
     m.delete(a, force: true);
     expect(m.clips, isEmpty);
   });
+
+  // Final review: Settings stays open across hide, and the next show's tip
+  // would open underneath it.
+  test('no onboarding tip while Settings is open', () {
+    add('a');
+    m.refresh();
+    m.openSettings();
+    m.showTipIfDue();
+    expect(m.overlay, isNull);
+    m.closeSettings();
+    m.showTipIfDue();
+    expect(m.overlay, isA<Tip>());
+  });
 }

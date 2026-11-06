@@ -232,4 +232,12 @@ void main() {
     expect(db.actionsFor(ContentType.text), isEmpty);
     expect(db.deleteAction(mine), false);
   });
+
+  // Final review: a long selected text was read whole on every rebuild.
+  test("textLength counts a clip's characters once and remembers them", () {
+    final id = add('🫠' * 300 + 'x', 1);
+    expect(db.textLength(id), 301);
+    raw("UPDATE clips SET content = X'61' WHERE id = $id"); // content never changes; a stale cache would show
+    expect(db.textLength(id), 301);
+  });
 }

@@ -132,4 +132,14 @@ void main() {
     expect(await s.findConflict('Ctrl+Alt+Shift+V'), isNull);
     expect(await s.findConflict(''), isNull);
   });
+
+  // Final review: v0.4.2 always writes the three required chords, an empty one
+  // as an empty binding, so an old binding never stays live.
+  test('an empty required chord is written empty, not skipped', () async {
+    final g = FakeGsettings();
+    await GnomeShortcuts(run: g.call).installAll({...chords, 'toggle': 'Ctrl+Alt+Shift+V'});
+    await GnomeShortcuts(run: g.call).installAll({...chords, 'toggle': ''});
+    expect(g.values['$custom:${base}toggle/ binding'], "''");
+    expect(g.values['$parent custom-keybindings'], contains('${base}toggle/'));
+  });
 }

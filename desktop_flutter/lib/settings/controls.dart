@@ -417,6 +417,13 @@ class _SettingsTextInputState extends State<SettingsTextInput> {
       setState(() {});
       if (!_node.hasFocus) _submit(_text.text);
     });
+    // TextField's own autofocus gives way when something already has focus,
+    // and in Settings something always does.
+    if (widget.autofocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _node.requestFocus();
+      });
+    }
   }
 
   @override
@@ -453,11 +460,13 @@ class _SettingsTextInputState extends State<SettingsTextInput> {
         child: TextField(
           controller: _text,
           focusNode: _node,
-          autofocus: widget.autofocus,
           style: style,
           cursorColor: c.ring,
           cursorWidth: 1.5,
           onTapOutside: (_) => _node.unfocus(),
+          // On Linux an unhandled Enter "completes" a field and drops its
+          // focus; Enter here submits and stays.
+          onEditingComplete: () {},
           onChanged: widget.onChanged,
           onSubmitted: (text) {
             _submit(text);
@@ -565,7 +574,11 @@ class _ShortcutFieldState extends State<ShortcutField> {
 
   KeyEventResult _onKey(FocusNode _, KeyEvent e) {
     if (!_capturing) {
-      if (_down(e) && (e.logicalKey == LogicalKeyboardKey.enter || e.logicalKey == LogicalKeyboardKey.space)) {
+      // Only when the field itself has focus: Enter on its Clear or Change
+      // button bubbles up here too (final review).
+      if (_node.hasPrimaryFocus &&
+          _down(e) &&
+          (e.logicalKey == LogicalKeyboardKey.enter || e.logicalKey == LogicalKeyboardKey.space)) {
         _capture(true);
         return KeyEventResult.handled;
       }

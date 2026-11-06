@@ -9,6 +9,7 @@ import 'package:clippy_desktop/panel/cards/stage.dart';
 import 'package:clippy_desktop/panel/panel_model.dart';
 import 'package:clippy_desktop/panel/panel_view.dart';
 import 'package:clippy_desktop/settings/actions_section.dart';
+import 'package:clippy_desktop/settings/controls.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -124,4 +125,25 @@ void main() {
     expect(splitCommand('code')?.$2, isEmpty);
     expect(splitCommand('   '), null);
   });
+
+  // Final review: Cancel left the old fields behind, saved by the next Add.
+  testWidgets("a cancelled form's text isn't saved by the next Add; Name takes focus", (t) async {
+    await pump(t);
+    await tap(t, find.text('Text'));
+    await tap(t, find.text('Add'));
+    await t.pump();
+    expect(FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<SettingsTextInput>()?.key,
+        const ValueKey('action-name'));
+    await t.enterText(find.descendant(of: find.byKey(const ValueKey('action-name')), matching: find.byType(EditableText)),
+        'First');
+    await t.enterText(
+        find.descendant(of: find.byKey(const ValueKey('action-command')), matching: find.byType(EditableText)), 'rm -rf');
+    await tap(t, find.text('Cancel'));
+    await tap(t, find.text('Add'));
+    await t.enterText(find.descendant(of: find.byKey(const ValueKey('action-name')), matching: find.byType(EditableText)),
+        'Second');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.pump();
+    expect(db.actionsFor(ContentType.text), isEmpty);
+  }, variant: linux);
 }

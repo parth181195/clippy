@@ -279,7 +279,7 @@ class PanelModel extends ChangeNotifier {
 
   /// Shows the next tip once there's history to try it on.
   void showTipIfDue() {
-    if (tipStep < 3 && _overlay == null && _counts.total > 0) openOverlay(Tip(tipStep));
+    if (tipStep < 3 && _overlay == null && _view == PanelScreen.list && _counts.total > 0) openOverlay(Tip(tipStep));
   }
 
   void nextTip() {

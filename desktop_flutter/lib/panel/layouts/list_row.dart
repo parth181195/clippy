@@ -31,8 +31,9 @@ String clipSize(ClippyDb db, ClipSummary clip) {
     case ContentType.image || ContentType.file:
       return fileLabel(clip.byteSize, clip.mime, clip.preview).split(' · ').first;
     default:
-      final text = clip.preview.length >= 280 ? db.textOf(clip.id) ?? clip.preview : clip.preview;
-      final n = text.characters.length;
+      final n = clip.preview.length >= 280
+          ? db.textLength(clip.id) ?? clip.preview.characters.length
+          : clip.preview.characters.length;
       return n == 1 ? '1 character' : '$n characters';
   }
 }

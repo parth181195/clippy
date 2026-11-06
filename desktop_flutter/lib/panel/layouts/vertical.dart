@@ -96,6 +96,9 @@ class _VerticalState extends State<Vertical> {
     final now = m.now();
     final hair = _hairlineAfter;
     final rowH = verticalRowHeight(widget.density);
+    // Read once: the extent builder runs thousands of times a layout.
+    final capsuleAt = m.multi ? -1 : m.selectedIndex;
+    final count = clips.length + (hair == null ? 0 : 1);
     return RawScrollbar(
       controller: _scroll,
       thumbVisibility: true,
@@ -107,14 +110,13 @@ class _VerticalState extends State<Vertical> {
       child: ListView.builder(
         controller: _scroll,
         padding: const EdgeInsets.symmetric(vertical: _pad, horizontal: 8),
-        itemCount: clips.length + (hair == null ? 0 : 1),
+        itemCount: count,
         // Exact extents: the list never corrects its offset when the
         // selected row (taller by its capsule) moves, and reveal is exact.
         itemExtentBuilder: (k, _) {
-          if (k >= clips.length + (hair == null ? 0 : 1)) return null;
+          if (k >= count) return null;
           if (hair != null && k == hair + 1) return _hairlineExtent;
-          final clip = clips[hair != null && k > hair ? k - 1 : k];
-          return rowH + (!m.multi && clip.id == m.selectedId ? capsuleExtent : 0);
+          return rowH + ((hair != null && k > hair ? k - 1 : k) == capsuleAt ? capsuleExtent : 0);
         },
         itemBuilder: (context, k) {
           if (hair != null && k == hair + 1) {

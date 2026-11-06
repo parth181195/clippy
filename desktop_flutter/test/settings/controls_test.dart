@@ -130,4 +130,16 @@ void main() {
     expect(chordOf(ctrl: false, alt: false, shift: false, meta: false, key: 'K'), isNull);
     expect(chordOf(ctrl: false, alt: false, shift: false, meta: false, key: 'F12'), 'F12');
   });
+
+  // Final review: Enter on a Tab-focused Clear bubbled up and started a capture.
+  testWidgets('Enter on the focused Clear clears, not captures', (t) async {
+    final got = <String>[];
+    await pump(t, ShortcutField(chord: 'Ctrl+Alt+V', onChanged: got.add, optional: true));
+    Focus.of(t.element(find.text('Clear'))).requestFocus();
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.pump();
+    expect(find.text('Press keys…'), findsNothing);
+    expect(got, ['']);
+  }, variant: linux);
 }

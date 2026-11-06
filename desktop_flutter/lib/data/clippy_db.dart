@@ -7,6 +7,8 @@ import 'package:sqlite3/sqlite3.dart';
 
 import 'dart:convert';
 
+import 'package:characters/characters.dart';
+
 import '../capture/detect.dart';
 import 'clip.dart';
 import 'fts.dart';
@@ -390,6 +392,16 @@ class ClippyDb {
 
   /// A text-shaped clip's text; null for anything else, whose content isn't
   /// read at all (final review I4: paste all and merge).
+  /// A text clip's length in characters (graphemes), counted once: a clip's
+  /// content never changes, and the selected row's capsule and Spotlight
+  /// ask on every rebuild (final review).
+  int? textLength(int id) {
+    if (_textLength.containsKey(id)) return _textLength[id];
+    return _textLength[id] = textOf(id)?.characters.length;
+  }
+
+  final _textLength = <int, int?>{};
+
   String? textOf(int id) {
     final rows = _db.select("SELECT content FROM clips WHERE id = ? AND mime LIKE 'text/%'", [id]);
     return rows.isEmpty ? null : utf8.decode(rows.first['content'] as Uint8List, allowMalformed: true);

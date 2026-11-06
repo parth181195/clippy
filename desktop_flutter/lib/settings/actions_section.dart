@@ -49,11 +49,15 @@ class _ActionsSectionState extends State<ActionsSection> {
     if (cmd == null) return;
     final name = _name.trim().isEmpty ? _command.trim() : _name.trim();
     d.db.insertAction(type: _type, label: name, command: cmd.$1, args: cmd.$2);
-    setState(() {
-      _adding = false;
-      _name = _command = '';
-    });
+    _form(false);
   }
+
+  /// Opens or closes the form, always empty (final review: a cancelled
+  /// form's command was saved by the next Add).
+  void _form(bool open) => setState(() {
+        _adding = open;
+        _name = _command = '';
+      });
 
   @override
   Widget build(BuildContext context) {
@@ -64,10 +68,10 @@ class _ActionsSectionState extends State<ActionsSection> {
       SettingsSegmented<ContentType>(
         options: _types,
         value: _type,
-        onChanged: (t) => setState(() {
+        onChanged: (t) {
           _type = t;
-          _adding = false;
-        }),
+          _form(false);
+        },
       ),
       const SizedBox(height: 10),
       ConstrainedBox(
@@ -108,7 +112,7 @@ class _ActionsSectionState extends State<ActionsSection> {
             ),
           const SizedBox(height: 8),
           if (!_adding)
-            TextBtn('Add', onPressed: () => setState(() => _adding = true))
+            TextBtn('Add', onPressed: () => _form(true))
           else ...[
             Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
               SettingsTextInput(
@@ -132,7 +136,7 @@ class _ActionsSectionState extends State<ActionsSection> {
                 onEnter: _add,
               ),
               PrimaryBtn('Add', keys: '↵', onPressed: _add),
-              TextBtn('Cancel', onPressed: () => setState(() => _adding = false)),
+              TextBtn('Cancel', onPressed: () => _form(false)),
             ]),
             const SizedBox(height: 6),
             Text('Runs without a shell, with the clip as the last argument.',
