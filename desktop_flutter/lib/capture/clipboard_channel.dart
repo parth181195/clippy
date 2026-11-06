@@ -59,6 +59,10 @@ class ClipboardChannel {
 
   Future<void> writeImage(Uint8List png) => _channel.invokeMethod<void>('writeImage', png);
 
+  /// A thumbnail (PNG, longest side at most 320) cut natively from [png], or
+  /// null if it can't be decoded. The full-size decode stays native.
+  Future<Uint8List?> thumbnail(Uint8List png) => _channel.invokeMethod<Uint8List>('thumbnail', png);
+
   /// Hands freed native heap pages back to the OS (`malloc_trim`).
   Future<void> trim() => _channel.invokeMethod<void>('trim');
 }

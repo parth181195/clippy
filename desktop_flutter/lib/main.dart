@@ -12,6 +12,7 @@ import 'app/mem.dart';
 import 'app/state.dart';
 import 'capture/clipboard_channel.dart';
 import 'capture/pipeline.dart';
+import 'capture/thumbnail_backfill.dart';
 import 'capture/watcher.dart';
 import 'data/clippy_db.dart';
 import 'data/settings.dart';
@@ -125,7 +126,13 @@ Future<void> main(List<String> argv) async {
       ),
     ),
   ));
-  if (selftest != null) return runMemSelftest(panel: panel, scroll: scroll, trim: clipboard.trim);
+  // Upgraded from Electron: re-cut its full-size "thumbnails" in the
+  // background once start-up has settled (final review, Important 4).
+  Timer(const Duration(seconds: 3), () async {
+    final n = await backfillThumbnails(db, clipboard.thumbnail);
+    if (n > 0) logLine('re-cut $n legacy thumbnails');
+  });
+  if (selftest != null) return runMemSelftest(panel: panel, scroll: scroll);
   // A cold start without --hidden opens the panel; the main thread is busy
   // then, so the shell gets 1 s to answer (P03-32).
   if (!args.hidden) unawaited(panel.show(shellTimeout: const Duration(seconds: 1)));

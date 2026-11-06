@@ -58,6 +58,8 @@ ENVV=(PATH="$PATH" HOME="$T/home" XDG_CONFIG_HOME="$T/cfg" XDG_DATA_HOME="$T/dat
       T="$T" IT="$IT" APP="$ROOT/build/linux/x64/release/bundle/clippy_desktop"
       CLIPPY_DB="$T/cfg/clippy/clippy/clippy.db" CLIPPY_ISOLATED=1 CLIPPY_MESA="$MESA")
 [ -n "$DCONF" ] || ENVV+=(GSETTINGS_BACKEND=memory)
+# The memory self-test's knobs (tool/mem/run.sh).
+for v in CLIPPY_MEM_ROUNDS CLIPPY_MEM_REST CLIPPY_MEM_LEAK_MB; do [ -n "${!v:-}" ] && ENVV+=("$v=${!v}"); done
 
 # Mesa (software GL) applies to the command and its children, not to mutter.
 timeout "${CLIPPY_IT_TIMEOUT:-1200}" env -i "${ENVV[@]}" \

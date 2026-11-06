@@ -143,6 +143,32 @@ void owned_clear(GtkClipboard*, gpointer) {
   g_object_set_data(owner, "clippy-payload", nullptr);
 }
 
+// A thumbnail cut from PNG bytes: the upgrade backfill for Electron's
+// full-size "thumbnails". Decoded and scaled here, freed, then trimmed.
+FlMethodResponse* thumbnail(FlValue* args) {
+  if (fl_value_get_type(args) != FL_VALUE_TYPE_UINT8_LIST) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new("bad-args", "expected PNG bytes", nullptr));
+  }
+  FlValue* small = nullptr;
+  {
+    g_autoptr(GdkPixbufLoader) loader = gdk_pixbuf_loader_new();
+    const gboolean ok = gdk_pixbuf_loader_write(loader, fl_value_get_uint8_list(args), fl_value_get_length(args), nullptr) &&
+                        gdk_pixbuf_loader_close(loader, nullptr);
+    GdkPixbuf* full = ok ? gdk_pixbuf_loader_get_pixbuf(loader) : nullptr;  // owned by the loader
+    if (full != nullptr) {
+      const int w = gdk_pixbuf_get_width(full), h = gdk_pixbuf_get_height(full);
+      const double scale = std::min(1.0, static_cast<double>(kThumbMax) / std::max(w, h));
+      g_autoptr(GdkPixbuf) thumb = gdk_pixbuf_scale_simple(
+          full, std::max(1, static_cast<int>(w * scale + 0.5)), std::max(1, static_cast<int>(h * scale + 0.5)),
+          GDK_INTERP_BILINEAR);
+      if (thumb) small = png_bytes(thumb);
+    }
+  }
+  g_idle_add(trim_when_idle, nullptr);
+  g_autoptr(FlValue) result = small ? small : fl_value_new_null();
+  return FL_METHOD_RESPONSE(fl_method_success_response_new(result));
+}
+
 FlMethodResponse* write_text(FlValue* args) {
   if (fl_value_get_type(args) != FL_VALUE_TYPE_STRING) {
     return FL_METHOD_RESPONSE(fl_method_error_response_new("bad-args", "expected a string", nullptr));
@@ -200,6 +226,8 @@ void method_call_cb(FlMethodChannel*, FlMethodCall* call, gpointer) {
     response = write_text(args);
   } else if (strcmp(method, "writeImage") == 0) {
     response = write_image(args);
+  } else if (strcmp(method, "thumbnail") == 0) {
+    response = thumbnail(args);
   } else if (strcmp(method, "trim") == 0) {
     malloc_trim(0);
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));

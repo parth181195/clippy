@@ -3,33 +3,39 @@
 # runs the release app with --mem-selftest inside tool/it/session.sh, and
 # prints its `mem …` lines.
 #
-#   tool/mem/run.sh [--mesa] [--gate]
+#   tool/mem/run.sh [--mesa] [--legacy] [--gate]
 #
-# --gate exits 1 if, after round 3, PSS at rest is over budget (260 MB NVIDIA,
-# 180 MB Mesa) or grew more than 8 MB since round 2.
+# 8 rounds of show/scroll/hide (CLIPPY_MEM_ROUNDS), 30 s rests between them
+# (CLIPPY_MEM_REST), 60 s after the last. --legacy uses Electron-style
+# full-size thumbnails (the upgrade path). --gate exits 1 if the last round
+# at rest is over budget (260 MB NVIDIA, 180 MB Mesa), or if PSS still climbs
+# more than 2 MB a round between round 3 and the round before last (equal
+# rests): a plateau passes, a leak doesn't.
 set -u
 MEM=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$MEM/../.." && pwd)
-MESA=; GATE=
+MESA=; GATE=; LEGACY=
 for a in "$@"; do
   case "$a" in
     --mesa) MESA=--mesa ;;
     --gate) GATE=1 ;;
-    *) echo "usage: tool/mem/run.sh [--mesa] [--gate]" >&2; exit 2 ;;
+    --legacy) LEGACY=--legacy ;;
+    *) echo "usage: tool/mem/run.sh [--mesa] [--legacy] [--gate]" >&2; exit 2 ;;
   esac
 done
 FX=$(mktemp -d -t clippy-fx.XXXXXX)
 trap 'rm -rf "$FX"' EXIT
-(cd "$ROOT" && dart run tool/mem/make_fixture_db.dart "$FX/clippy.db") >/dev/null || exit 2
-LOG="$MEM/last-run${MESA:+-mesa}.log"
+(cd "$ROOT" && dart run tool/mem/make_fixture_db.dart $LEGACY "$FX/clippy.db") >/dev/null || exit 2
+LOG="$MEM/last-run${MESA:+-mesa}${LEGACY:+-legacy}.log"
 "$ROOT/tool/it/session.sh" $MESA -- bash -c '"$APP" --hidden --mem-selftest "$0"' "$FX" >"$LOG" 2>&1
 grep -E '^\[clippy\] mem ' "$LOG" | sed 's/^\[clippy\] //'
 [ -n "$GATE" ] || exit 0
 
-pss() { grep -E "^\[clippy\] mem $1 " "$LOG" | sed -E 's/.* pss=([0-9]+).*/\1/'; }
-R2=$(pss 'r2 rest\+60s'); R3=$(pss 'r3 rest\+60s')
+mapfile -t REST < <(grep -E '^\[clippy\] mem r[0-9]+ rest' "$LOG" | sed -E 's/.* pss=([0-9]+).*/\1/')
+N=${#REST[@]}
 BUDGET=$([ -n "$MESA" ] && echo 180 || echo 260)
-if [ -z "$R3" ] || [ -z "$R2" ]; then echo "gate: FAIL (no round-3 figures; see $LOG)"; exit 1; fi
-if [ "$R3" -gt "$BUDGET" ]; then echo "gate: FAIL r3=$R3 MB > $BUDGET MB"; exit 1; fi
-if [ $((R3 - R2)) -gt 8 ]; then echo "gate: FAIL grew $((R3 - R2)) MB from r2 to r3"; exit 1; fi
-echo "gate: OK r3=$R3 MB (budget $BUDGET), r3-r2=$((R3 - R2)) MB"
+if [ "$N" -lt 5 ]; then echo "gate: FAIL (only $N rounds; see $LOG)"; exit 1; fi
+LAST=${REST[$((N - 1))]}; FROM=${REST[2]}; TO=${REST[$((N - 2))]}; SPAN=$((N - 4))
+if [ "$LAST" -gt "$BUDGET" ]; then echo "gate: FAIL r$N=$LAST MB > $BUDGET MB"; exit 1; fi
+if [ $((TO - FROM)) -gt $((2 * SPAN)) ]; then echo "gate: FAIL still climbing: r3 $FROM → r$((N - 1)) $TO MB (> 2 MB a round)"; exit 1; fi
+echo "gate: OK r$N=$LAST MB (budget $BUDGET); r3 $FROM → r$((N - 1)) $TO MB over $SPAN rounds"

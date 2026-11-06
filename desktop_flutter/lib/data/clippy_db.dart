@@ -115,6 +115,19 @@ class ClippyDb {
     return rows.isEmpty ? null : rows.first['png_bytes'] as Uint8List;
   }
 
+  /// Each thumbnail's size from its PNG header (bytes 17–24), without
+  /// loading the image. Rows that aren't PNG come back as 0×0.
+  List<({int id, int width, int height})> thumbnailSizes() => [
+        for (final r in _db.select('SELECT clip_id, substr(png_bytes, 17, 8) AS ihdr FROM clip_thumbnails ORDER BY clip_id'))
+          _sized(r['clip_id'] as int, r['ihdr']),
+      ];
+
+  static ({int id, int width, int height}) _sized(int id, Object? ihdr) {
+    if (ihdr is! Uint8List || ihdr.length < 8) return (id: id, width: 0, height: 0);
+    final d = ByteData.sublistView(ihdr);
+    return (id: id, width: d.getUint32(0), height: d.getUint32(4));
+  }
+
   List<ClipSummary> listClips({int limit = 50, int offset = 0}) => [
         for (final r in _db.select(
           'SELECT id, content_type, preview, source_app, is_favorite, is_pinned, created_at, source_device_name, '

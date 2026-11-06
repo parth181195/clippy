@@ -38,5 +38,7 @@ class FakeClipboard implements ClipboardChannel {
   @override
   Future<void> writeImage(Uint8List png) async {}
   @override
+  Future<Uint8List?> thumbnail(Uint8List png) async => null;
+  @override
   Future<void> trim() async {}
 }

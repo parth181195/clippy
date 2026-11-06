@@ -125,6 +125,17 @@ void main() {
     db.close();
   });
 
+  test('thumbnailSizes reads each PNG header without loading the image', () {
+    final db = ClippyDb.open('${tmp.path}/s.db');
+    final id = db.insertClip(type: ContentType.image, content: bytes('x'), mime: 'image/png', preview: 'Image', nowMs: 1).id;
+    // A PNG signature and IHDR claiming 2560×1440; nothing else is read.
+    final header = Uint8List.fromList([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82,
+        0, 0, 10, 0, 0, 0, 5, 160]);
+    db.setThumbnail(id, header);
+    expect(db.thumbnailSizes(), [(id: id, width: 2560, height: 1440)]);
+    db.close();
+  });
+
   test('thumbnails and content round-trip', () {
     final db = ClippyDb.open('${tmp.path}/t.db');
     final png = Uint8List.fromList([137, 80, 78, 71]);

@@ -52,6 +52,8 @@ class _CardsStripState extends State<CardsStrip> {
   static const _page = 50;
   static const _extent = 252.0;
   static const _cardWidth = 240.0;
+  // No card is taller than the strip's list area; a decode never needs more.
+  static const _cardMaxHeight = 340.0;
 
   final _clips = <ClipSummary>[];
   bool _more = true;
@@ -140,8 +142,14 @@ class _CardsStripState extends State<CardsStrip> {
   Widget _card(ClipSummary c, bool selected, double dpr) {
     final body = c.type == ContentType.image && c.hasThumbnail
         ? Image(
-            // Decoded at the card's width, whatever size the stored thumbnail is.
-            image: ResizeImage(ClipThumbnail(widget.db, c.id), width: (_cardWidth * dpr).round()),
+            // Decoded to fit the card, whatever size the stored thumbnail is
+            // (a legacy full-page screenshot too: width alone isn't enough).
+            image: ResizeImage(
+              ClipThumbnail(widget.db, c.id),
+              width: (_cardWidth * dpr).round(),
+              height: (_cardMaxHeight * dpr).round(),
+              policy: ResizeImagePolicy.fit,
+            ),
             fit: BoxFit.contain,
             gaplessPlayback: true,
           )
