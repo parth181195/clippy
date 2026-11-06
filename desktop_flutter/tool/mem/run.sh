@@ -8,7 +8,7 @@
 # 8 rounds of show/scroll/hide (CLIPPY_MEM_ROUNDS), 30 s rests between them
 # (CLIPPY_MEM_REST), 60 s after the last. --legacy uses Electron-style
 # full-size thumbnails (the upgrade path). --gate exits 1 if the last round
-# at rest is over budget (260 MB NVIDIA, 180 MB Mesa), or if PSS still climbs
+# at rest is over budget (260 MB NVIDIA, 190 MB Mesa), or if PSS still climbs
 # more than 2 MB a round between round 3 and the round before last (equal
 # rests): a plateau passes, a leak doesn't.
 set -u
@@ -33,7 +33,7 @@ grep -E '^\[clippy\] mem ' "$LOG" | sed 's/^\[clippy\] //'
 
 mapfile -t REST < <(grep -E '^\[clippy\] mem r[0-9]+ rest' "$LOG" | sed -E 's/.* pss=([0-9]+).*/\1/')
 N=${#REST[@]}
-BUDGET=$([ -n "$MESA" ] && echo 180 || echo 260)
+BUDGET=$([ -n "$MESA" ] && echo 190 || echo 260) # Mesa raised from 180 by the owner, 2026-11-06 (Panel v2)
 if [ "$N" -lt 5 ]; then echo "gate: FAIL (only $N rounds; see $LOG)"; exit 1; fi
 LAST=${REST[$((N - 1))]}; FROM=${REST[2]}; TO=${REST[$((N - 2))]}; SPAN=$((N - 4))
 if [ "$LAST" -gt "$BUDGET" ]; then echo "gate: FAIL r$N=$LAST MB > $BUDGET MB"; exit 1; fi

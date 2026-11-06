@@ -32,7 +32,7 @@ Electron's cost is mostly Chromium: several processes plus a renderer. The multi
 1. **Memory: one app, about 255 MB [owner, 2026-11-06].** Parth chose a single Flutter process over a split design, which measured ~30–60 MB at rest but opens the panel in 0.3–0.7 s.
    - **Budgets at rest:**
      - ≤ 260 MB on the reference PC (NVIDIA);
-     - ≤ 180 MB on Mesa;
+     - ≤ 190 MB on Mesa **[owner, 2026-11-06: raised from 180 MB]**. The Panel v2 UI costs ~10 MB more on Mesa than plan 1's bare strip, and settled at 180–183 MB after plan 2a;
      - **no growth** over a 24-hour soak that includes 50 copied screenshots.
    - **The spike measured** 246–257 MB on NVIDIA and 149–160 MB on Mesa. On NVIDIA the driver keeps ~45 MB after the first show whatever the app does.
    - **"At rest" means after real use.** Open the panel, scroll a 500-clip history with thumbnails, hide it, then wait 60 s. A fresh hidden launch isn't enough.
