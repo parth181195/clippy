@@ -82,6 +82,12 @@ class ClipboardWatcher {
       return;
     }
     final text = await _ch.readText();
+    // A password manager's copy may have landed between the check and the
+    // read: check again before keeping anything (final review, Important 6).
+    if (_skipSensitive() && await _ch.hasTarget(sensitiveTarget)) {
+      _lastText = text ?? _lastText;
+      return;
+    }
     if (text != null && text.isNotEmpty && text != _lastText) {
       _lastText = text;
       if (!_ignored.remove(text) && !_clips.isClosed) _clips.add(CapturedText(text, 'text/plain'));

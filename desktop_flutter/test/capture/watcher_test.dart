@@ -52,6 +52,16 @@ void main() {
     expect(got, isEmpty);
   });
 
+  // KeePassXC's copy lands between the hint check and the text read: the
+  // re-check after the read must still catch it (final review, Important 6).
+  test('a password copy racing the hint check is still skipped', () async {
+    final fake = _RacingClipboard()
+      ..text = 'secret-pw'
+      ..targets = ['UTF8_STRING', 'x-kde-passwordManagerHint'];
+    final got = await run(fake, (_) async => fake.emitChange());
+    expect(got, isEmpty);
+  });
+
   test('pipeline ignores changes we own', () async {
     final fake = FakeClipboard()
       ..text = 'pasted by clippy'
@@ -111,4 +121,11 @@ void main() {
     w.dispose();
     expect(fake.textReads, 0);
   });
+}
+
+/// The hint isn't there at the first check, then is (the copy changed between).
+class _RacingClipboard extends FakeClipboard {
+  int _checks = 0;
+  @override
+  Future<bool> hasTarget(String target) async => _checks++ > 0 && targets.contains(target);
 }

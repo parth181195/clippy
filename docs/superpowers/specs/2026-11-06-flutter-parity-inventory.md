@@ -587,8 +587,8 @@ Every row the roadmap assigns to M1, ticked with the test or loop that shows the
 | P04-08 | done | tool/it/paste.sh: paste last asks for Ctrl+V (D-Bus PasteLast; the top-bar menu calls the same method) |
 | P06-06 | done | test/capture/pipeline_test.dart::excluded app copies are skipped (excludedApps re-read per capture) |
 | P06-09 | done | test/data/clippy_db_test.dart::opens a 0.3.1 database and applies v0.4.2 migrations (first-run and authenticator exclusions) |
-| P06-10 | done | test/shell/focused_app_test.dart::shell push wins for 5 s, then falls back |
-| P06-11 | done | test/capture/watcher_test.dart::sensitive copies are skipped, ::a sensitive copy stays skipped after the setting flips; tool/it/capture.sh: password-manager copy not stored |
+| P06-10 | changed on purpose | The shell's last report holds until the next one; xdotool decides only before the first (closes v0.4.2's 5 s privacy hole): test/shell/focused_app_test.dart::the shell's last report holds until the next one |
+| P06-11 | done | test/capture/watcher_test.dart::sensitive copies are skipped, ::a sensitive copy stays skipped after the setting flips, ::a password copy racing the hint check is still skipped; tool/it/capture.sh: password-manager copy not stored |
 | P13-04 | done | test/shell/app_service_test.dart::calls reach their handlers (SetFocusedApp); test/shell/focused_app_test.dart. The extension side is unchanged |
 | P13-05 | done | tool/it/dbus.sh: ClipboardChanged reads the image |
 | P13-07 | done | ShellClient.pasteChord → tool/it/paste.sh (fake io.clippy.Shell logs PasteChord false/true). The extension itself is unchanged |
@@ -632,7 +632,7 @@ Every row the roadmap assigns to M1, ticked with the test or loop that shows the
 | PX-63 | holds by construction | update_info rows are left untouched; the update check → M7 |
 | PX-64 | done | test/data/clippy_db_test.dart::opens a 0.3.1 database… (the migration sets the marker); ::opening twice is idempotent |
 | PN-01 | done | test/paste/paste_service_test.dart::paste falls back to wtype, then xdotool, then ydotool |
-| PN-02 | done | test/shell/focused_app_test.dart::shell push wins for 5 s, then falls back (xdotool, 200 ms timeout) |
+| PN-02 | done | test/shell/focused_app_test.dart::xdotool decides only until the shell has reported once (200 ms timeout) |
 | PN-03 | changed on purpose | No timed re-check: images come from native owner-change events (spec §5.5 rule 2). tool/it/clipboard.sh: GTK-owner 9 MB image; tool/it/dbus.sh: the text poll never reads the image |
 | PN-04 | done | tool/it/placement.sh: old-shell and no-shell: the cursor decides; test/panel/geometry_test.dart::falls back to the primary with no hints |
 | PN-12 | done | linux/runner/main.cc gdk_set_allowed_backends("x11"); every loop finds the panel with X11 tools (tool/it/placement.sh) |
