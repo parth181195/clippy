@@ -265,3 +265,23 @@ Plan 3's Global Constraints apply unchanged, plus:
 | 5 | P09-19 =, P09-21 ~ (all parser digits offered) |
 | 6 | P09-26 =, P09-27 ~ (in-flow chooser), P09-28 =, P09-29 =, P09-30 =, P09-31 =, P09-32 =, P09-33 =, P09-34 = |
 | 7 | P09-35 ~ (chords), P09-36 ~ (keys work), P09-37 =, P09-38 =, P09-39 = |
+
+## Rulings made while building (from the ledger)
+
+- Task 2: Ruling: if v0.4.2's key item stays locked (its unlock needs the desktop's prompt), there's no keyring for this session — never a second key item, which would split codes between two keys — cost if wrong: on a locked keyring codes can't be used until it's unlocked and Clippy restarts. Note: plan 3 Global Constraints say "never touch the keyring"; codes.sh will run its own gnome-keyring-daemon inside the isolated session.
+- Task 6: Ruling: drop isn't supported (Flutter needs a plugin for file drops); a path field, recent ~/Downloads exports and pasted text cover choosing — cost if wrong: a desktop_drop dependency later.
+- Task 7: Ruling: Alt+↑/↓ moves only within the pinned or unpinned group (the list sorts pinned first, so a move across would snap back) — cost if wrong: none; pin to cross.
+- Task 8: Ruling: codes.sh drives the release build through a test-only `--codes-probe <dir>` (guarded like --clipboard-probe; logs counts, never secrets or codes), because keys can't be injected headless — cost if wrong: none outside the isolated session.
+- Task 8: Ruling: the loop unlocks a throwaway login keyring (`printf it-only | gnome-keyring-daemon --unlock`); an empty password creates no default collection, which SafeStorage reports as no keyring (StateError "no default collection") — the same as a desktop without one.
+- Task 8: Ruling: P09-38's open-codes chord is shown read-only in the section ("Set in Shortcuts."), per Call 6; Manage's side column lists Add and Import as clickable rows with their chords (P09-26, P09-36), since TextBtn's key hint can't shrink in 220 px.
+- Task 8: Every loop passes except clipboard.sh's "decode memory handed back" (8 MB line): the M4 bundle kept 24 MB, and the M3 bundle 9 then 24 MB, so it varies by run, not build (--clipboard-probe exits before any M4 code). Native trim timing; plan 3's known flake. For the owner.
+- Final review (fresh agent): 2 critical (a prompting CreateItem gave a key that was never stored; a held Del deleted codes one after another), 5 important (Argon2 unstoppable; a pasted export's lines joined; dispose threw after Cancel; a locked keyring at start read as "Needs re-import" for the session; overflow at 420), 9 minor. Fixed all critical and important, and 7 minors (57a4a61). Left: the duplicate check misses codes with no issuer (v0.4.2 has the same bug).
+
+## Outcome
+
+- **Built:** Tasks 1–8 (30b2aa3..51c0a5a), then the final-review fix pass (57a4a61), on `feat/flutter-desktop`. 515 tests pass, and analyze is clean.
+- **Loops:** every `tool/it` loop passes, codes.sh included (the release build against a gnome-keyring inside the session), except clipboard.sh's decode-memory line, which varies by run on M3 and M4 builds alike.
+- **Gates (51c0a5a, alone):** NVIDIA 247, legacy 259 (rounds 3 and 6 at 261–262: the 260 edge, as in plan 3); Mesa 170, legacy 177. All pass.
+- **Evidence:** the inventory's "M4 evidence" table (29 done, 12 changed on purpose), and the roadmap's M4 changed-on-purpose rows.
+- **For the owner:** a real KeePassXC or locked-at-login GNOME keyring was reproduced only with a fake service; the first real run is worth watching.
+

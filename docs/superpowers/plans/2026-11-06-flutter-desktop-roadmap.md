@@ -186,6 +186,13 @@ Each lands in the milestone named; its plan must include it.
 | NVIDIA legacy memory sits at the 260 edge after M3 (about 4 MB of Dart garbage a major GC clears; see tool/mem/README.md) | Owner's call, then a heap profile if needed |
 | Drop isn't supported in the Ente import (needs a plugin); a path, recent Downloads and paste cover it | M7 |
 
+## Carried from plan 4's final review
+
+| Finding | Milestone |
+|---|---|
+| The duplicate check misses a code added with no issuer (stored as its account or "Unnamed"); v0.4.2 has the same bug | M7 |
+| KeePassXC and a locked-at-login GNOME keyring were proven only against a fake Secret Service | M7 (the upgrade test) |
+
 ## Not planned for 0.5 (ideas)
 
 - **From the survey's "later" list:** OCR, paste-next stack, time-based retention, encryption at rest, sound off by default, the Flathub name clash.
