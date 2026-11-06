@@ -101,6 +101,11 @@ class AddCodeIntent extends Intent {
   const AddCodeIntent();
 }
 
+/// Ctrl Shift O in Codes: Import from Ente Auth (plan 4 Call 2).
+class ImportCodesIntent extends Intent {
+  const ImportCodesIntent();
+}
+
 /// Ctrl N on an HOTP code (P09-12).
 class HotpNextIntent extends Intent {
   const HotpNextIntent();
@@ -163,6 +168,8 @@ final Map<ShortcutActivator, Intent> panelShortcuts = {
   const SingleActivator(LogicalKeyboardKey.keyC, control: true, includeRepeats: false): const CopyCodeIntent(),
   const SingleActivator(LogicalKeyboardKey.keyN, control: true, includeRepeats: false): const HotpNextIntent(),
   const SingleActivator(LogicalKeyboardKey.keyA, control: true, shift: true, includeRepeats: false): const AddCodeIntent(),
+  const SingleActivator(LogicalKeyboardKey.keyO, control: true, shift: true, includeRepeats: false):
+      const ImportCodesIntent(),
   const SingleActivator(LogicalKeyboardKey.space, includeRepeats: false): const PreviewIntent(),
   const SingleActivator(LogicalKeyboardKey.space, control: true, includeRepeats: false): const PreviewIntent(always: true),
   const SingleActivator(LogicalKeyboardKey.keyI, control: true, shift: true, includeRepeats: false):
@@ -272,6 +279,7 @@ class _PanelKeysState extends State<PanelKeys> {
       HotpNextIntent: _act<HotpNextIntent>((_) => k.hotpNext(), enabled: (_) => k.selected?.kind == OtpKind.hotp),
       MergeIntent: _act<MergeIntent>((_) => k.toggleMask()),
       AddCodeIntent: _act<AddCodeIntent>((_) => m.openCodesScreen(PanelScreen.codesAdd)),
+      ImportCodesIntent: _act<ImportCodesIntent>((_) => m.openCodesScreen(PanelScreen.codesImport)),
       ExtendIntent: off<ExtendIntent>(),
       CopyOnlyIntent: off<CopyOnlyIntent>(),
       PickIntent: off<PickIntent>(),
@@ -298,6 +306,7 @@ class _PanelKeysState extends State<PanelKeys> {
             CopyCodeIntent: _PanelAction<CopyCodeIntent>((_) {}, (_) => false),
             HotpNextIntent: _PanelAction<HotpNextIntent>((_) {}, (_) => false),
             AddCodeIntent: _PanelAction<AddCodeIntent>((_) {}, (_) => false),
+            ImportCodesIntent: _PanelAction<ImportCodesIntent>((_) {}, (_) => false),
           },
           MoveIntent: _act<MoveIntent>((i) => _menu != null ? _menu!.move(i.delta) : m.move(i.delta)),
           ExtendIntent: _act<ExtendIntent>((i) => m.extend(i.delta)),

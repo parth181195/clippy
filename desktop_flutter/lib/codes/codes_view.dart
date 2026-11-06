@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../panel/panel_model.dart';
 import '../ui/primitives.dart';
 import '../ui/tokens.dart';
 import 'code_card.dart';
@@ -78,6 +79,9 @@ class _CodesViewState extends State<CodesView> {
               child: Text('Generated on this computer · never saved to history or sent to your phone',
                   maxLines: 1, overflow: TextOverflow.ellipsis, style: ClippyText.sans(12, color: c.ink(c.t3))),
             ),
+            if (k.codes.storage.available)
+              TextBtn('Import', keys: 'Ctrl Shift O', height: 24,
+                  onPressed: () => k.model.openCodesScreen(PanelScreen.codesImport)),
           ]),
         );
         if (k.total == 0) {
@@ -136,6 +140,15 @@ class _CodesViewState extends State<CodesView> {
               style: ClippyText.sans(14, height: 21, color: c.ink(c.t2)),
             ),
           ),
+          if (keyring) ...[
+            const SizedBox(height: 12),
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              PrimaryBtn('Import from Ente Auth', keys: 'Ctrl Shift O',
+                  onPressed: () => k.model.openCodesScreen(PanelScreen.codesImport)),
+              const SizedBox(width: 6),
+              TextBtn('Add manually', keys: 'Ctrl Shift A', onPressed: () => k.model.openCodesScreen(PanelScreen.codesAdd)),
+            ]),
+          ],
         ]),
       ),
     );

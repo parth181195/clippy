@@ -181,6 +181,11 @@ void main() {
     model.setTab(PanelTab.codes);
     await pump(t);
     expect(find.text('No two-factor codes yet'), findsOneWidget);
+    await t.tap(find.text('Add manually'), kind: PointerDeviceKind.mouse);
+    await t.pump();
+    expect(model.view, PanelScreen.codesAdd);
+    model.closeCodesScreen();
+    await t.pump();
     expect(find.text('Generated on this computer · never saved to history or sent to your phone'), findsOneWidget);
     await t.pump(const Duration(seconds: 1));
   });

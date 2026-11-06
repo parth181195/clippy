@@ -9,6 +9,7 @@ import '../app/incognito.dart';
 import '../codes/add_code_view.dart';
 import '../codes/codes_controller.dart';
 import '../codes/codes_view.dart';
+import '../codes/import_view.dart';
 import 'cards/clip_card.dart' show cardHeight;
 import 'incognito_banner.dart';
 import 'layouts/layout.dart';
@@ -263,6 +264,8 @@ class PanelViewState extends State<PanelView> {
                         )
                       : m.view == PanelScreen.codesAdd && widget.codes != null
                           ? AddCodeView(controller: widget.codes!)
+                          : m.view == PanelScreen.codesImport && widget.codes != null
+                          ? ImportView(controller: widget.codes!)
                           : inCodes
                           ? CodesView(controller: widget.codes!)
                           : colourClip != null

@@ -380,7 +380,10 @@ class SettingsStepper extends StatelessWidget {
 /// and leaving the field both submit.
 class SettingsTextInput extends StatefulWidget {
   const SettingsTextInput({super.key, required this.value, required this.onSubmitted, this.hint = '', this.error,
-      this.width = 200, this.mono = false, this.autofocus = false, this.onChanged, this.onEnter});
+      this.width = 200, this.mono = false, this.autofocus = false, this.onChanged, this.onEnter, this.obscure = false});
+
+  /// A password field.
+  final bool obscure;
   final String value;
   final ValueChanged<String> onSubmitted;
 
@@ -460,6 +463,7 @@ class _SettingsTextInputState extends State<SettingsTextInput> {
         child: TextField(
           controller: _text,
           focusNode: _node,
+          obscureText: widget.obscure,
           style: style,
           cursorColor: c.ring,
           cursorWidth: 1.5,
