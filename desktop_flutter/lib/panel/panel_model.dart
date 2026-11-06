@@ -1,0 +1,287 @@
+import 'dart:async';
+import 'dart:ui';
+
+import 'package:flutter/foundation.dart';
+
+import '../app/mem.dart' show logLine;
+import '../data/clip.dart';
+import '../data/clippy_db.dart';
+
+enum PanelTab { all, favourites }
+
+enum PanelView { list, edit }
+
+/// What floats over the panel. All of these close when it hides (plan 2a,
+/// Call 17).
+sealed class PanelOverlay {
+  const PanelOverlay();
+}
+
+class TypeMenu extends PanelOverlay {
+  const TypeMenu();
+}
+
+class ContextMenu extends PanelOverlay {
+  const ContextMenu({required this.clipId, required this.at});
+  final int clipId;
+  final Offset at;
+}
+
+class Palette extends PanelOverlay {
+  const Palette();
+}
+
+class Sheet extends PanelOverlay {
+  const Sheet();
+}
+
+class Tip extends PanelOverlay {
+  const Tip(this.step);
+  final int step;
+}
+
+enum ToastTone { ok, warn }
+
+class Toast {
+  const Toast(this.text, {this.tone = ToastTone.ok, this.action, this.onAction});
+  final String text;
+  final ToastTone tone;
+  final String? action;
+  final VoidCallback? onAction;
+}
+
+enum EscapeResult { cleared, closedOverlay, leftView, hide }
+
+typedef Counts = ({int total, int favourites, Map<ContentType, int> byType});
+
+/// The panel's state. It lives outside the widget tree, which is unmounted on
+/// every hide (spec §5.5), so the search, token, tab, selection,
+/// multi-selection and edit draft survive between opens (P03-08).
+class PanelModel extends ChangeNotifier {
+  PanelModel({required this.db, DateTime Function()? now, this.toastFor = const Duration(milliseconds: 2400)})
+      : now = now ?? DateTime.now;
+
+  final ClippyDb db;
+  final DateTime Function() now;
+  final Duration toastFor;
+
+  String _query = '';
+  ContentType? _type;
+  PanelTab _tab = PanelTab.all;
+  List<ClipSummary> _clips = const [];
+  Counts _counts = (total: 0, favourites: 0, byType: const {});
+  int? _selected;
+  final _chosen = <int>{};
+  int? _anchor;
+  PanelView _view = PanelView.list;
+  int? _editing;
+  String? _draft;
+  PanelOverlay? _overlay;
+  Toast? _toast;
+  Timer? _toastTimer;
+  bool _disposed = false;
+
+  String get query => _query;
+  ContentType? get typeToken => _type;
+  PanelTab get tab => _tab;
+  List<ClipSummary> get clips => _clips;
+  Counts get counts => _counts;
+  int? get selectedId => _selected;
+  ClipSummary? get selected => _byId(_selected);
+  int get selectedIndex => _clips.indexWhere((c) => c.id == _selected);
+
+  /// The multi-selection, in list order (the paste order, P04-12).
+  List<int> get chosen => [for (final c in _clips) if (_chosen.contains(c.id)) c.id];
+  bool get multi => chosen.isNotEmpty;
+  PanelView get view => _view;
+  int? get editingId => _editing;
+  String? get editDraft => _draft;
+  PanelOverlay? get overlay => _overlay;
+  Toast? get toast => _toast;
+
+  ClipSummary? _byId(int? id) {
+    if (id == null) return null;
+    for (final c in _clips) {
+      if (c.id == id) return c;
+    }
+    return null;
+  }
+
+  ClipQuery get _clipQuery => ClipQuery(text: _query, type: _type, favouritesOnly: _tab == PanelTab.favourites);
+
+  /// Lists again. The selection stays on its clip while it's listed, else
+  /// moves to the first (P02-11).
+  void refresh() {
+    _clips = db.queryClips(_clipQuery);
+    _counts = db.counts();
+    if (_byId(_selected) == null) _selected = _clips.isEmpty ? null : _clips.first.id;
+    _changed();
+  }
+
+  void setQuery(String q) {
+    if (q == _query) return;
+    _query = q;
+    refresh();
+  }
+
+  void setType(ContentType? t) {
+    _type = t;
+    refresh();
+  }
+
+  /// Backspace on an empty query (P02-08): false when there's no token.
+  bool removeLastToken() {
+    if (_type == null) return false;
+    setType(null);
+    return true;
+  }
+
+  void setTab(PanelTab t) {
+    _tab = t;
+    refresh();
+  }
+
+  void toggleFavouritesTab() => setTab(_tab == PanelTab.all ? PanelTab.favourites : PanelTab.all);
+
+  /// Moves the selection, wrapping at both ends (P02-21).
+  void move(int delta) {
+    if (_clips.isEmpty) return;
+    final i = selectedIndex < 0 ? 0 : selectedIndex;
+    select(_clips[(i + delta) % _clips.length].id);
+  }
+
+  void select(int id) {
+    _selected = id;
+    _anchor = id;
+    _changed();
+  }
+
+  /// Ctrl+click (P04-09).
+  void toggleChosen(int id) {
+    if (!_chosen.remove(id)) _chosen.add(id);
+    _anchor = id;
+    _changed();
+  }
+
+  /// Shift+click: everything from the anchor to [id] (P04-09).
+  void chooseRangeTo(int id) {
+    final from = _clips.indexWhere((c) => c.id == (_anchor ?? _selected));
+    final to = _clips.indexWhere((c) => c.id == id);
+    if (to < 0) return;
+    final a = from < 0 ? to : from;
+    for (var i = a < to ? a : to; i <= (a < to ? to : a); i++) {
+      _chosen.add(_clips[i].id);
+    }
+    _changed();
+  }
+
+  /// Shift+arrows: the selected clip joins, the selection moves, and the clip
+  /// it lands on joins too. No wrap.
+  void extend(int delta) {
+    final i = selectedIndex;
+    if (i < 0) return;
+    _chosen.add(_clips[i].id);
+    final j = (i + delta).clamp(0, _clips.length - 1);
+    _selected = _clips[j].id;
+    _chosen.add(_selected!);
+    _changed();
+  }
+
+  void clearChosen() {
+    _chosen.clear();
+    _changed();
+  }
+
+  /// A clip was captured: list again and select it, shown or hidden (P01-19).
+  /// The editor keeps its own clip.
+  void onNewClip(int id) {
+    refresh();
+    if (_byId(id) != null) {
+      _selected = id;
+      _changed();
+    }
+  }
+
+  /// Esc (PX-21, Panel v2): an overlay closes, then the editor, then the
+  /// multi-selection clears, then the search and token; then the panel hides.
+  EscapeResult escape() {
+    if (_overlay != null) {
+      closeOverlay();
+      return EscapeResult.closedOverlay;
+    }
+    if (_view == PanelView.edit) {
+      endEdit();
+      return EscapeResult.leftView;
+    }
+    if (_chosen.isNotEmpty) {
+      clearChosen();
+      return EscapeResult.cleared;
+    }
+    if (_query.isNotEmpty || _type != null) {
+      _query = '';
+      _type = null;
+      refresh();
+      return EscapeResult.cleared;
+    }
+    return EscapeResult.hide;
+  }
+
+  void openOverlay(PanelOverlay o) {
+    _overlay = o;
+    _changed();
+  }
+
+  void closeOverlay() {
+    _overlay = null;
+    _changed();
+  }
+
+  /// The panel hid: overlays close; everything else stays (Call 17).
+  void onHidden() {
+    _overlay = null;
+    logLine('[panel] state q=$_query tok=${_type?.name ?? ''} sel=${_selected ?? ''}');
+    _changed();
+  }
+
+  void startEdit(int id) {
+    _view = PanelView.edit;
+    _editing = id;
+    _draft = null;
+    _changed();
+  }
+
+  void setDraft(String text) {
+    _draft = text;
+    _changed();
+  }
+
+  void endEdit() {
+    _view = PanelView.list;
+    _editing = null;
+    _draft = null;
+    _changed();
+  }
+
+  /// A toast for [toastFor] (2.4 s, PX-25). The timer lives here, not in a
+  /// widget, and dies with the model.
+  void showToast(String text, {ToastTone tone = ToastTone.ok, String? action, VoidCallback? onAction}) {
+    _toast = Toast(text, tone: tone, action: action, onAction: onAction);
+    _toastTimer?.cancel();
+    _toastTimer = Timer(toastFor, () {
+      _toast = null;
+      _changed();
+    });
+    _changed();
+  }
+
+  void _changed() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _toastTimer?.cancel();
+    super.dispose();
+  }
+}
