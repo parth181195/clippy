@@ -104,7 +104,7 @@ export function installAll(opts: {
   pickColor?: string;
   codes?: string;
 }): void {
-  purgeLegacy();
+  const purged = purgeLegacy();
   installShortcut('toggle', opts.panel);
   installShortcut('paste-last', opts.pasteLast);
   installShortcut('toggle-incognito', opts.incognito);
@@ -113,6 +113,44 @@ export function installAll(opts: {
     if (accel) installShortcut(action, accel);
     else removeShortcut(action);
   }
+  if (purged) {
+    rearm({
+      'toggle': opts.panel,
+      'paste-last': opts.pasteLast,
+      'toggle-incognito': opts.incognito,
+      'pick-color': opts.pickColor,
+      'codes': opts.codes,
+    });
+  }
+}
+
+/** Long enough for gsd-media-keys to act on the blank before the restore. */
+const REARM_DELAY_MS = 500;
+
+/**
+ * gsd-media-keys grabs each custom shortcut when it starts (at login) and
+ * never retries one that failed. A legacy entry holding the same chord makes
+ * ours fail; purgeLegacy() then frees the chord, but nothing grabs it again,
+ * and rewriting an identical binding emits no change, so the hotkey stays
+ * dead until the next login. Blank our bindings, then restore them once gsd
+ * has seen the blank, so it ungrabs and grabs afresh.
+ */
+function rearm(chords: Partial<Record<ShortcutAction, string>>): void {
+  const live = (Object.entries(chords) as Array<[ShortcutAction, string | undefined]>)
+    .filter((e): e is [ShortcutAction, string] => !!e[1]);
+  const setBinding = (action: ShortcutAction, value: string) =>
+    gsettings('set', `${SCHEMA_CUSTOM}:${pathFor(action)}`, 'binding', value);
+  try {
+    for (const [action] of live) setBinding(action, '');
+  } catch {}
+  setTimeout(() => {
+    try {
+      for (const [action, accel] of live) setBinding(action, toGnomeBinding(accel));
+      log(`re-armed ${live.map(([a]) => a).join(', ')} after removing legacy bindings`);
+    } catch (e) {
+      log(`re-arm failed: ${(e as Error).message}`);
+    }
+  }, REARM_DELAY_MS);
 }
 
 /** Clippy-owned custom keybinding paths (current or from older versions). */
@@ -123,7 +161,7 @@ const isOurs = (path: string) => path.includes('/custom-keybindings/clippy');
  * left in place they bind the same chord twice and gsd-media-keys logs
  * "Failed to grab accelerator" at every login.
  */
-function purgeLegacy(): void {
+function purgeLegacy(): boolean {
   try {
     const current = ALL_ACTIONS.map(pathFor);
     const list = currentList();
@@ -131,8 +169,10 @@ function purgeLegacy(): void {
     if (kept.length !== list.length) {
       setList(kept);
       log(`removed legacy bindings: ${list.filter((p) => !kept.includes(p)).join(', ')}`);
+      return true;
     }
   } catch {}
+  return false;
 }
 
 function removeShortcut(action: ShortcutAction): void {
