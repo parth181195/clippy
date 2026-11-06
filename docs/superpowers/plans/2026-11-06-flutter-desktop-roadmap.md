@@ -74,6 +74,17 @@ Some rows carry a macOS or Windows part as well as Linux, e.g. P03-01's default 
 | P14-10, P14-11 | "Your clipboard history starts here…"; seven per-type empty states | First run, no results, nothing for this filter (S8–S10); the chord comes from settings | Panel v2 (owner) |
 | PX-19, PX-21 | List keys ignored while the search box has focus; Esc hides at once | Search always has focus and list keys always work; Esc clears the multi-selection, then the search and token, then hides | Panel v2 (owner) |
 | PX-65 | Badge, Btn, FilterChip, IconBtn, Kbd, Switch, Select… | v2's primitives: key hints, text and primary buttons, icon buttons with tooltips, popovers, dots; Switch and Select arrive with Settings (M2b) | Panel v2 (owner) |
+| P03-09, P03-14 | Vertical is a fifth layout with its own compact cards | Docked left or right the panel is always the column, whatever the layout setting, with v2's one-line rows, the capsule under the selected row and the two-row header and footer (X§3.12); the picker shows why it's off | Panel v2 (owner); plan 2b Call 9 |
+| P03-11 | A 620 px focus pane beside compact cards | A 520 list, the selected clip large on the inverted surface, and an information block with Paste and the type's secondary. Copy counts, first and last copied and delivery aren't stored, so those rows aren't shown | Panel v2 (owner); plan 2b Call 7 |
+| P03-12 | Today and Earlier columns | Pinned, Today, Earlier and From phone, empty ones left out; one Results column while searching | Panel v2 (owner); plan 2b Call 6 |
+| P03-13 | A 2-row grid of 118 px columns with spans by type | Cards of v2 at 131 px, packed densely in list order with pinned clips apart; tall images and long text span both rows | Panel v2 (owner); plan 2b Call 8 |
+| P03-15 | Density changes only the Cards layout's card width | It scales every layout: card widths ×0.88 / ×1.12, list rows 28 / 32 / 40 | Plan 2b Call 5 **[my call]** |
+| P03-16 | Auto reads the OS scheme only when settings load or save | Auto follows the OS live: OLED when dark, Light when light | Plan 2b Call 4 **[my call]** |
+| P03-17 | Coral is the default accent | Bone (no accent) is the default; v0.4.2's presets keep their values, and a 0.5 choice is stored in `ui_accent` | Panel v2 (owner); plan 2b Call 3 |
+| P03-20 | A transparent window with a blurred scrim | An RGBA visual and the panel drawn at 92%, no blur (GTK can't blur behind a window); not for OLED; still applies at the next start | Plan 2b Call 10 |
+| PX-06, PX-07 | "Hotkeys", Rebind, and optional chords that can't be cleared | "Shortcuts" with people's names for each chord, Change, and Clear on the optional ones | Brief §4B; plan 2b Call 11 |
+| PX-14 (Add) | A command line is kept whole as the program's name, so `tr a-z A-Z` can't run | It splits on spaces into the program and its arguments, still without a shell, the clip last | Bug **[my call]** |
+| PX-23 | Eight sections | M2b's four (General, Shortcuts, Layout, Actions); Exclusions (M3), Two-factor codes (M4), Devices (M5) and About (M7) arrive with their milestones | Roadmap order |
 
 ## Spec wording corrected to match v0.4.2 (parity wins) **[my call]**
 
@@ -128,17 +139,17 @@ Each lands in the milestone named; its plan must include it.
 
 | Finding | Milestone |
 |---|---|
-| `open_clip` falls back to a shared `/tmp` when `XDG_RUNTIME_DIR` is unset (symlink risk), ignores `chmod`'s result, writes synchronously, and main doesn't catch its `FileSystemException` | M2b |
-| `run_action`'s stderr decoder throws on non-UTF-8 output, so that failure shows no "Action failed" toast | M2b |
-| Keys stay live behind the shortcuts sheet and the type menu (Enter pastes, Del deletes); the type menu has no click-outside dismiss | M2b |
-| Del deletes the selected clip even when Home or a click moved the caret inside a query | M2b |
-| The context menu's `choose()` indexes an empty list if its clip is pruned while it's open | M2b |
-| A long toast ("Action failed: …") has no width bound and overflows | M2b |
-| The merge toast counts images too; paste all with only images clears the selection silently | M2b |
-| Two stale comments (`chosenText`, the keymap's paste all) still say list order | M2b |
-| `saveEdited` throws when the original was pruned while editing | M2b |
-| `Settings.toRows` writes `ui_tip_step` from the start-up snapshot: saving Settings would reset the tip step | M2b |
-| Enter on a Tab-focused button pastes the selected clip instead of pressing the button | M2b |
+| `open_clip` falls back to a shared `/tmp` when `XDG_RUNTIME_DIR` is unset (symlink risk), ignores `chmod`'s result, writes synchronously, and main doesn't catch its `FileSystemException` | M2b ✓ (plan 2b Task 1) |
+| `run_action`'s stderr decoder throws on non-UTF-8 output, so that failure shows no "Action failed" toast | M2b ✓ (plan 2b Task 1) |
+| Keys stay live behind the shortcuts sheet and the type menu (Enter pastes, Del deletes); the type menu has no click-outside dismiss | M2b ✓ (plan 2b Task 1) |
+| Del deletes the selected clip even when Home or a click moved the caret inside a query | M2b ✓ (plan 2b Task 1) |
+| The context menu's `choose()` indexes an empty list if its clip is pruned while it's open | M2b ✓ (plan 2b Task 1) |
+| A long toast ("Action failed: …") has no width bound and overflows | M2b ✓ (plan 2b Task 1) |
+| The merge toast counts images too; paste all with only images clears the selection silently | M2b ✓ (plan 2b Task 1) |
+| Two stale comments (`chosenText`, the keymap's paste all) still say list order | M2b ✓ (plan 2b Task 1) |
+| `saveEdited` throws when the original was pruned while editing | M2b ✓ (plan 2b Task 1) |
+| `Settings.toRows` writes `ui_tip_step` from the start-up snapshot: saving Settings would reset the tip step | M2b ✓ (plan 2b Task 3: the store writes only changed keys, never ui_tip_step) |
+| Enter on a Tab-focused button pastes the selected clip instead of pressing the button | M2b ✓ (plan 2b Task 1) |
 
 ## Not planned for 0.5 (ideas)
 
