@@ -1,7 +1,10 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 
 import '../../data/clip.dart';
+import '../../paste/paste_service.dart';
 import '../cards/clip_card.dart';
+import '../cards/stage.dart';
 import '../panel_callbacks.dart';
 import '../panel_model.dart';
 
@@ -36,4 +39,35 @@ ClipCardActions cardActions(PanelModel m, PanelCallbacks on, ClipSummary c) {
     onEdit: () => m.startEdit(c.id),
     onDelete: () => m.delete(c.id),
   );
+}
+
+/// Paste, the type's one secondary and Send, for the stage and Spotlight's
+/// info block (X§3.2.2, §3.3).
+StageActions stageActions(PanelModel m, PanelCallbacks on, ClipSummary c) {
+  final s = stageSecondaryFor(c.type);
+  final VoidCallback? run = switch (s?.kind) {
+    StageSecondaryKind.edit => () => m.startEdit(c.id),
+    StageSecondaryKind.open when on.open != null => () => on.open!(c.id),
+    StageSecondaryKind.copyOnly when on.copyOnly != null => () => on.copyOnly!(c.id),
+    _ => null,
+  };
+  return StageActions(
+    onPaste: () => on.paste(c.id, PasteMode.normal),
+    secondary: s == null || run == null ? null : (label: s.label, keys: s.keys, run: run),
+    send: on.send == null ? null : (label: on.sendLabel ?? 'Send to phone', run: () => on.send!(c.id)),
+  );
+}
+
+/// Scrolls a list of [extent]-high rows the least that shows row [index].
+void revealRow(ScrollController sc, int index, double extent) {
+  if (!sc.hasClients) return;
+  final p = sc.position;
+  final top = index * extent, bottom = top + extent;
+  var to = p.pixels;
+  if (top < to) {
+    to = top;
+  } else if (bottom > to + p.viewportDimension) {
+    to = bottom - p.viewportDimension;
+  }
+  if (to != p.pixels) sc.jumpTo(to.clamp(0, p.maxScrollExtent));
 }

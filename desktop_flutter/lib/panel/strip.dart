@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 
 import '../data/clip.dart';
 import '../data/clippy_db.dart';
-import '../paste/paste_service.dart';
 import '../ui/tokens.dart';
 import 'cards/clip_card.dart';
 import 'cards/stage.dart';
@@ -96,21 +95,7 @@ class _StripState extends State<Strip> {
 
   ClipCardActions _actions(ClipSummary c) => cardActions(m, widget.on, c);
 
-  StageActions _stageActions(ClipSummary c) {
-    final s = stageSecondaryFor(c.type);
-    final on = widget.on;
-    final VoidCallback? run = switch (s?.kind) {
-      StageSecondaryKind.edit => () => m.startEdit(c.id),
-      StageSecondaryKind.open when on.open != null => () => on.open!(c.id),
-      StageSecondaryKind.copyOnly when on.copyOnly != null => () => on.copyOnly!(c.id),
-      _ => null,
-    };
-    return StageActions(
-      onPaste: () => on.paste(c.id, PasteMode.normal),
-      secondary: s == null || run == null ? null : (label: s.label, keys: s.keys, run: run),
-      send: on.send == null ? null : (label: on.sendLabel ?? 'Send to phone', run: () => on.send!(c.id)),
-    );
-  }
+  StageActions _stageActions(ClipSummary c) => stageActions(m, widget.on, c);
 
   @override
   Widget build(BuildContext context) {

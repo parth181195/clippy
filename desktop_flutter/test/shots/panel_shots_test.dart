@@ -172,13 +172,15 @@ void main() {
     }, skip: shotsSkip != null);
   }
 
-  for (final layout in ['mosaic', 'sectioned', 'spotlight']) {
+  // Each reference selects a different clip: B2 the phone shot, B3 the Slack
+  // text, B4 the link.
+  for (final (layout, pick) in [('mosaic', 3), ('sectioned', 2), ('spotlight', 0)]) {
     testWidgets('panel-$layout: B1 as $layout', (t) async {
       seedShotHistory(db);
       final store = SettingsStore(db);
       await t.runAsync(() => store.update((s) => s.copyWith(layout: layout, theme: 'oled')));
       model.refresh();
-      model.select(model.clips[3].id);
+      model.select(model.clips[pick].id);
       await shoot(t, panel(store: store), const Size(1920, 380), 'panel-$layout', settle: () => decode(t));
     }, skip: shotsSkip != null);
   }

@@ -23,6 +23,20 @@ String middleTruncate(String s, int n) {
   return '${g.take(lead)}…${g.skip(g.length - trail)}';
 }
 
+/// A clip's size for the capsule and Spotlight's info (Call 7): bytes for
+/// images and files, otherwise characters. Previews stop at 280, so a longer
+/// text is counted from its content (one clip, the selected one).
+String clipSize(ClippyDb db, ClipSummary clip) {
+  switch (clip.type) {
+    case ContentType.image || ContentType.file:
+      return fileLabel(clip.byteSize, clip.mime, clip.preview).split(' · ').first;
+    default:
+      final text = clip.preview.length >= 280 ? db.textOf(clip.id) ?? clip.preview : clip.preview;
+      final n = text.characters.length;
+      return n == 1 ? '1 character' : '$n characters';
+  }
+}
+
 /// A clip as one row (X§3.3 "List rows"): the leading slot, the label, the
 /// star, the source and the time. Sectioned, Spotlight and Vertical share it.
 class ListRow extends StatelessWidget {
@@ -162,13 +176,7 @@ class ListRow extends StatelessWidget {
   }
 
   /// Source, type and size; copy counts aren't stored (spec §6.1).
-  String _capsule(String? source) {
-    final size = switch (clip.type) {
-      ContentType.image || ContentType.file => fileLabel(clip.byteSize, clip.mime, clip.preview).split(' · ').first,
-      _ => '${clip.preview.characters.length} characters',
-    };
-    return [?source, typeName(clip.type), size].join(' · ');
-  }
+  String _capsule(String? source) => [?source, typeName(clip.type), clipSize(db, clip)].join(' · ');
 
   Widget _leading(BuildContext context, ClippyColors c, Color ink) {
     final soft = ink.withValues(alpha: 0.62);

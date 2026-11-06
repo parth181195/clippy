@@ -115,17 +115,7 @@ class _SectionedState extends State<Sectioned> {
     for (final s in _sections()) {
       final i = s.clips.indexWhere((c) => c.id == m.selectedId);
       if (i < 0) continue;
-      final sc = _scroll(s.title);
-      if (!sc.hasClients) return;
-      final p = sc.position;
-      final top = i * rowH, bottom = top + rowH;
-      var to = p.pixels;
-      if (top < to) {
-        to = top;
-      } else if (bottom > to + p.viewportDimension) {
-        to = bottom - p.viewportDimension;
-      }
-      if (to != p.pixels) sc.jumpTo(to.clamp(0, p.maxScrollExtent));
+      revealRow(_scroll(s.title), i, rowH);
       return;
     }
   }
