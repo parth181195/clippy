@@ -638,3 +638,82 @@ Every row the roadmap assigns to M1, ticked with the test or loop that shows the
 | PN-12 | done | linux/runner/main.cc gdk_set_allowed_backends("x11"); every loop finds the panel with X11 tools (tool/it/placement.sh) |
 
 Counts: 58 done, 5 changed on purpose, 22 hook only, 2 holds by construction (87 rows).
+
+## M2a evidence (plan 2a, 2026-11-06)
+
+Every row the roadmap assigns to M2a, ticked with the tests or loops that show the Flutter app does it, or does what Panel v2 changed it to (roadmap "Changed on purpose"). Paths are under `desktop_flutter/`. Visual checks: `CLIPPY_SHOTS=1 flutter test test/shots` renders the panel with the system fonts to `build/shots/`, compared by eye with Panel v2's frames; `tool/it/panel.sh` saves a real-window screenshot (`panel-real.png`).
+
+| Row | Status | Evidence |
+|---|---|---|
+| P01-19 | done | test/panel/panel_model_test.dart::a new clip re-lists and selects the newest, even while hidden; tool/it/panel.sh: a new copy is selected |
+| P02-01 | done | test/data/clippy_db_queries_test.dart::queryClips orders pinned, then favourites, then newest; ::queryClips caps at 500 |
+| P02-02 | done | test/data/clippy_db_queries_test.dart::search is a prefix match over the preview (the 280-character preview kept) |
+| P02-03 | done | test/data/clippy_db_queries_test.dart::search, type and favourites combine; test/panel/panel_model_test.dart::the list re-queries on every query, token and tab change |
+| P02-04 | done (⚠ fixed) | test/data/fts_test.dart (5 tests: every word a quoted prefix term); test/data/clippy_db_queries_test.dart::FTS syntax never throws |
+| P02-05 | changed on purpose | test/panel/panel_view_test.dart::the token shows "type Link" with an x that removes it; test/panel/keymap_test.dart::the type menu takes arrows and Enter while it is open |
+| P02-06 | changed on purpose | test/panel/panel_view_test.dart::tabs All and Favourites switch the list; the selected tab is underlined (Codes in M4) |
+| P02-07 | changed on purpose | Tab no longer cycles types; Ctrl+P opens the type menu (test/panel/keymap_test.dart::Ctrl+Shift+P pins; … Ctrl+P the type menu) |
+| P02-08 | done | test/panel/keymap_test.dart::Backspace deletes query text; on an empty query it removes the token; test/panel/panel_model_test.dart::removeLastToken … |
+| P02-09 | done | test/panel/keymap_test.dart::Alt alone toggles Favourites; Alt with another key does not |
+| P02-10 | changed on purpose | test/panel/panel_view_test.dart::the placeholder carries the count |
+| P02-11 | done | test/panel/panel_model_test.dart::refresh keeps the selected clip when it's still listed, else selects the first |
+| P02-12 | changed on purpose | test/panel/keymap_test.dart::typing searches; Ctrl+S favourites without typing "s"; test/panel/cards_test.dart::the star shows only on favourites |
+| P02-14 | changed on purpose | test/panel/panel_view_test.dart::pinned clips lead, followed by the hairline; test/panel/panel_model_test.dart::favourite and pin toggle and re-list |
+| P02-16 | changed on purpose | test/data/clippy_db_queries_test.dart::delete refuses pinned and favourite clips unless forced; test/panel/keymap_test.dart::Delete on a pinned clip toasts the warning; Shift+Delete deletes it |
+| P02-20 | changed on purpose | test/panel/clip_meta_test.dart::relativeTime reads like the designs |
+| P02-21 | done | test/panel/panel_model_test.dart::move wraps at both ends; test/panel/panel_view_test.dart::selecting past the right edge scrolls the minimum distance |
+| P03-08 | done | test/panel/panel_model_test.dart::onHidden closes overlays and keeps the query, token, tab, selection, multi-selection and edit draft; test/panel/edit_view_test.dart::the draft survives hide and show; tool/it/panel.sh: the selection survives hide and show |
+| P03-10 | changed on purpose | test/panel/strip_layout_test.dart::card widths per type; ::image widths follow the aspect; test/panel/panel_view_test.dart::selecting past the right edge … |
+| P03-21 | changed on purpose | test/panel/panel_view_test.dart::no incognito or settings button while their callbacks are null (M3, M2b) |
+| P03-22 | changed on purpose | test/panel/panel_view_test.dart::typing in the search field searches; build/shots/panel-b1.png (no box, no ×) |
+| P03-23 | changed on purpose | test/panel/edit_view_test.dart::while editing, typing goes to the editor and the search field doesn't take it |
+| P03-24 | changed on purpose | test/panel/panel_view_test.dart::the footer shows "Actions Ctrl K · Shortcuts ?" while the stage shows; ::footer actions per type |
+| P03-25 | changed on purpose | test/panel/cards_test.dart::the band shows the app name and "time · language"; ::a phone clip …; ::a clip with no app … |
+| P03-26 | changed on purpose | test/panel/cards_test.dart::the hover bar has send, favourite, pin, edit and delete …; test/ui/primitives_test.dart::IconBtn shows its tooltip with the key |
+| P03-27 | done | test/panel/menus_test.dart::the menu lists the type's actions first, then Favourite, Pin to front, Edit, and Delete …; ::the menu takes arrows, Enter and Esc (Send in M5) |
+| P03-28 | done | test/panel/clip_meta_test.dart::codeLanguage guesses as v0.4.2 did |
+| P03-29 | done | test/panel/clip_meta_test.dart::friendlyApp names apps the way v0.4.2 did |
+| P03-30 | changed on purpose | test/panel/clip_meta_test.dart::appMark gives the known colour and initial; ::an unknown app gets a stable hashed colour; test/ui/oklch_test.dart (Chromium fixtures) |
+| P03-31 | done | test/panel/panel_view_test.dart::the vertical wheel scrolls the strip sideways at 2× the delta |
+| P03-33 | changed on purpose | lib/panel/panel_model.dart PanelScreen { list, edit }; settings (M2b), colour (M3), codes views (M4), pair (M5) arrive with their milestones |
+| P04-02 | done | test/panel/panel_view_test.dart::a click selects and doesn't paste; the stage's Paste button pastes |
+| P04-03 | changed on purpose | test/panel/keymap_test.dart::Shift+Enter pastes as plain text; …; test/paste/paste_service_test.dart::plainText pastes text only, never an image; ::shiftedChord forces Ctrl+Shift+V |
+| P04-09 | done | test/panel/multi_test.dart::Ctrl+click toggles a clip; Shift+click adds the range from the anchor; a plain click clears |
+| P04-10 | changed on purpose | test/panel/multi_test.dart::chosen cards number the order they were chosen in; the stage gives way |
+| P04-11 | changed on purpose | test/panel/multi_test.dart::the footer becomes the multi-select bar |
+| P04-12 | changed on purpose | test/panel/multi_test.dart::Enter pastes the chosen text-shaped clips joined by newlines in the order chosen …; test/paste/paste_service_test.dart::pasteText hides, writes the text and presses the chord |
+| P04-13 | changed on purpose | test/panel/multi_test.dart::Ctrl+M merges, toasts, and selects the new clip …; test/data/clippy_db_queries_test.dart::merge joins text clips … |
+| P04-14 | done | test/panel/multi_test.dart::Delete deletes the chosen clips and keeps pinned and favourites; test/data/clippy_db_queries_test.dart::deleteMany … |
+| P04-16 | done | test/data/clippy_db_queries_test.dart::pasting an older clip doesn't reorder history |
+| P05-01 | done | test/panel/edit_view_test.dart::Ctrl+E opens the editor for text, link, code and emoji |
+| P05-02 | done | test/panel/edit_view_test.dart::the editor shows the preview, then the full content; Save waits on "Loading…" … |
+| P05-03 | changed on purpose | test/panel/edit_view_test.dart::the meta line and counts read as in X§3.9 |
+| P05-04 | done | test/data/clippy_db_queries_test.dart::saveEdited makes a new clip with the same type and mime …; test/panel/edit_view_test.dart::Ctrl+S saves an edited copy … |
+| P05-05 | done (⚠ fixed) | test/panel/edit_view_test.dart::Ctrl+Enter saves and pastes the new copy |
+| P05-06 | done | test/panel/edit_view_test.dart::Esc and Cancel leave without saving |
+| P05-07 | changed on purpose | test/panel/edit_view_test.dart::code and links edit in Ubuntu Sans Mono; short content gets a one-line box (no spell-check on Flutter Linux) |
+| P05-08 | done | test/data/clippy_db_queries_test.dart::saveEdited … dedupes (no new-clip callback, so no sound or sync) |
+| P05-09 | done | test/panel/edit_view_test.dart::image, file and colour say edit isn't available |
+| P05-10 | changed on purpose | test/panel/cards_test.dart::an image card decodes its thumbnail at the card's size …; ::the stage image box is min(aspect × 272, 340) wide |
+| P05-11 | changed on purpose | test/panel/cards_test.dart::the link stage shows the domain as its title …; ::text clamps … the link path to 8 (previews in M3) |
+| P05-12 | changed on purpose | test/panel/cards_test.dart::text clamps to 9 lines, code to 9 lines with no wrap (monochrome, head word 500) |
+| P05-13 | changed on purpose | test/panel/cards_test.dart::a colour card fills with the colour and inks the hex by luminance; ::file and emoji stages draw content |
+| P05-14 | done | test/panel/cards_test.dart::a file card shows the glyph, the name and "3.4 MB · JPEG" |
+| P05-15 | changed on purpose | test/panel/cards_test.dart::text clamps to 9 lines … |
+| P05-16 | done | test/panel/cards_test.dart::an image card … shows a placeholder until then |
+| P05-17 | done | test/capture/thumbnail_backfill_test.dart::an image clip with no thumbnail gets one cut from its content; tool/it/panel.sh: both images got thumbnails |
+| P14-08 | changed on purpose | test/panel/surfaces_test.dart::? shows the sheet …; ::"Everything else" lists Open Clippy and Paste last …; ::Esc, ? or a click closes the sheet |
+| P14-09 | changed on purpose | test/panel/panel_view_test.dart::the footer shows …; test/panel/multi_test.dart::the footer becomes the multi-select bar |
+| P14-10 | changed on purpose | test/panel/surfaces_test.dart::an empty history shows "Nothing copied yet" with the user's panel chord (Pair in M5) |
+| P14-11 | changed on purpose | test/panel/surfaces_test.dart::no matches …; ::an empty Favourites tab …; ::an empty type token … |
+| PX-15 | done | test/panel/menus_test.dart::choosing an action runs it; success hides the panel; failure toasts "Action failed: …"; test/actions/run_action_test.dart (no shell, 5 s) |
+| PX-16 | done | test/actions/run_action_test.dart::open_url calls xdg-open with the URL; test/panel/menus_test.dart::an emoji clip has no type group |
+| PX-18 | changed on purpose | test/panel/keymap_test.dart::typing searches; …; test/panel/panel_view_test.dart::typing in the search field searches |
+| PX-19 | changed on purpose | test/panel/keymap_test.dart::arrows move the selection while the caret stays in the search field |
+| PX-20 | changed on purpose | test/panel/keymap_test.dart::Ctrl+O on a link opens it; on text it does nothing; test/actions/open_clip_test.dart |
+| PX-21 | changed on purpose | test/panel/keymap_test.dart::Esc clears the query, then hides; test/panel/multi_test.dart::Esc clears the multi-selection first |
+| PX-25 | done | test/panel/surfaces_test.dart::a toast shows bottom-right in its tone until its time is up; test/panel/panel_model_test.dart::a toast clears itself after its time … |
+| PX-32 | done | test/data/clippy_db_queries_test.dart::actionsFor(link) returns the seeded "Open in browser" |
+| PX-65 | changed on purpose | test/ui/primitives_test.dart (IconBtn tooltip, FocusRing, KeyHint); test/ui/glyphs_test.dart |
+
+Counts: 32 done, 38 changed on purpose (70 rows). P04-15 moved to M5 and PX-17 to M2b (roadmap).

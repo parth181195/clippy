@@ -287,6 +287,7 @@ class PanelModel extends ChangeNotifier {
     refresh();
     if (_byId(id) != null) {
       _selected = id;
+      logLine('[panel] selected $id');
       _changed();
     }
   }

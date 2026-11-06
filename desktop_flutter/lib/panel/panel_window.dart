@@ -18,11 +18,15 @@ class PanelWindow with WindowListener {
     required ScreenChannel screen,
     required PanelPosition Function() position,
     required Future<void> Function() trim,
+    this.onHidden,
   })  : _shell = shell,
         _screen = screen,
         _position = position {
     _memory = PanelMemory(mounted: _mounted, trim: trim);
   }
+
+  /// After every hide, a paste's too: overlays close, state stays (P03-08).
+  final VoidCallback? onHidden;
 
   final ShellClient _shell;
   final ScreenChannel _screen;
@@ -73,6 +77,7 @@ class PanelWindow with WindowListener {
         if (!await windowManager.isVisible()) return;
         await _memory.release();
         await windowManager.hide();
+        onHidden?.call();
       });
 
   /// For a paste: unmap at once, so focus goes back to the app underneath
@@ -81,6 +86,7 @@ class PanelWindow with WindowListener {
   Future<void> hideForPaste() => _serial(() async {
         if (!await windowManager.isVisible()) return;
         await windowManager.hide();
+        onHidden?.call();
         unawaited(_serial(_memory.release));
       });
 

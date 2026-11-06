@@ -113,15 +113,16 @@ Each lands in the milestone named; its plan must include it.
 
 | Finding | Milestone |
 |---|---|
-| Holding Enter pastes more than once (key-repeat reaches the paste) | M2a |
-| Paste takes ~620 ms Enter → chord vs ~320 ms in Electron: overlap the clipboard write with the memory release | MM2a |
-| Calls between claiming `io.clippy.App` and exporting the object fail; export first or queue (main.dart) | MM2a |
-| An image already on the clipboard at launch is never captured (v0.4.2's first poll did) | MM2a |
+| Holding Enter pastes more than once (key-repeat reaches the paste) | M2a ✓ (plan 2a Task 8: no repeats on action keys) |
+| Paste takes ~620 ms Enter → chord vs ~320 ms in Electron: overlap the clipboard write with the memory release | M2a ✓ (plan 2a Task 1: 325 ms) |
+| Calls between claiming `io.clippy.App` and exporting the object fail; export first or queue (main.dart) | M2a ✓ (plan 2a Task 1: exported at once, calls wait) |
+| An image already on the clipboard at launch is never captured (v0.4.2's first poll did) | M2a ✓ (plan 2a Task 1) |
 | Reads queue without limit and have no timeout; an xclip-style INCR owner stalls the queue up to GTK's 30 s | M3 |
 | Ownership is checked once per read, not again before the image read; native readText/readImage should return null while owned | M3 |
 | Screenshots are re-encoded on the GTK main thread and hashed twice in Dart | M6 |
-| paste.sh's "own write not captured" check can't fail (dedupe keeps the count at 1): paste an image with a different encoder | MM2a |
-| Three wrong comments: clipboard_channel.cc (same-owner re-own), session.sh and the Task 4 note (mutter bridging, unverified) | MM2a |
+| clipboard.sh's native-heap check flakes: after two 2560×1440 reads the `[heap]` keeps 8–9 MB usually and ~20–24 MB sometimes, on plan 1's build too (found in plan 2a, Task 13). Find why `malloc_trim` sometimes keeps it, then tighten the check | M3 |
+| paste.sh's "own write not captured" check can't fail (dedupe keeps the count at 1): paste an image with a different encoder | M2a ✓ (plan 2a Task 1: counts reads instead) |
+| Three wrong comments: clipboard_channel.cc (same-owner re-own), session.sh and the Task 4 note (mutter bridging, unverified) | M2a ✓ (plan 2a Task 1; the ledger note went with plan 1's workspace) |
 
 ## Not planned for 0.5 (ideas)
 

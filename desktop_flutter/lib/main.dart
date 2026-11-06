@@ -93,6 +93,7 @@ Future<void> main(List<String> argv) async {
     screen: const ScreenChannel(),
     position: () => PanelPosition.parse(settings.panelPosition),
     trim: clipboard.trim,
+    onHidden: model.onHidden,
   );
   await panel.init();
   final paste = PasteService(
