@@ -122,4 +122,22 @@ void main() {
         isPinned: false, createdAt: 0, sourceDeviceName: null, hasThumbnail: false);
     expect([for (final t in [ContentType.text, ContentType.code, ContentType.link]) isMaskedClip(c(t))], [true, true, false]);
   });
+
+  // Final review (M3): three places still showed a secret.
+  testWidgets("Ctrl K's header, Edit and sharing don't show it", (t) async {
+    await pump(t);
+    model.openOverlay(Palette(clipId: secret));
+    await t.pump();
+    expect(find.textContaining('ghp_'), findsNothing);
+    model.closeOverlay();
+    model.startEdit(secret);
+    await t.pump();
+    expect(model.view, PanelScreen.list);
+    expect(model.toast?.text, 'Reveal it first with Ctrl U');
+    model.toggleReveal(secret);
+    expect(model.isRevealed(secret), true);
+    sharing.value = true; // sharing starts: it masks again
+    expect(model.isRevealed(secret), false);
+    await t.pump(const Duration(milliseconds: 50));
+  });
 }

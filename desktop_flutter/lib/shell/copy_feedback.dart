@@ -4,6 +4,7 @@ import 'package:dbus/dbus.dart';
 import 'package:path/path.dart' as p;
 
 import '../app/mem.dart' show logLine;
+import '../capture/secret.dart';
 import '../data/clip.dart';
 import '../data/settings.dart';
 
@@ -74,7 +75,9 @@ class CopyFeedback {
     final s = _settings();
     if (s.soundOnCopy) await _play();
     if (s.notificationsOnCopy) {
-      final body = preview.length > 140 ? preview.substring(0, 140) : preview;
+      // A secret's notification would sit in GNOME's list: say Hidden.
+      final secret = (type == ContentType.text || type == ContentType.code) && looksSecret(preview);
+      final body = secret ? 'Hidden' : (preview.length > 140 ? preview.substring(0, 140) : preview);
       await _notify?.call(captureTitle(type), body);
     }
   }

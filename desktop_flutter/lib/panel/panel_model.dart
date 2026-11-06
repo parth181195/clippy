@@ -71,7 +71,20 @@ class PanelModel extends ChangeNotifier {
       this.screenSharing,
       this.linkPreviews,
       this.hasCodes = false})
-      : now = now ?? DateTime.now;
+      : now = now ?? DateTime.now {
+    screenSharing?.addListener(_onSharing);
+  }
+
+  /// Sharing starts: revealed secrets mask again (final review, M3).
+  void _onSharing() {
+    if ((screenSharing?.value ?? false) && _revealed.isNotEmpty) {
+      _revealed.clear();
+      _changed();
+    }
+  }
+
+  /// A secret-looking clip (never syncs), worked out once per clip.
+  bool isSecret(ClipSummary c) => _maskable[c.id] ??= isMaskedClip(c);
 
   /// The Codes segment exists (M4): Alt reaches it.
   final bool hasCodes;
@@ -87,7 +100,7 @@ class PanelModel extends ChangeNotifier {
 
   /// Drawn masked: a secret-looking clip that isn't revealed. Worked out once
   /// per clip (a clip's preview never changes), not on every card build.
-  bool isMasked(ClipSummary c) => (_maskable[c.id] ??= isMaskedClip(c)) && !_revealed.contains(c.id);
+  bool isMasked(ClipSummary c) => isSecret(c) && !_revealed.contains(c.id);
   final _maskable = <int, bool>{};
   bool isRevealed(int id) => _revealed.contains(id);
 
@@ -165,6 +178,11 @@ class PanelModel extends ChangeNotifier {
   void refresh() {
     _clips = db.queryClips(_clipQuery);
     if (_maskable.length > _clips.length * 2) _maskable.clear(); // forget clips long gone
+    // Colour detail's clip went (deleted, pruned): back to the list.
+    if (_view == PanelScreen.colour && db.summaryOf(_colourId ?? -1) == null) {
+      _view = PanelScreen.list;
+      _colourId = null;
+    }
     _counts = db.counts();
     if (_byId(_selected) == null) _selected = _clips.isEmpty ? null : _clips.first.id;
     _changed();
@@ -487,6 +505,11 @@ class PanelModel extends ChangeNotifier {
     final c = _byId(id) ?? db.summaryOf(id);
     if (c == null) return;
     if (c.type == ContentType.color) return openColour(id);
+    // A masked secret isn't opened as text (final review, M3).
+    if (isMasked(c)) {
+      showToast('Reveal it first with Ctrl U', tone: ToastTone.warn);
+      return;
+    }
     const names = {ContentType.image: 'image', ContentType.file: 'file'};
     if (names[c.type] case final name?) {
       showToast("Edit isn't available for $name clips", tone: ToastTone.warn);
@@ -528,6 +551,7 @@ class PanelModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    screenSharing?.removeListener(_onSharing);
     _disposed = true;
     _toastTimer?.cancel();
     super.dispose();

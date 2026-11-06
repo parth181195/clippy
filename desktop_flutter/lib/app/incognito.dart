@@ -16,20 +16,26 @@ String countdown(Duration d) {
 class Incognito extends ChangeNotifier {
   Incognito({required Duration Function() autoOff, DateTime Function()? now})
       : _autoOff = autoOff,
-        _now = now ?? DateTime.now;
+        _now = now;
 
   final Duration Function() _autoOff;
-  final DateTime Function() _now;
+
+  /// Tests give a clock; the app counts on a monotonic stopwatch, the same
+  /// clock as the timer, so a suspend can't make them disagree.
+  final DateTime Function()? _now;
+  final _watch = Stopwatch();
   DateTime? _endsAt;
+  Duration? _length;
   Timer? _timer;
 
-  bool get on => _endsAt != null;
+  bool get on => _length != null;
 
   /// Time left before capture resumes; null when off.
   Duration? get remaining {
-    final end = _endsAt;
-    if (end == null) return null;
-    final left = end.difference(_now());
+    final length = _length;
+    if (length == null) return null;
+    final now = _now;
+    final left = now != null ? _endsAt!.difference(now()) : length - _watch.elapsed;
     return left.isNegative ? Duration.zero : left;
   }
 
@@ -37,7 +43,11 @@ class Incognito extends ChangeNotifier {
 
   void _start() {
     final d = _autoOff();
-    _endsAt = _now().add(d);
+    _length = d;
+    _endsAt = _now?.call().add(d);
+    _watch
+      ..reset()
+      ..start();
     _timer?.cancel();
     _timer = Timer(d, resume);
     logLine('[incognito] on for ${d.inSeconds} s');
@@ -50,6 +60,8 @@ class Incognito extends ChangeNotifier {
     _timer?.cancel();
     _timer = null;
     _endsAt = null;
+    _length = null;
+    _watch.stop();
     logLine('[incognito] off');
     notifyListeners();
   }

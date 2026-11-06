@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:clippy_desktop/data/clip.dart';
 import 'package:clippy_desktop/data/clippy_db.dart';
+import 'package:clippy_desktop/panel/clip_meta.dart';
 import 'package:clippy_desktop/panel/colour_detail.dart';
 import 'package:clippy_desktop/panel/panel_model.dart';
 import 'package:clippy_desktop/panel/panel_view.dart';
@@ -139,5 +140,22 @@ void main() {
     expect(find.text('On white · 3.5:1 · large only'), findsOneWidget);
     expect(find.byKey(const ValueKey('shade-#E95678')), findsOneWidget);
     expect(t.takeException(), isNull);
+  });
+
+  // Final review (M3): its clip deleted, colour detail left the panel keyless.
+  testWidgets('colour detail closes when its clip goes', (t) async {
+    final id = add('#E95678', ContentType.color);
+    await pump(t);
+    model.openColour(id);
+    await t.pump();
+    db.deleteClip(id, force: true);
+    model.refresh();
+    await t.pump();
+    expect(model.view, PanelScreen.list);
+    expect(find.byType(ColourDetail), findsNothing);
+  });
+
+  test("a colour with out-of-range numbers isn't a colour", () {
+    expect(parseCssColor('rgb(1e999 0 0)'), isNull);
   });
 }

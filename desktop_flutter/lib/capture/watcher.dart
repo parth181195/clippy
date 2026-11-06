@@ -93,7 +93,11 @@ class ClipboardWatcher {
     }
     if (text != null && text.isNotEmpty && text != _lastText) {
       _lastText = text;
-      if (!_ignored.remove(text) && !_clips.isClosed) _emit(CapturedText(text, 'text/plain'));
+      if (_skipNext) {
+        _skipNext = false;
+      } else if (!_ignored.remove(text) && !_clips.isClosed && !_isPaused()) {
+        _emit(CapturedText(text, 'text/plain'));
+      }
     }
     if (!withImage) return;
     final image = await _ch.readImage();
@@ -109,10 +113,24 @@ class ClipboardWatcher {
   /// captured it on the next poll). Nothing is read while paused.
   Future<void> skipCurrent() => _queue = _queue.then((_) async {
         if (_clips.isClosed) return;
-        _lastText = await _ch.readText() ?? _lastText;
-        final image = await _ch.readImage();
-        if (image != null) _lastImageHash = sha256.convert(image.png).toString();
+        try {
+          final text = await _ch.readText();
+          // Unreadable now: the next new text is skipped instead.
+          if (text == null) {
+            _skipNext = true;
+          } else {
+            _lastText = text;
+          }
+          final image = await _ch.readImage();
+          if (image != null) _lastImageHash = sha256.convert(image.png).toString();
+        } catch (_) {
+          _skipNext = true;
+        }
       });
+
+  /// Set when Resume couldn't read what was there: the next new text is
+  /// taken as the one copied while paused.
+  bool _skipNext = false;
 
   // Logged so tool/it/paste.sh can prove Clippy's own write is never read.
   void _emit(CapturedClip c) {

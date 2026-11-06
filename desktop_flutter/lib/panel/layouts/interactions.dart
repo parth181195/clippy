@@ -1,7 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 
-import '../../capture/secret.dart';
 import '../../data/clip.dart';
 import '../../paste/paste_service.dart';
 import '../cards/clip_card.dart';
@@ -33,7 +32,7 @@ void openClipMenu(PanelModel m, int id, Offset at) {
 /// The hover bar's actions for [c] (P03-26).
 ClipCardActions cardActions(PanelModel m, PanelCallbacks on, ClipSummary c) {
   // A secret never syncs, revealed or not.
-  final send = isMaskedClip(c) ? null : on.send;
+  final send = m.isSecret(c) ? null : on.send;
   return ClipCardActions(
     onSend: send == null ? null : () => send(c.id),
     onFavourite: () => m.toggleFavourite(c.id),
@@ -46,7 +45,7 @@ ClipCardActions cardActions(PanelModel m, PanelCallbacks on, ClipSummary c) {
 /// Paste, the type's one secondary and Send, for the stage and Spotlight's
 /// info block (X§3.2.2, §3.3).
 StageActions stageActions(PanelModel m, PanelCallbacks on, ClipSummary c) {
-  if (isMaskedClip(c)) {
+  if (m.isSecret(c)) {
     return StageActions(
       onPaste: () => on.paste(c.id, PasteMode.normal),
       secondary: (label: m.isRevealed(c.id) ? 'Hide' : 'Reveal', keys: 'Ctrl U', run: () => m.toggleReveal(c.id)),

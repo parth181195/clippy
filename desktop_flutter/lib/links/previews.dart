@@ -36,6 +36,9 @@ class LinkPreviews {
       db.savePreview(clipId, status: r.status, title: r.title, description: r.description, icon: r.icon, nowMs: _now());
       logLine('[preview] $clipId ${r.status}');
       if (r.status == 'ok') onUpdated(clipId);
+    } catch (e) {
+      // The clip went while it was fetched (its row can't be saved): skip it.
+      logLine('[preview] $clipId dropped: ${e.runtimeType}');
     } finally {
       _inflight.remove(clipId);
     }
@@ -43,9 +46,17 @@ class LinkPreviews {
 
   /// The newest [limit] links without a preview, one after another.
   Future<void> backfill({int limit = 60}) async {
-    if (!enabled()) return;
-    for (final id in db.linksWithoutPreview(limit)) {
-      await ensure(id);
+    if (!enabled() || _backfilling) return;
+    _backfilling = true;
+    try {
+      for (final id in db.linksWithoutPreview(limit)) {
+        await ensure(id);
+      }
+    } finally {
+      _backfilling = false;
     }
   }
+
+  /// One backfill at a time: every settings save asks for one.
+  bool _backfilling = false;
 }

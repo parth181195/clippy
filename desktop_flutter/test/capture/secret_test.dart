@@ -16,6 +16,10 @@ void main() {
       '-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH PRIVATE KEY-----',
       'x9#Kq2!mP7vL@4nB',
       '  Zr8qLk2mN5pW7xV3cT9yB4  ',
+      '-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBF\n-----END PGP PRIVATE KEY BLOCK-----',
+      'ya29.${'a0AfH6SMBx' * 16}',
+      'pypi-${'AgEIcHlwaS5vcmc' * 10}',
+      'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY', // an AWS secret key
     ]) {
       expect(looksSecret(s), true, reason: s);
     }
@@ -35,6 +39,14 @@ void main() {
       'Supercalifragilistic',
       'flutter_test/flutter_test.dart',
       'short1A!',
+      'origin/feat-v0.4-design',
+      'lib/Panel2/Model3.dart',
+      'IMG_20261106_123456.jpg',
+      'Screenshot_20261106_143522.png',
+      'ghcr.io/user/app:v1.2.3',
+      '@types/node@20.11.5',
+      'ip-172-31-45-120.ec2.internal',
+      'fe80::1ff:fe23:4567:890a',
       '',
     ]) {
       expect(looksSecret(s), false, reason: s);

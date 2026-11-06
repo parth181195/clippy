@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../capture/secret.dart';
 import '../data/clip.dart';
 import '../ui/primitives.dart';
 import '../ui/tokens.dart';
@@ -11,10 +10,10 @@ typedef FooterAction = ({String label, String keys});
 
 /// The footer's actions for the selected clip when no stage shows (X§3.4):
 /// Paste, the type's one secondary (the stage's), and Actions.
-List<FooterAction> footerActionsFor(ContentType t, {bool secret = false}) => [
+List<FooterAction> footerActionsFor(ContentType t, {bool secret = false, bool revealed = false}) => [
       (label: 'Paste', keys: '↵'),
       if (secret)
-        (label: 'Reveal', keys: 'Ctrl U')
+        (label: revealed ? 'Hide' : 'Reveal', keys: 'Ctrl U')
       else if (stageSecondaryFor(t) case final s?)
         (label: s.label, keys: s.keys),
       (label: 'Actions', keys: 'Ctrl K'),
@@ -54,7 +53,7 @@ class Footer extends StatelessWidget {
         ? const [(label: 'Actions', keys: 'Ctrl K'), (label: 'Shortcuts', keys: '?')]
         : sel == null
             ? const []
-            : footerActionsFor(sel.type, secret: isMaskedClip(sel));
+            : footerActionsFor(sel.type, secret: model.isSecret(sel), revealed: model.isRevealed(sel.id));
     final hints = [
       for (final (i, a) in actions.indexed) ...[
         if (i > 0) SizedBox(width: vertical ? 18 : 20),

@@ -75,4 +75,10 @@ void main() {
     await feedback().picked();
     expect((spawned.length, notes.length), (1, 0));
   });
+
+  test("a secret's notification says Hidden, not the secret (final review, M3)", () async {
+    settings = const Settings(soundOnCopy: false, notificationsOnCopy: true);
+    await feedback().captured(ContentType.text, 'ghp_1a2B3c4D5e6F7g8H9i0JkLmNoPqRsTuVwXyZ');
+    expect(notes.single, ('Text captured', 'Hidden'));
+  });
 }

@@ -49,6 +49,7 @@ class _PaletteViewState extends State<PaletteView> {
 
   /// What the palette acts on: a link as domain and path, like the stage.
   String _context(ClipSummary c) {
+    if (m.isMasked(c)) return 'a hidden clip';
     final u = c.type == ContentType.link ? splitUrl(c.preview) : null;
     return u != null ? '${u.domain}${u.path}' : c.preview.replaceAll('\n', ' ');
   }

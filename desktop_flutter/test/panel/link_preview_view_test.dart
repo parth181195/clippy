@@ -78,7 +78,8 @@ void main() {
     model.refresh();
     model.select(id);
     await pump(t, store: store);
-    expect(find.text('A badge in 3D'), findsNWidgets(2)); // the row and the detail's title
+    expect(find.text('A badge in 3D · vercel.com'), findsOneWidget); // the row, with its real domain
+    expect(find.text('A badge in 3D'), findsOneWidget); // the detail's title
     expect(find.text('https://vercel.com/blog/badge'), findsOneWidget);
   });
 

@@ -1,3 +1,4 @@
+import 'dart:io' show InternetAddress;
 import 'dart:math' as math;
 
 import '../data/clip.dart';
@@ -15,6 +16,8 @@ final _knownPrefixes = [
   RegExp(r'^AKIA[0-9A-Z]{16}$'),
   RegExp(r'^AIza[0-9A-Za-z_-]{35}$'),
   RegExp(r'^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$'), // a JWT
+  RegExp(r'^ya29\.[A-Za-z0-9_-]{20,}$'), // a Google OAuth token
+  RegExp(r'^pypi-[A-Za-z0-9_-]{50,}$'),
 ];
 
 final _space = RegExp(r'\s');
@@ -22,14 +25,18 @@ final _uuid = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 final _hex = RegExp(r'^[0-9a-fA-F]+$');
 final _email = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 final _version = RegExp(r'^v?\d+(\.\d+)+([-+][0-9A-Za-z.+-]*)?$');
+final _extension = RegExp(r'\.[A-Za-z][A-Za-z0-9]{0,4}$');
+final _hostname = RegExp(r'^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$');
 
 /// Whether [text] looks like a password, token or key: a known token shape,
-/// a PEM private key, or one random-looking line (16–128 characters, no
-/// spaces, at least 3 of lower / upper / digit / symbol, 2 digits or more,
-/// and at least 3.5 bits of entropy a character). URLs, paths, e-mail
-/// addresses, UUIDs, hex hashes and version numbers never are.
+/// a PEM or PGP private key, or one random-looking line (16–128 characters,
+/// no spaces, at least 3 of lower / upper / digit / symbol, and either 2
+/// digits and 3.5 bits of entropy a character, or 32+ characters and 4
+/// bits). URLs, paths, file names, host names, IP and e-mail addresses,
+/// UUIDs, hex hashes and version numbers never are.
 bool looksSecret(String text) {
-  if (text.contains('-----BEGIN') && text.contains('PRIVATE KEY-----')) return true;
+  // PEM and PGP private keys.
+  if (text.contains('-----BEGIN') && text.contains('PRIVATE KEY')) return true;
   final t = text.trim();
   if (t.isEmpty || t.contains(_space)) return false;
   if (_knownPrefixes.any((r) => r.hasMatch(t))) return true;
@@ -38,6 +45,12 @@ bool looksSecret(String text) {
     return false;
   }
   if (_uuid.hasMatch(t) || _hex.hasMatch(t) || _email.hasMatch(t) || _version.hasMatch(t)) return false;
+  // Paths and file names (a slash with a dot or colon, or an extension),
+  // host names and IP addresses read as what they are (final review, M3).
+  if (InternetAddress.tryParse(t) != null) return false;
+  if (t.contains('/') && (t.contains('.') || t.contains(':'))) return false;
+  if (_extension.hasMatch(t)) return false;
+  if (_hostname.hasMatch(t) && RegExp(r'[A-Za-z]$').hasMatch(t)) return false;
   var lower = 0, upper = 0, digit = 0, symbol = 0;
   for (final r in t.runes) {
     if (r >= 0x61 && r <= 0x7a) {
@@ -51,7 +64,11 @@ bool looksSecret(String text) {
     }
   }
   final classes = [lower, upper, digit, symbol].where((n) => n > 0).length;
-  return classes >= 3 && digit >= 2 && _entropy(t) >= 3.5;
+  if (classes < 3) return false;
+  final entropy = _entropy(t);
+  // Short ones need two digits (an identifier like Name2 stays readable);
+  // long random ones (an AWS secret key) may have just one.
+  return (digit >= 2 && entropy >= 3.5) || (t.length >= 32 && entropy >= 4.0);
 }
 
 /// Shannon entropy in bits a character.

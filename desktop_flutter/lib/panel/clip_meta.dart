@@ -213,7 +213,12 @@ Color? parseCssColor(String text) {
   if (fn == null) return null;
   final parts = fn[2]!.split(RegExp(r'[\s,/]+')).where((p) => p.isNotEmpty).toList();
   if (parts.length < 3) return null;
-  double num(String p, double scale) => p.endsWith('%') ? double.parse(p.substring(0, p.length - 1)) / 100 * scale : double.parse(p);
+  double num(String p, double scale) {
+    final v = p.endsWith('%') ? double.parse(p.substring(0, p.length - 1)) / 100 * scale : double.parse(p);
+    // rgb(1e999 0 0) would round Infinity (final review, M3).
+    if (!v.isFinite) throw const FormatException('not finite');
+    return v;
+  }
   try {
     final alpha = parts.length > 3 ? num(parts[3], 1).clamp(0.0, 1.0) : 1.0;
     if (fn[1]!.startsWith('rgb')) {

@@ -105,15 +105,24 @@ class PickFlow {
   /// Ctrl+K's "Pick colour from screen" and colour detail's "Pick another":
   /// the panel steps aside for the loupe and comes back with the colour.
   Future<void> fromPanel() async {
+    if (_busy) return; // a second click while the loupe is up
+    _busy = true;
     final inDetail = model.view == PanelScreen.colour;
     model.showToast('Pick a colour from the screen…');
     await hide();
-    final id = await _pickAndStore();
-    // "Pick another" comes back on the new colour's detail.
-    if (id != null && inDetail) model.openColour(id);
-    await show();
+    int? id;
+    try {
+      id = await _pickAndStore();
+      // "Pick another" comes back on the new colour's detail.
+      if (id != null && inDetail) model.openColour(id);
+    } finally {
+      _busy = false;
+      await show(); // whatever happened, the panel comes back
+    }
     if (id != null) model.showToast('Picked ${db.summaryOf(id)?.preview ?? ''}');
   }
+
+  bool _busy = false;
 
   /// The chord or D-Bus PickColor: stored, but the panel isn't opened.
   Future<void> fromShortcut() => _pickAndStore();

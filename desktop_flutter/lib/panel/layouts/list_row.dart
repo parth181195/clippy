@@ -193,7 +193,10 @@ class ListRow extends StatelessWidget {
               lines.firstOrNull ??
               '';
         }(),
-      ContentType.link when clip.previewTitle != null => clip.previewTitle!,
+      // The real domain beside the page's own title, which could say
+      // anything (final review, M3).
+      ContentType.link when clip.previewTitle != null =>
+        '${clip.previewTitle!} · ${splitUrl(clip.preview)?.domain ?? clip.preview}',
       ContentType.link => switch (splitUrl(clip.preview)) {
           final u? => '${u.domain}${u.path}',
           null => clip.preview,
