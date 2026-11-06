@@ -119,7 +119,7 @@ class _ColourDetailState extends State<ColourDetail> {
         child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Aa', style: ClippyText.sans(20, height: 24, weight: FontWeight.w600, color: colour)),
           Text('$name · ${r.toStringAsFixed(1)}:1 · ${contrastGrade(r)}',
-              maxLines: 1, overflow: TextOverflow.ellipsis, style: ClippyText.sans(12, height: 16, tabular: true, color: fg)),
+              maxLines: 2, overflow: TextOverflow.ellipsis, style: ClippyText.sans(12, height: 16, tabular: true, color: fg)),
         ]),
       );
     }

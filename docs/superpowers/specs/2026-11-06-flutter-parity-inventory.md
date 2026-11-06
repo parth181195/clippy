@@ -752,3 +752,47 @@ Every row the roadmap assigns to M2b, ticked with the tests or loops that show t
 | PX-17 | changed on purpose | test/settings/settings_view_test.dart::Ctrl+, opens Settings; Esc goes back to the clips as they were (PX-17); ::the gear opens it, Ctrl+, toggles it shut, Back closes it; Pair arrives with M5 |
 
 Counts: 13 done, 13 changed on purpose (26 rows).
+
+## M3 evidence (plan 3, 2026-11-07)
+
+Every row the roadmap assigns to M3, ticked with the tests or loops that show it, or what Panel v2 and plan 3 changed it to (roadmap "Changed on purpose"). Paths are under `desktop_flutter/`. Loops run in `tool/it/session.sh`; memory gates in `tool/mem/README.md`. M3 also adds masked secrets (no v0.4.2 row): test/capture/secret_test.dart and test/panel/secret_view_test.dart.
+
+| Row | Status | Evidence |
+|---|---|---|
+| P01-18 | changed on purpose | lib/main.dart onNewClip: the sound and notification (test/shell/copy_feedback_test.dart), the panel, a link's preview (test/links/previews_test.dart), then the prune; sync arrives with M5 |
+| P06-01 | changed on purpose | test/panel/incognito_view_test.dart::Resume capture, the pill, and Ctrl+Shift+I turn it off and on; ::turned on while hidden (D-Bus), the banner is there at the next show; tool/it/capture.sh (D-Bus ToggleIncognito); the extension's menu item calls the same method; Panel v2 has no header eye, the pill replaces it |
+| P06-02 | changed on purpose | test/panel/incognito_view_test.dart::on: the pill, the banner with its countdown, 232 cards, the paused caption (X§3.6, P06-02); test/capture/watcher_test.dart::what was copied while paused isn't captured after resume; tool/it/capture.sh: nothing kept while incognito, nor after Resume |
+| P06-03 | changed on purpose | test/app/incognito_test.dart::off at start; on, then off by itself after the duration (P06-03, P06-04); ::the duration is read each time it turns on (live, plan 3 Call 1); Settings → General "Resumes after" |
+| P06-04 | done | test/app/incognito_test.dart::off at start; on, then off by itself after the duration (P06-03, P06-04) |
+| P06-05 | done | lib/shell/colour_picker.dart PickFlow stores picks whatever incognito says (test/panel/pick_flow_test.dart); phone clips and transfers arrive with M5 |
+| P06-07 | done | test/settings/exclusions_test.dart::addExcludedApp trims and lower-cases, and refuses empties and repeats (P06-07); ::the count, ×, Add on Enter, and a detected chip excludes in one click |
+| P06-08 | done | test/shell/password_apps_test.dart::finds known password managers by their .desktop names, with Name= (P06-08, PN-11); test/settings/exclusions_test.dart::the count, ×, Add on Enter, and a detected chip excludes in one click |
+| P06-12 | changed on purpose | lib/app/state.dart screenSharing (SetScreenSharing, logged "[screen] sharing"); test/panel/secret_view_test.dart::while the screen is shared Ctrl U refuses and says why; 2FA masking arrives with M4 |
+| P07-01 | changed on purpose | test/panel/colour_detail_test.dart::Space with an empty query opens a colour; keys 1–4 copy, with the toast (S4, P07-02); ::Ctrl E on a colour opens it, rgb() clips too (P07-06 ~); junk says so; the swatch carries the HEX and source |
+| P07-02 | changed on purpose | test/panel/colour_detail_test.dart::Space with an empty query opens a colour; keys 1–4 copy, with the toast (S4, P07-02); test/ui/colour_math_test.dart::formats in Panel v2's style (S4), computed |
+| P07-03 | changed on purpose | PasteService.copyText writes as Clippy's own (ownership checked by the watcher, tool/it/paste.sh); test/panel/colour_detail_test.dart copies go through PanelCallbacks.copyText |
+| P07-04 | changed on purpose | test/ui/colour_math_test.dart::shades: v0.4.2's nine lightness steps, dark to light, the colour in its nearest step (P07-04); test/panel/colour_detail_test.dart::a shade and a Copy as line copy on click; Enter pastes; Esc goes back, selection kept |
+| P07-05 | changed on purpose | test/ui/colour_math_test.dart::contrast on black and on white, graded (S4, P07-05); test/panel/colour_detail_test.dart::contrast tiles and shades read as S4 |
+| P07-06 | changed on purpose | test/panel/colour_detail_test.dart::Ctrl E on a colour opens it, rgb() clips too (P07-06 ~); junk says so |
+| P07-07 | done | test/panel/colour_detail_test.dart::a shade and a Copy as line copy on click; Enter pastes; Esc goes back, selection kept; test/panel/pick_flow_test.dart::"Pick another" in colour detail comes back on the new colour (P07-07) |
+| P07-08 | changed on purpose | test/shell/colour_picker_test.dart::a pick returns the portal's colour (P07-08, PN-10); ::a cancel (1) or an ended request (2) is null; ::no answer by the timeout is null; from Ctrl+K (Panel v2 drops the header pipette), the chord or D-Bus PickColor |
+| P07-09 | done | test/panel/pick_flow_test.dart::from the panel: toast, hide, pick, store, show, "Picked #e95678", selected (P07-09, P07-10); ::a colour already in history is bumped to the top, not duplicated |
+| P07-10 | done | test/panel/pick_flow_test.dart::from the panel: toast, hide, pick, store, show, "Picked #e95678", selected (P07-09, P07-10); ::by shortcut or D-Bus the panel isn't opened (P07-10); ::a cancel shows the panel again, silently, and stores nothing |
+| P08-01 | done | test/links/previews_test.dart::off means no fetch (P08-01); non-links are skipped; Settings → General "Link previews" with its note |
+| P08-02 | done | test/links/previews_test.dart::a link is fetched once and never retried, whatever came back (P08-02) |
+| P08-03 | done | test/links/previews_test.dart::the backfill takes the 60 newest links without a preview (P08-03); lib/main.dart onApplied backfills on any save while on |
+| P08-04 | done | test/links/link_preview_test.dart::isPrivateAddress (P08-04); ::blocked: other schemes, localhost, .local, private hosts, and a redirect to one (P08-04); ::three redirects are followed; a fourth is an error; ::a slow server times out; a huge page is cut at 512 KB; non-HTML is ok without a title |
+| P08-05 | done | test/links/link_preview_test.dart::og:title beats <title>; entities, whitespace and 300 characters (P08-05) |
+| P08-06 | done | test/links/link_preview_test.dart::the icon: apple-touch or png preferred, image/* only, else /favicon.ico (P08-06); ::an icon over 100 KB is dropped, not kept truncated |
+| P08-07 | done | lib/data/clippy_db.dart savePreview writes og_image NULL; the description is stored, never shown |
+| P08-08 | changed on purpose | test/panel/link_preview_view_test.dart::a fetched title shows on the card and the panel re-lists when it lands (P08-08); ::Spotlight's list and detail use the title (B4); test/links/previews_test.dart::with previews on, the summary carries the title; off, it does not (P08-08) |
+| P08-09 | done | test/panel/link_preview_view_test.dart::only http and https open (P08-09); lib/main.dart toasts "Not a web link" |
+| P10-01 | done | test/shell/copy_feedback_test.dart::the sound is the theme "message" event, by default (P10-01, P10-02); ::a pick plays the sound and never notifies; phone clips, edits and merges don't pass through onNewClip |
+| P10-02 | done | test/shell/copy_feedback_test.dart::then paplay, then aplay, on the bundled sound; the bundle carries data/flutter_assets/assets/sounds/copy.ogg |
+| P10-03 | done | test/shell/copy_feedback_test.dart::notifications: a title per type, the first 140 characters, applied live (P10-03, P10-04); ::every type has its title ("Colour captured") |
+| P10-04 | done | test/shell/copy_feedback_test.dart::notifications: a title per type, the first 140 characters, applied live (P10-03, P10-04); test/settings/general_test.dart::sound and notifications on copy save (P10-04) |
+| PN-07 | done | lib/app/state.dart: screenSharing stays false without the extension's SetScreenSharing |
+| PN-10 | done | test/shell/colour_picker_test.dart::a pick returns the portal's colour (P07-08, PN-10): only the portal, no extension |
+| PN-11 | done | test/shell/password_apps_test.dart::v0.4.2's six directories |
+
+Counts: 22 done, 13 changed on purpose (35 rows).

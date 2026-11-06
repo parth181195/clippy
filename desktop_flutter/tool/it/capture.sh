@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Run inside tool/it/session.sh: copies reach the database (P01), and
-# password-manager copies never do (P06-11).
+# password-manager copies never do (P06-11); nothing is kept while incognito,
+# nor after Resume what was copied during it (P06-02, plan 3); and a copy made
+# while an excluded app is focused is dropped (P06-06).
 set -u
 "$APP" --hidden >"$T/app.log" 2>&1 &
 PID=$!
@@ -12,6 +14,17 @@ GDK_BACKEND=x11 "$IT/clip_offer" 4 --file image/png "$T/c.png" >/dev/null 2>&1 &
 sleep 2.5
 GDK_BACKEND=x11 "$IT/clip_offer" 4 secret-pw x-kde-passwordManagerHint >/dev/null 2>&1 &
 sleep 2.5
+call() { gdbus call --session --dest io.clippy.App --object-path /io/clippy/App --method "io.clippy.App.$1" "${@:2}" >/dev/null 2>&1; }
+call ToggleIncognito; sleep 0.5
+printf 'during-incognito' | xclip -selection clipboard >/dev/null 2>&1
+sleep 1.5
+call ToggleIncognito; sleep 1.5
+printf 'after-incognito' | xclip -selection clipboard >/dev/null 2>&1
+sleep 1.5
+call SetFocusedApp io.ente.auth; sleep 0.3 # excluded by default (v0.4.2's migration)
+printf 'from-ente-auth' | xclip -selection clipboard >/dev/null 2>&1
+sleep 1.5
+call SetFocusedApp org.gnome.TextEditor
 kill "$PID"; wait "$PID" 2>/dev/null
 python3 - "$CLIPPY_DB" <<'PY'
 import sqlite3, struct, sys
@@ -23,6 +36,10 @@ def check(ok, what):
     print(("OK   " if ok else "FAIL ") + what)
     fail |= not ok
 check(any(t == 'text' and p == 'loop-text' for _, t, p in rows), 'xclip text stored as a text clip')
+previews = [p for _, _, p in rows]
+check('during-incognito' not in previews, 'nothing kept while incognito, nor after Resume (P06-02)')
+check('after-incognito' in previews, 'capture resumes after incognito')
+check('from-ente-auth' not in previews, 'a copy from an excluded app is dropped (P06-06)')
 images = [i for i, t, p in rows if t == 'image' and p == 'Image 1600×900']
 check(len(images) == 1, 'image stored once, preview "Image 1600×900"')
 if images:

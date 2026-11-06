@@ -85,6 +85,14 @@ Some rows carry a macOS or Windows part as well as Linux, e.g. P03-01's default 
 | PX-06, PX-07 | "Hotkeys", Rebind, and optional chords that can't be cleared | "Shortcuts" with people's names for each chord, Change, and Clear on the optional ones | Brief §4B; plan 2b Call 11 |
 | PX-14 (Add) | A command line is kept whole as the program's name, so `tr a-z A-Z` can't run | It splits on spaces into the program and its arguments, still without a shell, the clip last | Bug **[my call]** |
 | PX-23 | Eight sections | M2b's four (General, Shortcuts, Layout, Actions); Exclusions (M3), Two-factor codes (M4), Devices (M5) and About (M7) arrive with their milestones | Roadmap order |
+| P06-01, P06-02 | A header eye button; a striped banner with "Capture paused · sync off" | The header's incognito pill; S7's banner with "Resumes in m:ss" and Resume capture; 232 px cards; the footer reads Capture paused | Panel v2 (owner); plan 3 Call 2 |
+| P06-02 (Resume) | A copy made during incognito is captured on the first poll after resuming | Resume marks what's on the clipboard as seen; nothing is read while paused | Bug **[my call]** |
+| P06-03 | The auto-off duration is read once at start | Read each time incognito turns on | Plan 3 Call 1 **[my call]** |
+| P06-12 | Screen sharing masks 2FA codes | M3 keeps the state and refuses Ctrl U reveals while sharing; codes masking arrives with M4 | Roadmap order |
+| P07-01–P07-06 | Opened with E or Edit; a breadcrumb; `rgb(r, g, b)`; shades light to dark; contrast on white and ink; hex clips only; copies probably captured again | S4's colour detail: Space or Ctrl+Space (and Ctrl E); formats in v2's style; shades dark to light; contrast on black and white; Copy as; `rgb()`/`hsl()` clips open; copies are Clippy's own and never captured | Panel v2 (owner); plan 3 Call 6 |
+| P07-08 | The header pipette | Ctrl+K "Pick colour from screen" and colour detail's Pick another (Panel v2 drops the pipette) | Panel v2 (owner) |
+| P08-08 | The card shows the favicon and title | A tile in the favicon's colour with a white letter, the domain at 12, the title at 16/22/500 (X§3.2.1); titles hide at once when previews are turned off | Panel v2 (owner); plan 3 Call 8 |
+| (new) Masked secrets | — | Secret-looking text or code is masked behind Ctrl U and never syncs (M5 reads the same predicate) | Survey quick win; brief §4A |
 
 ## Spec wording corrected to match v0.4.2 (parity wins) **[my call]**
 

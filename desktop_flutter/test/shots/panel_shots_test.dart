@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:clippy_desktop/actions/run_action.dart';
 import 'package:clippy_desktop/data/clip.dart';
+import 'package:clippy_desktop/app/incognito.dart';
 import 'package:clippy_desktop/data/clippy_db.dart';
 import 'package:clippy_desktop/data/settings_store.dart';
 import 'package:clippy_desktop/panel/panel_model.dart';
@@ -205,4 +206,34 @@ void main() {
       await shoot(t, panel(store: store), const Size(1920, 380), 'settings-$section', settle: () => decode(t));
     }, skip: shotsSkip != null);
   }
+
+  testWidgets('panel-incognito: S7', (t) async {
+    seedShotHistory(db);
+    final incognito = Incognito(autoOff: () => const Duration(minutes: 5), now: () => DateTime(2026, 11, 6, 18));
+    incognito.toggle();
+    model.refresh();
+    await shoot(
+        t,
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: clippyTheme(ClippyColors.oled()),
+          home: Scaffold(
+            body: PanelView(model: model, db: db, controller: ScrollController(), panelChord: 'Ctrl+Alt+Shift+V',
+                incognito: incognito,
+                on: PanelCallbacks(paste: (_, _) {}, hide: () {}, incognito: incognito.toggle, settings: () {})),
+          ),
+        ),
+        const Size(1920, 380),
+        'panel-incognito',
+        settle: () => decode(t));
+    incognito.resume();
+  }, skip: shotsSkip != null);
+
+  testWidgets('colour-detail: S4', (t) async {
+    final id = db.insertClip(type: ContentType.color, content: utf8.encode('#E95678'), mime: 'text/plain',
+        preview: '#E95678', sourceApp: 'com.figma.Desktop', nowMs: DateTime(2026, 11, 6, 17, 26).millisecondsSinceEpoch).id;
+    model.refresh();
+    model.openColour(id);
+    await shoot(t, panel(), const Size(1920, 380), 'colour-detail', settle: () => decode(t));
+  }, skip: shotsSkip != null);
 }

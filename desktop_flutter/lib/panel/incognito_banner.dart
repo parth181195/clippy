@@ -44,15 +44,20 @@ class _IncognitoBannerState extends State<IncognitoBanner> {
         const SizedBox(width: 10),
         Text('Incognito', style: ClippyText.sans(13, weight: FontWeight.w500, color: c.warnt)),
         const SizedBox(width: 10),
-        Flexible(
-          child: Text('Clippy isn’t saving or syncing new copies.',
-              maxLines: 1, overflow: TextOverflow.ellipsis, style: ClippyText.sans(13, color: c.ink(c.t2))),
+        // The message and the countdown take what's left; the button ends the row.
+        Expanded(
+          child: Row(children: [
+            Flexible(
+              child: Text('Clippy isn’t saving or syncing new copies.',
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: ClippyText.sans(13, color: c.ink(c.t2))),
+            ),
+            if (left != null) ...[
+              const SizedBox(width: 10),
+              Text('Resumes in ${countdown(left)}', style: ClippyText.sans(13, tabular: true, color: c.ink(c.t3))),
+            ],
+          ]),
         ),
-        if (left != null) ...[
-          const SizedBox(width: 10),
-          Text('Resumes in ${countdown(left)}', style: ClippyText.sans(13, tabular: true, color: c.ink(c.t3))),
-        ],
-        const Spacer(),
+        const SizedBox(width: 12),
         Pressable(
           onPressed: widget.incognito.resume,
           builder: (context, hover) => Container(
