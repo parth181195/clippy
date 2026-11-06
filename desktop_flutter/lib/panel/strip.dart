@@ -13,6 +13,7 @@ import 'cards/clip_card.dart';
 import 'cards/stage.dart';
 import 'panel_callbacks.dart';
 import 'panel_model.dart';
+import 'layouts/layout.dart';
 import 'strip_layout.dart';
 
 /// The Cards strip (design extract §3.2): a lazy horizontal list, the
@@ -28,7 +29,10 @@ class Strip extends StatefulWidget {
     required this.controller,
     required this.on,
     required this.panelWidth,
+    this.density = Density.comfortable,
   });
+
+  final Density density;
 
   final PanelModel model;
   final ClippyDb db;
@@ -50,7 +54,8 @@ class _StripState extends State<Strip> {
 
   int? get _stageIndex => m.multi || m.selectedIndex < 0 ? null : m.selectedIndex;
 
-  StripLayout get _layout => StripLayout.compute(m.clips, stageIndex: _stageIndex, panelWidth: widget.panelWidth);
+  StripLayout get _layout =>
+      StripLayout.compute(m.clips, stageIndex: _stageIndex, panelWidth: widget.panelWidth, density: widget.density);
 
   @override
   void initState() {
@@ -174,6 +179,7 @@ class _StripState extends State<Strip> {
                     chosen: order >= 0,
                     order: order >= 0 ? order + 1 : null,
                     multi: m.multi,
+                    density: widget.density,
                     actions: _actions(clip),
                     now: now,
                   );

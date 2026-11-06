@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../data/clippy_db.dart';
+import '../data/settings.dart';
+import '../data/settings_store.dart';
+import '../ui/theme_choice.dart';
+import '../ui/tokens.dart';
+import 'layouts/layout.dart';
 import '../paste/paste_service.dart';
 import 'footer.dart';
 import 'edit_view.dart';
@@ -34,7 +39,11 @@ class PanelView extends StatefulWidget {
     required this.panelChord,
     this.pasteLastChord = '',
     this.showTips = false,
+    this.settings,
   });
+
+  /// Live settings: theme, layout, density. Null (tests) means the defaults.
+  final SettingsStore? settings;
 
   final PanelModel model;
   final ClippyDb db;
@@ -117,8 +126,33 @@ class PanelViewState extends State<PanelView> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
         builder: (context, box) => ListenableBuilder(
-          listenable: m,
+          listenable: Listenable.merge([m, ?widget.settings]),
           builder: (context, _) {
+            final s = widget.settings?.value ?? const Settings();
+            // Without a store (tests), the default look: OLED.
+            final colours = widget.settings == null
+                ? ClippyColors.oled()
+                : themeFor(s, MediaQuery.platformBrightnessOf(context));
+            return Theme(
+              data: clippyTheme(colours),
+              child: ColoredBox(color: colours.bg, child: _panel(context, box, s)),
+            );
+          },
+        ),
+      );
+
+  Widget _body(BoxConstraints box, Settings s) {
+    final layout = layoutFor(s);
+    final density = densityFrom(s.density);
+    final Widget body = switch (layout) {
+      // Mosaic, Sectioned, Spotlight and Vertical land in plan 2b Tasks 6-9.
+      _ => Strip(model: m, db: widget.db, controller: widget.controller, on: widget.on, panelWidth: box.maxWidth,
+          density: density),
+    };
+    return KeyedSubtree(key: ValueKey('layout-${layout.name}'), child: body);
+  }
+
+  Widget _panel(BuildContext context, BoxConstraints box, Settings s) {
             final editing = m.view == PanelScreen.edit;
             final stageShowing = !editing && !m.multi && m.selected != null;
             final overlay = m.overlay;
@@ -142,8 +176,7 @@ class PanelViewState extends State<PanelView> {
                         )
                       : m.clips.isEmpty
                           ? EmptyState(model: m, on: widget.on, panelChord: widget.panelChord)
-                          : Strip(model: m, db: widget.db, controller: widget.controller, on: widget.on,
-                              panelWidth: box.maxWidth),
+                          : _body(box, s),
                 ),
                 if (m.multi && !editing)
                   MultiFooter(model: m, on: widget.on)
@@ -171,7 +204,5 @@ class PanelViewState extends State<PanelView> {
                 ),
               if (m.toast case final toast?) Positioned(right: 16, bottom: 48, child: ToastView(toast: toast)),
             ]));
-          },
-        ),
-      );
+  }
 }

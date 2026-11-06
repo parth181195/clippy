@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../data/clip.dart';
+import 'layouts/layout.dart';
 
 /// Where each card sits in the Cards strip (design extract §2.3, §3.2.1),
 /// computed from the summaries alone: scrolling the selection into view never
@@ -16,7 +17,10 @@ const hairlineSlot = 4.0 + 1 + 4 + cardGap;
 /// A card body's height in Cards (272 − the 48 px band).
 const cardBodyHeight = 224.0;
 
-double cardWidth(ClipSummary c) => switch (c.type) {
+double cardWidth(ClipSummary c, {Density density = Density.comfortable}) =>
+    (_baseWidth(c) * densityScale(density)).roundToDouble();
+
+double _baseWidth(ClipSummary c) => switch (c.type) {
       ContentType.text => 248,
       ContentType.link => 248,
       ContentType.code => 280,
@@ -39,7 +43,8 @@ class StripLayout {
   StripLayout._(this.lefts, this.widths, this.hairlineAfter, this.extent);
 
   /// [stageIndex] is the clip drawn as the stage, at the stage's width.
-  factory StripLayout.compute(List<ClipSummary> clips, {int? stageIndex, required double panelWidth}) {
+  factory StripLayout.compute(List<ClipSummary> clips,
+      {int? stageIndex, required double panelWidth, Density density = Density.comfortable}) {
     final lefts = <double>[], widths = <double>[];
     var lastPinned = -1;
     for (var i = 0; i < clips.length && clips[i].isPinned; i++) {
@@ -48,7 +53,7 @@ class StripLayout {
     final hairline = lastPinned >= 0 && lastPinned < clips.length - 1 ? lastPinned : null;
     var x = stripPad;
     for (var i = 0; i < clips.length; i++) {
-      final w = i == stageIndex ? stageWidth(panelWidth) : cardWidth(clips[i]);
+      final w = i == stageIndex ? stageWidth(panelWidth) : cardWidth(clips[i], density: density);
       lefts.add(x);
       widths.add(w);
       x += w + cardGap;

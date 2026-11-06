@@ -6,6 +6,7 @@ import '../../ui/glyphs.dart';
 import '../../ui/oklch.dart';
 import '../../ui/tokens.dart';
 import '../clip_meta.dart';
+import '../layouts/layout.dart';
 import '../strip_layout.dart';
 import 'card_body.dart';
 import 'hover_bar.dart';
@@ -32,7 +33,10 @@ class ClipCard extends StatefulWidget {
     required this.actions,
     this.now,
     this.height = cardHeight,
+    this.density = Density.comfortable,
   });
+
+  final Density density;
 
   final ClippyDb db;
   final ClipSummary clip;
@@ -66,7 +70,7 @@ class _ClipCardState extends State<ClipCard> {
     final c = ClippyColors.of(context);
     final clip = widget.clip;
     final hovered = widget.hovered || _pointer;
-    final width = cardWidth(clip);
+    final width = cardWidth(clip, density: widget.density);
     final bar = hovered && !widget.multi && !widget.chosen && widget.order == null;
     return MouseRegion(
       onEnter: (_) => setState(() => _pointer = true),

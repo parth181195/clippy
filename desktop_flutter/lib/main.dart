@@ -138,6 +138,7 @@ Future<void> main(List<String> argv) async {
                 model: model,
                 db: db,
                 controller: scroll,
+                settings: settings,
                 panelChord: settings.value.hotkeyPanel,
                 pasteLastChord: settings.value.hotkeyPasteLast,
                 showTips: true,
