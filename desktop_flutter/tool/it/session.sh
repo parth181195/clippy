@@ -12,7 +12,10 @@
 # to run without it), IT (this directory, with the clip_offer helper).
 #
 # Headless limits: `xdotool key` (XTEST) doesn't reach windows; xclip offers a
-# single target (use `$IT/clip_offer <secs> <text> [extra-target…]` for more).
+# single target, and its large (INCR) transfers fail when read right after it
+# takes the clipboard: use `$IT/clip_offer` (see clip_offer.c) for both.
+# clip_offer is a Wayland client unless GDK_BACKEND=x11; mutter passes a Wayland
+# owner's change to X11 apps only when they ask (the extension's ClipboardChanged).
 # Daemons the command starts (xclip, clip_offer) must not hold its stdout.
 set -u
 IT=$(cd "$(dirname "$0")" && pwd)

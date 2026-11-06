@@ -1,0 +1,214 @@
+#include "clipboard_channel.h"
+
+#include <gtk/gtk.h>
+#include <malloc.h>
+
+#include <algorithm>
+#include <cstring>
+
+namespace {
+
+constexpr int kThumbMax = 320;
+
+FlMethodChannel* channel = nullptr;
+// Owner object for everything Clippy writes: while the clipboard's owner is
+// this object, the data is ours (Review Focus 1: never capture our own writes).
+GObject* owner = nullptr;
+
+GtkClipboard* clipboard() { return gtk_clipboard_get(GDK_SELECTION_CLIPBOARD); }
+
+bool owned_by_us() { return gtk_clipboard_get_owner(clipboard()) == owner; }
+
+void respond(FlMethodCall* call, FlValue* value) {
+  g_autoptr(GError) error = nullptr;
+  if (!fl_method_call_respond_success(call, value, &error)) {
+    g_warning("clipboard channel: respond failed: %s", error->message);
+  }
+}
+
+// ── Change events ──
+
+void targets_for_change(GtkClipboard*, GdkAtom* atoms, gint n, gpointer data) {
+  gboolean owned = GPOINTER_TO_INT(data);
+  g_autoptr(FlValue) names = fl_value_new_list();
+  for (gint i = 0; i < n; i++) {
+    g_autofree gchar* name = gdk_atom_name(atoms[i]);
+    fl_value_append_take(names, fl_value_new_string(name));
+  }
+  g_autoptr(FlValue) args = fl_value_new_map();
+  fl_value_set_string_take(args, "targets", fl_value_ref(names));
+  fl_value_set_string_take(args, "ownedByUs", fl_value_new_bool(owned));
+  fl_method_channel_invoke_method(channel, "onChange", args, nullptr, nullptr, nullptr);
+}
+
+void owner_changed(GtkClipboard* cb, GdkEvent*, gpointer) {
+  // Ownership is decided now; the target list arrives asynchronously.
+  gtk_clipboard_request_targets(cb, targets_for_change, GINT_TO_POINTER(owned_by_us()));
+}
+
+// ── Reads ──
+
+void text_received(GtkClipboard*, const gchar* text, gpointer data) {
+  g_autoptr(FlMethodCall) call = FL_METHOD_CALL(data);
+  g_autoptr(FlValue) value = text ? fl_value_new_string(text) : fl_value_new_null();
+  respond(call, value);
+}
+
+FlValue* png_bytes(GdkPixbuf* pixbuf) {
+  gchar* buffer = nullptr;
+  gsize length = 0;
+  if (!gdk_pixbuf_save_to_buffer(pixbuf, &buffer, &length, "png", nullptr, nullptr)) return nullptr;
+  FlValue* value = fl_value_new_uint8_list(reinterpret_cast<const uint8_t*>(buffer), length);
+  g_free(buffer);
+  return value;
+}
+
+void image_received(GtkClipboard*, GdkPixbuf* pixbuf, gpointer data) {
+  g_autoptr(FlMethodCall) call = FL_METHOD_CALL(data);
+  if (pixbuf == nullptr) {
+    g_autoptr(FlValue) none = fl_value_new_null();
+    respond(call, none);
+    return;
+  }
+  const int w = gdk_pixbuf_get_width(pixbuf), h = gdk_pixbuf_get_height(pixbuf);
+  const double scale = std::min(1.0, static_cast<double>(kThumbMax) / std::max(w, h));
+  const int tw = std::max(1, static_cast<int>(w * scale + 0.5)), th = std::max(1, static_cast<int>(h * scale + 0.5));
+  g_autoptr(FlValue) result = fl_value_new_map();
+  {
+    g_autoptr(GdkPixbuf) thumb = gdk_pixbuf_scale_simple(pixbuf, tw, th, GDK_INTERP_BILINEAR);
+    FlValue* full = png_bytes(pixbuf);
+    FlValue* small = thumb ? png_bytes(thumb) : nullptr;
+    if (full == nullptr || small == nullptr) {
+      if (full) fl_value_unref(full);
+      if (small) fl_value_unref(small);
+      g_autoptr(FlValue) none = fl_value_new_null();
+      respond(call, none);
+      malloc_trim(0);
+      return;
+    }
+    fl_value_set_string_take(result, "png", full);
+    fl_value_set_string_take(result, "thumb", small);
+    fl_value_set_string_take(result, "width", fl_value_new_int(w));
+    fl_value_set_string_take(result, "height", fl_value_new_int(h));
+  }
+  respond(call, result);
+  // The decoded pixbufs are gone; hand the pages back (spec §5.5 rule 4).
+  malloc_trim(0);
+}
+
+void targets_for_has(GtkClipboard*, GdkAtom* atoms, gint n, gpointer data) {
+  g_autoptr(FlMethodCall) call = FL_METHOD_CALL(data);
+  const gchar* wanted = fl_value_get_string(fl_method_call_get_args(call));
+  gboolean found = FALSE;
+  for (gint i = 0; i < n && !found; i++) {
+    g_autofree gchar* name = gdk_atom_name(atoms[i]);
+    found = g_strcmp0(name, wanted) == 0;
+  }
+  g_autoptr(FlValue) value = fl_value_new_bool(found);
+  respond(call, value);
+}
+
+// ── Writes (owned by `owner`) ──
+
+void text_get(GtkClipboard*, GtkSelectionData* selection, guint, gpointer data) {
+  gtk_selection_data_set_text(selection, static_cast<const gchar*>(data), -1);
+}
+
+void png_get(GtkClipboard*, GtkSelectionData* selection, guint, gpointer data) {
+  GBytes* bytes = static_cast<GBytes*>(data);
+  gsize length = 0;
+  const guchar* raw = static_cast<const guchar*>(g_bytes_get_data(bytes, &length));
+  gtk_selection_data_set(selection, gdk_atom_intern_static_string("image/png"), 8, raw, length);
+}
+
+// gtk_clipboard_set_with_owner passes the owner as user data, so the payload
+// rides on the owner object instead.
+void owned_get(GtkClipboard* cb, GtkSelectionData* selection, guint info, gpointer) {
+  gpointer payload = g_object_get_data(owner, "clippy-payload");
+  if (payload == nullptr) return;
+  if (info == 1) png_get(cb, selection, info, payload); else text_get(cb, selection, info, payload);
+}
+
+void owned_clear(GtkClipboard*, gpointer) {
+  // Drops the payload (its destroy notify frees it).
+  g_object_set_data(owner, "clippy-payload", nullptr);
+}
+
+FlMethodResponse* write_text(FlValue* args) {
+  if (fl_value_get_type(args) != FL_VALUE_TYPE_STRING) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new("bad-args", "expected a string", nullptr));
+  }
+  GtkTargetList* list = gtk_target_list_new(nullptr, 0);
+  gtk_target_list_add_text_targets(list, 0);
+  gint n = 0;
+  GtkTargetEntry* table = gtk_target_table_new_from_list(list, &n);
+  // Taking ownership first: re-owning runs the previous clear callback,
+  // which drops the old payload; the new one is attached after.
+  const gboolean ok = gtk_clipboard_set_with_owner(clipboard(), table, n, owned_get, owned_clear, owner);
+  if (ok) g_object_set_data_full(owner, "clippy-payload", g_strdup(fl_value_get_string(args)), g_free);
+  gtk_target_table_free(table, n);
+  gtk_target_list_unref(list);
+  g_autoptr(FlValue) result = fl_value_new_bool(ok);
+  return FL_METHOD_RESPONSE(fl_method_success_response_new(result));
+}
+
+FlMethodResponse* write_image(FlValue* args) {
+  if (fl_value_get_type(args) != FL_VALUE_TYPE_UINT8_LIST) {
+    return FL_METHOD_RESPONSE(fl_method_error_response_new("bad-args", "expected PNG bytes", nullptr));
+  }
+  // Encoded PNG bytes go straight to the clipboard; nothing is decoded.
+  GtkTargetEntry target = {const_cast<gchar*>("image/png"), 0, 1};
+  const gboolean ok = gtk_clipboard_set_with_owner(clipboard(), &target, 1, owned_get, owned_clear, owner);
+  if (ok) {
+    g_object_set_data_full(owner, "clippy-payload",
+                           g_bytes_new(fl_value_get_uint8_list(args), fl_value_get_length(args)),
+                           reinterpret_cast<GDestroyNotify>(g_bytes_unref));
+  }
+  g_autoptr(FlValue) result = fl_value_new_bool(ok);
+  return FL_METHOD_RESPONSE(fl_method_success_response_new(result));
+}
+
+void method_call_cb(FlMethodChannel*, FlMethodCall* call, gpointer) {
+  const gchar* method = fl_method_call_get_name(call);
+  FlValue* args = fl_method_call_get_args(call);
+  if (strcmp(method, "readText") == 0) {
+    gtk_clipboard_request_text(clipboard(), text_received, g_object_ref(call));
+    return;
+  }
+  if (strcmp(method, "readImage") == 0) {
+    gtk_clipboard_request_image(clipboard(), image_received, g_object_ref(call));
+    return;
+  }
+  if (strcmp(method, "hasTarget") == 0) {
+    gtk_clipboard_request_targets(clipboard(), targets_for_has, g_object_ref(call));
+    return;
+  }
+  g_autoptr(FlMethodResponse) response = nullptr;
+  if (strcmp(method, "isOwnedByUs") == 0) {
+    g_autoptr(FlValue) value = fl_value_new_bool(owned_by_us());
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(value));
+  } else if (strcmp(method, "writeText") == 0) {
+    response = write_text(args);
+  } else if (strcmp(method, "writeImage") == 0) {
+    response = write_image(args);
+  } else if (strcmp(method, "trim") == 0) {
+    malloc_trim(0);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else {
+    response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
+  }
+  g_autoptr(GError) error = nullptr;
+  if (!fl_method_call_respond(call, response, &error)) {
+    g_warning("clipboard channel: respond failed: %s", error->message);
+  }
+}
+
+}  // namespace
+
+void clipboard_channel_register(FlBinaryMessenger* messenger) {
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  channel = fl_method_channel_new(messenger, "clippy/clipboard", FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(channel, method_call_cb, nullptr, nullptr);
+  owner = G_OBJECT(g_object_new(G_TYPE_OBJECT, nullptr));
+  g_signal_connect(clipboard(), "owner-change", G_CALLBACK(owner_changed), nullptr);
+}

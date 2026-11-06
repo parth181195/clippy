@@ -7,4 +7,9 @@ void main() {
     expect(a.hidden, isTrue);
     expect(a.memSelftest, '/tmp/fx');
   });
+
+  test('parses --clipboard-probe', () {
+    expect(AppArgs.parse(['--clipboard-probe']).clipboardProbe, isTrue);
+    expect(AppArgs.parse([]).clipboardProbe, isFalse);
+  });
 }
