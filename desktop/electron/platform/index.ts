@@ -9,6 +9,8 @@
  * under `platform/mac.ts` and `platform/win.ts` and slot in below.
  */
 
+import type { Rect } from '../panel-geometry';
+
 export type SoundPlayer = {
   /** Play the click-sound, if enabled. No-op when disabled. */
   play(): void;
@@ -98,6 +100,15 @@ export interface PlatformAdapter {
    * globalShortcut.register works directly.
    */
   reinstallShellHotkeys?(chords: ShellHotkeyChords): void;
+
+  /**
+   * Monitor under the pointer, when the OS shell can say better than Electron.
+   * Linux: asks the GNOME extension, because XWayland's cursor point goes stale
+   * over Wayland windows; rejects if it can't answer, and main.ts falls back to
+   * `screen.getCursorScreenPoint()`. Mac/Win leave it undefined: the cursor
+   * point is accurate there.
+   */
+  pointerMonitor?(timeoutMs?: number): Promise<Rect>;
 }
 
 let _adapter: PlatformAdapter | null = null;

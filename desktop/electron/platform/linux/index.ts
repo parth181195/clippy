@@ -21,6 +21,7 @@ import { detectPasswordApps } from './password-apps';
 import { pickColor } from './color-picker';
 import { ensureGnomeExtension } from './gnome-extension';
 import { installAutostart, uninstallAutostart } from './autostart';
+import { pointerMonitor } from './pointer-monitor';
 
 export const LinuxAdapter: PlatformAdapter = {
   defaultHotkeys: {
@@ -97,5 +98,9 @@ export const LinuxAdapter: PlatformAdapter = {
       pickColor: chords.pickColor,
       codes: chords.codes,
     });
+  },
+
+  pointerMonitor(timeoutMs?: number) {
+    return pointerMonitor(timeoutMs);
   },
 };

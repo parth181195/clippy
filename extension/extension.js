@@ -31,6 +31,12 @@ const SHELL_INTROSPECTION_XML = `
     <method name="PasteChord">
       <arg type="b" direction="in" name="shifted"/>
     </method>
+    <method name="PointerMonitor">
+      <arg type="i" direction="out" name="x"/>
+      <arg type="i" direction="out" name="y"/>
+      <arg type="i" direction="out" name="width"/>
+      <arg type="i" direction="out" name="height"/>
+    </method>
   </interface>
 </node>`;
 
@@ -270,6 +276,17 @@ class ClippyShellService {
     } catch (e) {
       log(`[clippy-ext] PasteChord failed: ${e.message}`);
     }
+  }
+
+  // Geometry of the monitor under the pointer, so Clippy opens its panel there.
+  // Clippy runs under XWayland, whose cursor position goes stale while the
+  // pointer is over Wayland windows; the Shell always knows where it is.
+  // Throwing returns a D-Bus error, and Clippy falls back to its own guess.
+  PointerMonitor() {
+    const index = global.display.get_current_monitor();
+    if (index < 0) throw new Error('no monitor under the pointer');
+    const r = global.display.get_monitor_geometry(index);
+    return [r.x, r.y, r.width, r.height];
   }
 
   destroy() {

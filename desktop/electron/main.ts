@@ -18,6 +18,7 @@ import { CodesService, registerCodesIpc } from './codes';
 import { registerExtrasIpc } from './settings-extras';
 import type { CodePasteResult } from './ipc-types';
 import { getPlatformAdapter, type SoundPlayer } from './platform';
+import { panelBounds, pickDisplay, type Point, type Rect } from './panel-geometry';
 
 const platform = getPlatformAdapter();
 
@@ -47,6 +48,10 @@ let liveSettings: Settings = DEFAULT_SETTINGS;
 let applyHotkeys: ((s: Settings) => void) | null = null;
 /** Set by createWindow: snap the panel to its configured edge. */
 let reanchorNow: (() => void) | null = null;
+/** Display the panel opens on, chosen at each summon (choosePanelDisplay); null = primary. */
+let panelDisplayId: number | null = null;
+/** How that display was chosen, for the reanchor log line. */
+let panelDisplayWhy = 'src=primary';
 
 const isDev = !app.isPackaged;
 const VITE_URL = 'http://localhost:5174';
@@ -64,26 +69,64 @@ function loadSettingsFromDb(): Settings {
 }
 
 
-/** Panel geometry per docking edge: full-width strips top/bottom, 420 px columns left/right. */
-function panelBounds(position: string): { x: number; y: number; width: number; height: number } {
+/**
+ * The panel's display, measured now: monitor layouts change while Clippy runs,
+ * so bounds are never cached. Primary if the chosen display has gone away.
+ */
+function currentPanelDisplay(): Electron.Display {
   const { screen } = require('electron') as typeof import('electron');
-  const { bounds: b } = screen.getPrimaryDisplay();
-  const V = 420;
-  const H = 380;
-  switch (position) {
-    case 'top': return { x: b.x, y: b.y, width: b.width, height: H };
-    case 'left': return { x: b.x, y: b.y, width: V, height: b.height };
-    case 'right': return { x: b.x + b.width - V, y: b.y, width: V, height: b.height };
-    default: return { x: b.x, y: b.y + b.height - H, width: b.width, height: H };
+  return screen.getAllDisplays().find((d) => d.id === panelDisplayId) ?? screen.getPrimaryDisplay();
+}
+
+/**
+ * Choose the display under the pointer. Linux asks the GNOME extension first
+ * (XWayland's cursor point is stale over Wayland windows); then Electron's
+ * cursor point; then the primary display.
+ */
+async function choosePanelDisplay(shellTimeoutMs?: number): Promise<void> {
+  const { screen } = require('electron') as typeof import('electron');
+  let shellMonitor: Rect | null = null;
+  let shellError = '';
+  if (platform.pointerMonitor) {
+    try {
+      shellMonitor = await platform.pointerMonitor(shellTimeoutMs);
+    } catch (e) {
+      shellError = ` shell=${(e as { type?: string }).type ?? (e as Error).message}`;
+    }
   }
+  let cursor: Point | null = null;
+  try { cursor = screen.getCursorScreenPoint(); } catch {}
+  const { display, source } = pickDisplay(screen.getAllDisplays(), screen.getPrimaryDisplay(), { shellMonitor, cursor });
+  panelDisplayId = display.id;
+  const hint = shellMonitor
+    ? ` monitor=${shellMonitor.width}x${shellMonitor.height}+${shellMonitor.x}+${shellMonitor.y}`
+    : cursor ? ` cursor=${cursor.x},${cursor.y}` : '';
+  panelDisplayWhy = `src=${source}${hint}${shellError}`;
+}
+
+/**
+ * Every way of opening the panel comes through here, so it opens on the
+ * monitor the pointer is on, sized to that monitor.
+ */
+async function showPanel(shellTimeoutMs?: number): Promise<void> {
+  try {
+    await choosePanelDisplay(shellTimeoutMs);
+  } catch (e) {
+    console.warn('choosePanelDisplay failed', e);
+  }
+  if (!mainWindow) createWindow();
+  if (!mainWindow) return;
+  // Place it before mapping so it never flashes on the old monitor; and show()
+  // on an already-visible window fires no 'show', so this is the only reanchor then.
+  reanchorNow?.();
+  mainWindow.show();
+  mainWindow.focus();
 }
 
 /** Bring the panel up straight into the Codes view (open-codes hotkey / D-Bus). */
-function openCodesView() {
-  if (!mainWindow) createWindow();
+async function openCodesView() {
   appBeforeShow = lastExternalApp;
-  mainWindow?.show();
-  mainWindow?.focus();
+  await showPanel();
   mainWindow?.webContents.send(IPC.EVT_OPEN_CODES);
 }
 
@@ -91,7 +134,7 @@ function createWindow() {
   const settings = loadSettingsFromDb();
   // Full-width strip like Pano (bottom/top), or a 420 px column (left/right),
   // flush against the chosen screen edge.
-  const initial = panelBounds(settings.panelPosition);
+  const initial = panelBounds(settings.panelPosition, currentPanelDisplay().bounds);
   mainWindow = new BrowserWindow({
     ...initial,
     icon: join(process.cwd(), 'assets', 'icons', 'icon.png'),
@@ -101,7 +144,8 @@ function createWindow() {
     resizable: false,
     skipTaskbar: false,
     alwaysOnTop: false,
-    show: !process.argv.includes('--hidden'),
+    // Shown by showPanel(), which picks the monitor first.
+    show: false,
     webPreferences: {
       preload: join(__dirname, 'preload.js'),
       nodeIntegration: false,
@@ -116,7 +160,8 @@ function createWindow() {
     if (!mainWindow) return;
     try {
       const [actualW, actualH] = mainWindow.getSize();
-      const p = panelBounds(liveSettings.panelPosition);
+      const display = currentPanelDisplay();
+      const p = panelBounds(liveSettings.panelPosition, display.bounds);
       const targetW = p.width;
       const targetH = p.height;
       // setBounds forces both size + position in one call; setPosition alone
@@ -126,7 +171,7 @@ function createWindow() {
       const path = require('node:path') as typeof import('node:path');
       fs.appendFileSync(
         path.join(app.getPath('userData'), 'clippy', 'dbus.log'),
-        `[${new Date().toISOString()}] [reanchor] actual=${actualW}x${actualH} target=${targetW}x${targetH} → bounds (${p.x},${p.y}) ${targetW}x${targetH}\n`
+        `[${new Date().toISOString()}] [reanchor] actual=${actualW}x${actualH} target=${targetW}x${targetH} → bounds (${p.x},${p.y}) ${targetW}x${targetH} display=${display.id} ${panelDisplayWhy}\n`
       );
     } catch (e) {
       console.warn('reanchor failed', e);
@@ -153,16 +198,11 @@ function createWindow() {
 }
 
 function toggleWindow() {
-  if (!mainWindow) {
-    createWindow();
-    return;
-  }
-  if (mainWindow.isVisible() && mainWindow.isFocused()) {
+  if (mainWindow?.isVisible() && mainWindow.isFocused()) {
     mainWindow.hide();
   } else {
     appBeforeShow = lastExternalApp;
-    mainWindow.show();
-    mainWindow.focus();
+    void showPanel();
   }
 }
 
@@ -204,10 +244,7 @@ function createTray() {
   const menu = Menu.buildFromTemplate([
     {
       label: 'Show panel',
-      click: () => {
-        mainWindow?.show();
-        mainWindow?.focus();
-      },
+      click: () => { void showPanel(); },
     },
     { label: 'Hide panel', click: () => mainWindow?.hide() },
     { type: 'separator' },
@@ -319,12 +356,7 @@ if (!app.requestSingleInstanceLock()) {
 }
 app.on('second-instance', (_e, argv) => {
   if (argv.includes('--hidden')) return;
-  if (!mainWindow) {
-    createWindow();
-    return;
-  }
-  mainWindow.show();
-  mainWindow.focus();
+  void showPanel();
 });
 
 app.whenReady().then(() => {
@@ -398,7 +430,7 @@ app.whenReady().then(() => {
     onPaste: pasteById,
     onPasteMany: pasteManyById,
     onHidePanel: () => mainWindow?.hide(),
-    onShowPanel: () => { mainWindow?.show(); mainWindow?.focus(); },
+    onShowPanel: () => { void showPanel(); },
     onTogglePanel: toggleWindow,
     onSettingsSaved: (next) => {
       const prev = liveSettings;
@@ -443,6 +475,9 @@ app.whenReady().then(() => {
   liveSettings = settings;
   if (settings.autostart) platform.installAutostart();
   createWindow();
+  // Cold start: the main thread is busy loading the window, so the hotkey's
+  // 150 ms cap on the shell's answer would always run out here.
+  if (!process.argv.includes('--hidden')) void showPanel(1000);
   // Linux skips the Electron Tray — the GNOME shell extension is our
   // canonical panel presence, and a Tray would duplicate it (also renders
   // oddly via SNI on GNOME Wayland). Mac + Win own their menu-bar/tray
@@ -512,7 +547,7 @@ app.whenReady().then(() => {
       logHk('incognito: ' + (on ? 'ON' : 'OFF'));
     }, 'incognito');
     if (s.hotkeyPickColor) reg(s.hotkeyPickColor, () => { void doPickColor(); }, 'pick-color');
-    if (s.hotkeyCodes) reg(s.hotkeyCodes, openCodesView, 'codes');
+    if (s.hotkeyCodes) reg(s.hotkeyCodes, () => { void openCodesView(); }, 'codes');
     // Linux: GNOME custom keybindings (the reliable path on Wayland). Mac/Win: no-op.
     platform.reinstallShellHotkeys?.({
       panel: s.hotkeyPanel,
@@ -531,7 +566,7 @@ app.whenReady().then(() => {
   //  - Mac/Win: no-op (Electron globalShortcut covers the same ground).
   void platform.initShellIntegration?.({
     onToggle: () => toggleWindow(),
-    onShow: () => { mainWindow?.show(); mainWindow?.focus(); },
+    onShow: () => { void showPanel(); },
     onHide: () => mainWindow?.hide(),
     onPasteLast: () => doPasteLast(),
     onToggleIncognito: () => incognito?.toggle(),
