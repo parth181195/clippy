@@ -59,16 +59,16 @@ class PasteService {
     if (clip == null) return;
     // Hide so the chord lands in the previously focused app.
     await hidePanel();
+    // Write while focus returns, so a slow write doesn't delay the chord.
+    final written = clip.mime.startsWith('image/')
+        ? clipboard.writeImage(clip.content)
+        // Text, and (a v0.4.2 quirk, P04-06) file bytes as UTF-8 text.
+        : clipboard.writeText(utf8.decode(clip.content, allowMalformed: true));
     await _sleep(const Duration(milliseconds: 50));
     final shifted = shift || isTerminalApp(focusedApp());
-    // Give focus a beat to return before writing and pressing.
+    // Give focus a beat to return before pressing.
     await _sleep(const Duration(milliseconds: 200));
-    if (clip.mime.startsWith('image/')) {
-      await clipboard.writeImage(clip.content);
-    } else {
-      // Text, and (a v0.4.2 quirk, P04-06) file bytes as UTF-8 text.
-      await clipboard.writeText(utf8.decode(clip.content, allowMalformed: true));
-    }
+    await written;
     await _sleep(const Duration(milliseconds: 60));
     if (await pasteChord(shifted)) return;
     // Without the extension: one chord from whichever tool exists.

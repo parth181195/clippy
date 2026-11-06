@@ -87,7 +87,8 @@ void main() {
       ..targets = ['image/png']
       ..image = image;
     await run(fake, (_) => Future<void>.delayed(const Duration(milliseconds: 120)));
-    expect(fake.imageReads, 0);
+    // One read at launch (what's already there); none on any poll after it.
+    expect(fake.imageReads, 1);
     expect(fake.textReads, greaterThan(5));
   });
 
@@ -120,6 +121,18 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 50));
     w.dispose();
     expect(fake.textReads, 0);
+  });
+
+  // v0.4.2's first poll captured what was already on the clipboard; an image
+  // there at launch was never read (plan 1 deferred minor).
+  test('an image already on the clipboard at start is captured once', () async {
+    final fake = FakeClipboard()
+      ..targets = ['image/png']
+      ..image = image;
+    final got = await run(fake, (_) async {
+      await Future<void>.delayed(const Duration(milliseconds: 40)); // several text-only polls
+    });
+    expect(got.whereType<CapturedImage>(), hasLength(1));
   });
 }
 

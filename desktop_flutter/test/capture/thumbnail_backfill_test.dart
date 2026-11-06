@@ -50,4 +50,17 @@ void main() {
     expect(await backfillThumbnails(db, (_) async => null, pause: Duration.zero), 0);
     expect(db.thumbnailSizes().single, (id: legacy, width: 1920, height: 1080));
   });
+
+  // Phone images arrive with no thumbnail row; v0.4.2 cards then loaded the
+  // full image (P05-17). The backfill cuts one from the content.
+  test('an image clip with no thumbnail gets one cut from its content', () async {
+    final full = png(1080, 2400);
+    final id = db.insertClip(type: ContentType.image, content: full, mime: 'image/png', preview: 'IMG.png', nowMs: 1).id;
+    final small = png(144, 320);
+    final n = await backfillThumbnails(db, (bytes) async => bytes.length == full.length ? small : null,
+        pause: Duration.zero);
+    expect(n, 1);
+    expect(db.thumbnailFor(id), small);
+    expect(db.imageClipsWithoutThumbnail(), isEmpty);
+  });
 }

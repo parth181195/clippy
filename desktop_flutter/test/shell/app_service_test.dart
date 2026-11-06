@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:clippy_desktop/shell/app_service.dart';
 import 'package:dbus/dbus.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,7 +24,7 @@ void main() {
   );
 
   test('exports exactly the v0.4.2 io.clippy.App methods', () {
-    final iface = ClippyAppService(handlers).introspect().single;
+    final iface = ClippyAppService(Future.value(handlers)).introspect().single;
     expect(iface.name, 'io.clippy.App');
     expect(iface.methods.map((m) => '${m.name}(${sig(m)})'), unorderedEquals([
       'TogglePanel()', 'Show()', 'Hide()', 'PasteLast()', 'ToggleIncognito()', 'SetFocusedApp(s)',
@@ -32,7 +34,7 @@ void main() {
 
   test('calls reach their handlers with their arguments', () async {
     calls.clear();
-    final s = ClippyAppService(handlers);
+    final s = ClippyAppService(Future.value(handlers));
     Future<void> call(String name, [List<DBusValue> values = const []]) =>
         s.handleMethodCall(DBusMethodCall(sender: ':1.9', interface: 'io.clippy.App', name: name, values: values));
     await call('SetFocusedApp', [const DBusString('kitty')]);
@@ -44,11 +46,25 @@ void main() {
 
   test('Quit replies before it quits', () async {
     calls.clear();
-    final reply = await ClippyAppService(handlers)
+    final reply = await ClippyAppService(Future.value(handlers))
         .handleMethodCall(DBusMethodCall(sender: ':1.9', interface: 'io.clippy.App', name: 'Quit'));
     expect(reply, isA<DBusMethodSuccessResponse>());
     expect(calls, isEmpty);
     await Future<void>.delayed(const Duration(milliseconds: 80));
     expect(calls, ['quit']);
+  });
+
+  // Plan 1 deferred minor: a call between claiming the name and the panel
+  // existing used to fail; it now waits for start-up to finish.
+  test('a call that arrives before start-up finishes runs once the handlers are ready', () async {
+    calls.clear();
+    final ready = Completer<AppHandlers>();
+    final s = ClippyAppService(ready.future);
+    final reply = s.handleMethodCall(DBusMethodCall(sender: ':1.9', interface: 'io.clippy.App', name: 'Show'));
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(calls, isEmpty);
+    ready.complete(handlers);
+    expect(await reply, isA<DBusMethodSuccessResponse>());
+    expect(calls, ['show']);
   });
 }

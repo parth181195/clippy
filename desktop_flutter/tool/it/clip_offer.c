@@ -4,7 +4,11 @@
  *       offers <text> as UTF8_STRING and text/plain;charset=utf-8, plus each
  *       extra target (value "1"), e.g. x-kde-passwordManagerHint;
  *   clip_offer <seconds> --file <mime> <path>
- *       offers <path>'s bytes under <mime> (e.g. a large image/png).
+ *       offers <path>'s bytes under <mime> (e.g. a large image/png);
+ *   clip_offer <seconds> --file-live <mime> <path>
+ *       the same, but re-reads <path> on every request: replacing the file
+ *       changes what's on the clipboard with no owner change, the event-less
+ *       change only the extension's ClipboardChanged reports.
  *
  * xclip can't do either: it offers one target, and its large (INCR) transfers
  * fail when read right after it takes the clipboard, which real apps don't do.
@@ -15,8 +19,18 @@
 static const gchar *text;
 static GBytes *file_bytes;
 static const gchar *file_mime;
+static const gchar *live_path;
 
 static void get(GtkClipboard *cb, GtkSelectionData *sel, guint info, gpointer d) {
+  if (live_path) {
+    gchar *data;
+    gsize n;
+    if (g_file_get_contents(live_path, &data, &n, NULL)) {
+      gtk_selection_data_set(sel, gdk_atom_intern(file_mime, FALSE), 8, (const guchar *)data, n);
+      g_free(data);
+    }
+    return;
+  }
   if (file_bytes) {
     gsize n;
     const guchar *p = g_bytes_get_data(file_bytes, &n);
@@ -33,13 +47,17 @@ int main(int argc, char **argv) {
   gtk_init(&argc, &argv);
   if (argc < 3) return 2;
   GtkClipboard *cb = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
-  if (strcmp(argv[2], "--file") == 0) {
+  if (strcmp(argv[2], "--file") == 0 || strcmp(argv[2], "--file-live") == 0) {
     if (argc != 5) return 2;
-    gchar *data;
-    gsize n;
-    if (!g_file_get_contents(argv[4], &data, &n, NULL)) return 2;
-    file_bytes = g_bytes_new_take(data, n);
     file_mime = argv[3];
+    if (argv[2][6] == '-') {
+      live_path = argv[4];
+    } else {
+      gchar *data;
+      gsize n;
+      if (!g_file_get_contents(argv[4], &data, &n, NULL)) return 2;
+      file_bytes = g_bytes_new_take(data, n);
+    }
     GtkTargetEntry t = {(gchar *)file_mime, 0, 0};
     gtk_clipboard_set_with_data(cb, &t, 1, get, clear, NULL);
   } else {

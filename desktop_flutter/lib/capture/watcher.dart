@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:crypto/crypto.dart';
 
+import '../app/mem.dart' show logLine;
 import 'clipboard_channel.dart';
 
 /// A clip the watcher saw.
@@ -41,6 +42,8 @@ class ClipboardWatcher {
       if (!c.ownedByUs) _enqueue(withImage: c.targets.any((t) => t.startsWith('image/')));
     });
     _poll = Timer.periodic(textPoll, (_) => _enqueue(withImage: false));
+    // What's on the clipboard at launch, image included (v0.4.2's first poll).
+    _enqueue(withImage: true);
   }
 
   final ClipboardChannel _ch;
@@ -90,7 +93,7 @@ class ClipboardWatcher {
     }
     if (text != null && text.isNotEmpty && text != _lastText) {
       _lastText = text;
-      if (!_ignored.remove(text) && !_clips.isClosed) _clips.add(CapturedText(text, 'text/plain'));
+      if (!_ignored.remove(text) && !_clips.isClosed) _emit(CapturedText(text, 'text/plain'));
     }
     if (!withImage) return;
     final image = await _ch.readImage();
@@ -98,6 +101,12 @@ class ClipboardWatcher {
     final hash = sha256.convert(image.png).toString();
     if (hash == _lastImageHash) return;
     _lastImageHash = hash;
-    if (!_clips.isClosed) _clips.add(CapturedImage(image));
+    if (!_clips.isClosed) _emit(CapturedImage(image));
+  }
+
+  // Logged so tool/it/paste.sh can prove Clippy's own write is never read.
+  void _emit(CapturedClip c) {
+    logLine('[capture] emitted ${c is CapturedImage ? 'image' : 'text'}');
+    _clips.add(c);
   }
 }

@@ -115,6 +115,14 @@ class ClippyDb {
     return rows.isEmpty ? null : rows.first['png_bytes'] as Uint8List;
   }
 
+  /// Image clips with no thumbnail row: phone images, which v0.4.2 stored
+  /// without one (P05-17).
+  List<int> imageClipsWithoutThumbnail() => [
+        for (final r in _db.select("SELECT id FROM clips WHERE content_type = 'image' "
+            'AND NOT EXISTS (SELECT 1 FROM clip_thumbnails t WHERE t.clip_id = clips.id) ORDER BY id'))
+          r['id'] as int,
+      ];
+
   /// Each thumbnail's size from its PNG header (bytes 17–24), without
   /// loading the image. Rows that aren't PNG come back as 0×0.
   List<({int id, int width, int height})> thumbnailSizes() => [

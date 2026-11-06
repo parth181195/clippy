@@ -20,7 +20,7 @@ const xml = `<node><interface name="io.clippy.Shell">
 const read = (p) => new TextDecoder().decode(GLib.file_get_contents(p)[1]);
 
 const impl = {
-  PasteChord(shifted) { print(`fake-shell: PasteChord ${shifted}`); },
+  PasteChord(shifted) { print(`fake-shell: PasteChord ${shifted} t=${Date.now()}`); },
   PointerMonitor() {
     const [x, y, w, h] = read(answerFile).trim().split(/\s+/).map(Number);
     print(`fake-shell: PointerMonitor -> ${x} ${y} ${w} ${h}`);

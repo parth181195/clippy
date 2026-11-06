@@ -42,10 +42,14 @@ DBusIntrospectMethod _method(String name, [String? arg, String? argName]) => DBu
     ]);
 
 /// `io.clippy.App` at `/io/clippy/App`: the v0.4.2 contract, unchanged.
+///
+/// It's exported as soon as the name is claimed; a call that arrives before
+/// start-up has built the panel waits for [handlers] instead of failing
+/// (plan 1 deferred minor).
 class ClippyAppService extends DBusObject {
-  ClippyAppService(this._h) : super(DBusObjectPath(appObjectPath));
+  ClippyAppService(this._handlers) : super(DBusObjectPath(appObjectPath));
 
-  final AppHandlers _h;
+  final Future<AppHandlers> _handlers;
 
   @override
   List<DBusIntrospectInterface> introspect() => [
@@ -69,6 +73,7 @@ class ClippyAppService extends DBusObject {
     final call = methodCall;
     if (call.interface != appBusName) return DBusMethodErrorResponse.unknownInterface();
     final values = call.values;
+    final h = await _handlers;
     void quiet(void Function() f) => f(); // SetFocusedApp and ClipboardChanged are chatty: no log
     void logged(void Function() f) {
       logLine('dbus ${call.name} called');
@@ -77,29 +82,29 @@ class ClippyAppService extends DBusObject {
 
     switch ((call.name, call.signature.value)) {
       case ('TogglePanel', ''):
-        logged(_h.onToggle);
+        logged(h.onToggle);
       case ('Show', ''):
-        logged(_h.onShow);
+        logged(h.onShow);
       case ('Hide', ''):
-        logged(_h.onHide);
+        logged(h.onHide);
       case ('PasteLast', ''):
-        logged(_h.onPasteLast);
+        logged(h.onPasteLast);
       case ('ToggleIncognito', ''):
-        logged(_h.onToggleIncognito);
+        logged(h.onToggleIncognito);
       case ('SetFocusedApp', 's'):
-        quiet(() => _h.onSetFocusedApp(values.first.asString()));
+        quiet(() => h.onSetFocusedApp(values.first.asString()));
       case ('PickColor', ''):
-        logged(_h.onPickColor);
+        logged(h.onPickColor);
       case ('ClipboardChanged', ''):
-        quiet(_h.onClipboardChanged);
+        quiet(h.onClipboardChanged);
       case ('SetScreenSharing', 'b'):
-        logged(() => _h.onScreenSharing(values.first.asBoolean()));
+        logged(() => h.onScreenSharing(values.first.asBoolean()));
       case ('OpenCodes', ''):
-        logged(_h.onOpenCodes);
+        logged(h.onOpenCodes);
       case ('Quit', ''):
         // Reply first, then quit, so the caller (the top-bar menu) gets an answer.
         logLine('dbus Quit called');
-        Timer(const Duration(milliseconds: 50), _h.onQuit);
+        Timer(const Duration(milliseconds: 50), h.onQuit);
       default:
         return DBusMethodErrorResponse.unknownMethod();
     }

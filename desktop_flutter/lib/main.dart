@@ -50,6 +50,10 @@ Future<void> main(List<String> argv) async {
     logLine('another Clippy owns $appBusName${args.hidden ? '' : '; asked it to show its panel'}');
     exit(0);
   }
+  // Exported at once: a call that arrives while start-up is still building
+  // the panel waits for the handlers instead of failing (plan 1 minor).
+  final handlers = Completer<AppHandlers>();
+  await bus.registerObject(ClippyAppService(handlers.future));
   // 2. Open the database in place (spec §5.2). The memory self-test only ever
   //    opens its fixture copy, never the real one (Review Focus 5).
   final selftest = args.memSelftest;
@@ -85,11 +89,11 @@ Future<void> main(List<String> argv) async {
   final paste = PasteService(
     db: db,
     clipboard: clipboard,
-    hidePanel: panel.hide,
+    hidePanel: panel.hideForPaste,
     focusedApp: focused.current,
     pasteChord: shell.pasteChord,
   );
-  await bus.registerObject(ClippyAppService(AppHandlers(
+  handlers.complete(AppHandlers(
     onToggle: panel.toggle,
     onShow: panel.show,
     onHide: panel.hide,
@@ -105,7 +109,7 @@ Future<void> main(List<String> argv) async {
       db.close();
       exit(0);
     },
-  )));
+  ));
   logLine('ready');
   // 5. The UI.
   final scroll = ScrollController();

@@ -75,6 +75,15 @@ class PanelWindow with WindowListener {
         await windowManager.hide();
       });
 
+  /// For a paste: unmap at once, so focus goes back to the app underneath
+  /// and the chord can follow on Electron's timing, then give the memory
+  /// back while hidden (plan 1 minor: ~620 ms Enter → chord).
+  Future<void> hideForPaste() => _serial(() async {
+        if (!await windowManager.isVisible()) return;
+        await windowManager.hide();
+        unawaited(_serial(_memory.release));
+      });
+
   /// Hide only if visible and focused; otherwise show (v0.4.2 P03-02).
   Future<void> toggle() async {
     await _busy;

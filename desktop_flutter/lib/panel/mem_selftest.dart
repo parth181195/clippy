@@ -16,7 +16,7 @@ import 'panel_window.dart';
 /// Environment: CLIPPY_MEM_ROUNDS (default 8); CLIPPY_MEM_REST, seconds
 /// between rounds (default 30; the last round always rests 60, the spec's
 /// "at rest"); CLIPPY_MEM_LEAK_MB, a deliberate leak per round, only to
-/// prove the gate catches one.
+/// prove the gate catches one; CLIPPY_MEM_HIDE=paste, hide as a paste does.
 Future<void> runMemSelftest({
   required PanelWindow panel,
   required ScrollController scroll,
@@ -25,6 +25,8 @@ Future<void> runMemSelftest({
   final rounds = int.tryParse(env['CLIPPY_MEM_ROUNDS'] ?? '') ?? 8;
   final between = Duration(seconds: int.tryParse(env['CLIPPY_MEM_REST'] ?? '') ?? 30);
   final leakMb = int.tryParse(env['CLIPPY_MEM_LEAK_MB'] ?? '') ?? 0;
+  // CLIPPY_MEM_HIDE=paste hides the way a paste does: unmap first, release after.
+  final pasteHide = env['CLIPPY_MEM_HIDE'] == 'paste';
   final leaked = <Uint8List>[];
   await Future<void>.delayed(const Duration(seconds: 8));
   logLine('mem fresh-hidden ${memNow()}');
@@ -35,7 +37,7 @@ Future<void> runMemSelftest({
     await _settle();
     final pages = await _scrollThrough(scroll);
     logLine('mem r$round scrolled $pages pages ${memNow()}');
-    await panel.hide();
+    await (pasteHide ? panel.hideForPaste() : panel.hide());
     // No extra trim here: real use only gets the one PanelMemory schedules.
     await Future<void>.delayed(rest);
     logLine('mem r$round rest+${rest.inSeconds}s ${memNow()}');

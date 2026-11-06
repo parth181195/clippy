@@ -26,12 +26,35 @@ waitfor '[ "$(rows)" = 1 ]' 20 && ok 'copy captured' || bad 'copy captured'
 GDK_BACKEND=x11 "$IT/clip_offer" 30 secret-pw x-kde-passwordManagerHint >/dev/null 2>&1 &
 sleep 1.5
 
+# The extension reports focus on every change; without a report FocusedApp
+# asks xdotool, a blocking ~110 ms that only a session without it pays.
+call SetFocusedApp org.gnome.TextEditor
+emitted=$(grep -c '\[capture\] emitted' "$T/app.log")
+t0=$(( $(date +%s%N) / 1000000 ))
 call PasteLast
 waitfor 'grep -q "PasteChord false" "$T/fake.log"' 16 && ok 'paste last asks for Ctrl+V' || bad 'paste last asks for Ctrl+V'
+t1=$(grep -m1 'PasteChord false' "$T/fake.log" | sed 's/.*t=//')
+# Electron v0.4.2 takes ~320 ms; the fixed waits are 310 (plan 1 minor).
+[ -n "$t1" ] && [ $((t1 - t0)) -le 400 ] && ok "PasteLast → chord in $((t1 - t0)) ms (≤ 400)" \
+  || bad "PasteLast → chord in $(( ${t1:-0} - t0 )) ms (≤ 400)"
 [ "$(timeout 2 xclip -selection clipboard -o 2>/dev/null)" = paste-me ] && ok 'the newest clip is on the clipboard' \
   || bad "the newest clip is on the clipboard (got: $(timeout 2 xclip -selection clipboard -o 2>&1))"
 sleep 1
-[ "$(rows)" = 1 ] && ok "Clippy's own write is not captured" || bad "Clippy's own write is not captured ($(rows) rows)"
+# Dedupe would keep the row count at 1 even if it were read, so count reads.
+[ "$(grep -c '\[capture\] emitted' "$T/app.log")" = "$emitted" ] && ok "Clippy's own write is not captured" \
+  || bad "Clippy's own write is not captured ($(grep -c '\[capture\] emitted' "$T/app.log") emits, was $emitted)"
+
+# The same with the panel open: it unmaps first and frees its memory after.
+call Show
+waitfor 'grep -q "\[reanchor\]" "$T/app.log"' 20
+sleep 1.5
+n=$(grep -c PasteChord "$T/fake.log")
+t0=$(( $(date +%s%N) / 1000000 ))
+call PasteLast
+waitfor "[ \$(grep -c PasteChord '$T/fake.log') -gt $n ]" 16
+t1=$(grep PasteChord "$T/fake.log" | tail -1 | sed 's/.*t=//')
+[ -n "$t1" ] && [ $((t1 - t0)) -le 400 ] && ok "from an open panel, PasteLast → chord in $((t1 - t0)) ms (≤ 400)" \
+  || bad "from an open panel, PasteLast → chord in $(( ${t1:-0} - t0 )) ms (≤ 400)"
 
 call SetFocusedApp kitty
 call PasteLast

@@ -114,4 +114,34 @@ void main() {
     await service().pasteLast();
     expect(clipboard.writes, ['newest']);
   });
+
+  // Plan 1 minor: Enter → chord took ~620 ms against Electron's ~320. The
+  // write runs during the wait for focus to return, so a slow write (it took
+  // ~115 ms in the isolated session) can't push the chord out.
+  test('the clipboard write starts before the wait for focus, not after it', () async {
+    var clock = 0;
+    int? writeStartedAt, chordAt;
+    final c = _ClockedClipboard(() => writeStartedAt ??= clock);
+    final s = PasteService(
+      db: db,
+      clipboard: c,
+      hidePanel: () async {},
+      focusedApp: () => null,
+      pasteChord: (_) async {
+        chordAt = clock;
+        return true;
+      },
+      sleep: (d) async => clock += d.inMilliseconds,
+    );
+    await s.pasteClip(text('x', 1));
+    expect(writeStartedAt, lessThan(50));
+    expect(chordAt, lessThanOrEqualTo(320));
+  });
+}
+
+class _ClockedClipboard extends FakeClipboard {
+  _ClockedClipboard(this.onWrite);
+  final void Function() onWrite;
+  @override
+  Future<void> writeText(String text) async => onWrite();
 }

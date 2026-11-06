@@ -177,8 +177,9 @@ FlMethodResponse* write_text(FlValue* args) {
   gtk_target_list_add_text_targets(list, 0);
   gint n = 0;
   GtkTargetEntry* table = gtk_target_table_new_from_list(list, &n);
-  // Taking ownership first: re-owning runs the previous clear callback,
-  // which drops the old payload; the new one is attached after.
+  // Ownership first, then the payload. Re-owning with the same owner object
+  // doesn't run the clear callback (GTK3 keeps its user data), so the new
+  // payload simply replaces the old one, whose destroy notify frees it.
   const gboolean ok = gtk_clipboard_set_with_owner(clipboard(), table, n, owned_get, owned_clear, owner);
   if (ok) g_object_set_data_full(owner, "clippy-payload", g_strdup(fl_value_get_string(args)), g_free);
   gtk_target_table_free(table, n);

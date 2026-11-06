@@ -14,8 +14,9 @@
 # Headless limits: `xdotool key` (XTEST) doesn't reach windows; xclip offers a
 # single target, and its large (INCR) transfers fail when read right after it
 # takes the clipboard: use `$IT/clip_offer` (see clip_offer.c) for both.
-# clip_offer is a Wayland client unless GDK_BACKEND=x11; mutter passes a Wayland
-# owner's change to X11 apps only when they ask (the extension's ClipboardChanged).
+# clip_offer is a Wayland client unless GDK_BACKEND=x11; the loops force x11,
+# because a Wayland clip_offer's copy never reached Clippy's owner-change
+# events here (plan 1, Task 4; why mutter doesn't pass it on is unverified).
 # Daemons the command starts (xclip, clip_offer) must not hold its stdout.
 set -u
 IT=$(cd "$(dirname "$0")" && pwd)
@@ -59,7 +60,7 @@ ENVV=(PATH="$PATH" HOME="$T/home" XDG_CONFIG_HOME="$T/cfg" XDG_DATA_HOME="$T/dat
       CLIPPY_DB="$T/cfg/clippy/clippy/clippy.db" CLIPPY_ISOLATED=1 CLIPPY_MESA="$MESA")
 [ -n "$DCONF" ] || ENVV+=(GSETTINGS_BACKEND=memory)
 # The memory self-test's knobs (tool/mem/run.sh).
-for v in CLIPPY_MEM_ROUNDS CLIPPY_MEM_REST CLIPPY_MEM_LEAK_MB; do [ -n "${!v:-}" ] && ENVV+=("$v=${!v}"); done
+for v in CLIPPY_MEM_ROUNDS CLIPPY_MEM_REST CLIPPY_MEM_LEAK_MB CLIPPY_MEM_HIDE; do [ -n "${!v:-}" ] && ENVV+=("$v=${!v}"); done
 
 # Mesa (software GL) applies to the command and its children, not to mutter.
 timeout "${CLIPPY_IT_TIMEOUT:-1200}" env -i "${ENVV[@]}" \
