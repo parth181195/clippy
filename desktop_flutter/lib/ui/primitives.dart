@@ -192,13 +192,16 @@ class KeyTooltip extends StatelessWidget {
 class IconBtn extends StatelessWidget {
   const IconBtn(this.glyph,
       {super.key, required this.tooltip, this.keys = '', this.onPressed, this.active = false, this.size = 32,
-      this.glyphSize = 16});
+      this.height, this.radius = 4, this.glyphSize = 16});
   final Glyph glyph;
   final String tooltip;
   final String keys;
   final VoidCallback? onPressed;
   final bool active;
-  final double size, glyphSize;
+  final double size, glyphSize, radius;
+
+  /// Defaults to [size]: the hover bar's buttons are 24 × 22 (X§3.2.1).
+  final double? height;
 
   @override
   Widget build(BuildContext context) {
@@ -208,10 +211,11 @@ class IconBtn extends StatelessWidget {
       keys: keys,
       child: Pressable(
         onPressed: onPressed,
+        radius: radius,
         builder: (context, hover) => Container(
           width: size,
-          height: size,
-          decoration: BoxDecoration(color: hover ? c.ink(0.08) : null, borderRadius: BorderRadius.circular(4)),
+          height: height ?? size,
+          decoration: BoxDecoration(color: hover ? c.ink(0.08) : null, borderRadius: BorderRadius.circular(radius)),
           alignment: Alignment.center,
           child: GlyphIcon(glyph, size: glyphSize, color: active || hover ? c.fg : c.ink(c.t2), filled: active,
               cutout: c.bg),

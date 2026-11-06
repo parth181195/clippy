@@ -7,7 +7,7 @@
 # (mode 700) and session bus; GSETTINGS_BACKEND=memory unless --dconf. Never
 # touches the owner's desktop, Clippy or dconf.
 #
-# The command sees: T (temp root), APP (release bundle binary), CLIPPY_DB
+# The command sees: T (temp root), APP (release bundle binary, or $CLIPPY_APP), CLIPPY_DB
 # (where the app's database lands), CLIPPY_ISOLATED=1 (test-only flags refuse
 # to run without it), IT (this directory, with the clip_offer helper).
 #
@@ -56,7 +56,7 @@ for m in "${LIST[@]}"; do VMON+=(--virtual-monitor "$m"); done
 
 ENVV=(PATH="$PATH" HOME="$T/home" XDG_CONFIG_HOME="$T/cfg" XDG_DATA_HOME="$T/data"
       XDG_CACHE_HOME="$T/cache" XDG_RUNTIME_DIR="$T/run" LANG=C.UTF-8 GIO_USE_VFS=local
-      T="$T" IT="$IT" APP="$ROOT/build/linux/x64/release/bundle/clippy_desktop"
+      T="$T" IT="$IT" APP="${CLIPPY_APP:-$ROOT/build/linux/x64/release/bundle/clippy_desktop}"
       CLIPPY_DB="$T/cfg/clippy/clippy/clippy.db" CLIPPY_ISOLATED=1 CLIPPY_MESA="$MESA")
 [ -n "$DCONF" ] || ENVV+=(GSETTINGS_BACKEND=memory)
 # The memory self-test's knobs (tool/mem/run.sh).

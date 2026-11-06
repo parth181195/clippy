@@ -1,7 +1,7 @@
 import 'dart:convert';
-import 'dart:ui';
 
 import 'package:characters/characters.dart';
+import 'package:flutter/painting.dart';
 
 import '../ui/oklch.dart';
 
@@ -193,3 +193,37 @@ String _kind(String mime, String name) {
 /// Black text on a light fill, white on a dark one: relative luminance
 /// above 0.18 (design extract §2.1, colour cards).
 Color inkOn(Color fill) => fill.computeLuminance() > 0.18 ? const Color(0xFF000000) : const Color(0xFFFFFFFF);
+
+/// A colour clip's colour: `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()`/
+/// `rgba()` and `hsl()`/`hsla()` (P01-07's colour literals). Null otherwise.
+Color? parseCssColor(String text) {
+  final s = text.trim().toLowerCase();
+  final hex = RegExp(r'^#([0-9a-f]{3,8})$').firstMatch(s);
+  if (hex != null) {
+    var h = hex[1]!;
+    if (h.length == 3 || h.length == 4) h = h.split('').map((c) => '$c$c').join();
+    if (h.length == 6) return Color(0xFF000000 | int.parse(h, radix: 16));
+    if (h.length == 8) {
+      final v = int.parse(h, radix: 16);
+      return Color(((v & 0xFF) << 24) | (v >> 8));
+    }
+    return null;
+  }
+  final fn = RegExp(r'^(rgba?|hsla?)\(([^)]*)\)$').firstMatch(s);
+  if (fn == null) return null;
+  final parts = fn[2]!.split(RegExp(r'[\s,/]+')).where((p) => p.isNotEmpty).toList();
+  if (parts.length < 3) return null;
+  double num(String p, double scale) => p.endsWith('%') ? double.parse(p.substring(0, p.length - 1)) / 100 * scale : double.parse(p);
+  try {
+    final alpha = parts.length > 3 ? num(parts[3], 1).clamp(0.0, 1.0) : 1.0;
+    if (fn[1]!.startsWith('rgb')) {
+      int ch(String p) => num(p, 255).round().clamp(0, 255);
+      return Color.fromRGBO(ch(parts[0]), ch(parts[1]), ch(parts[2]), alpha);
+    }
+    final h = double.parse(parts[0].replaceAll('deg', '')) % 360;
+    final sat = num(parts[1], 1).clamp(0.0, 1.0), light = num(parts[2], 1).clamp(0.0, 1.0);
+    return HSLColor.fromAHSL(alpha, h, sat, light).toColor();
+  } on FormatException {
+    return null;
+  }
+}

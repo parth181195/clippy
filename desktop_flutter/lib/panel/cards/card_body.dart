@@ -1,0 +1,151 @@
+import 'package:flutter/material.dart';
+
+import '../../data/clip.dart';
+import '../../data/clippy_db.dart';
+import '../../ui/glyphs.dart';
+import '../../ui/tokens.dart';
+import '../clip_image.dart';
+import '../clip_meta.dart';
+import 'highlight.dart';
+
+/// A card's body under its band, per clip type (design extract §4). [height]
+/// is the body's height (224 in Cards).
+class CardBody extends StatelessWidget {
+  const CardBody({super.key, required this.db, required this.clip, required this.query, required this.width,
+      required this.height});
+
+  final ClippyDb db;
+  final ClipSummary clip;
+  final String query;
+  final double width, height;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = ClippyColors.of(context);
+    final match = TextStyle(background: Paint()..color = c.ink(0.22), color: c.fg);
+    return switch (clip.type) {
+      ContentType.image => _image(context, c),
+      ContentType.color => _colour(c),
+      ContentType.emoji => Center(
+          child: Text(clip.preview.trim(),
+              maxLines: 1, style: const TextStyle(fontSize: 72, height: 1, fontFamilyFallback: ['Noto Color Emoji']))),
+      ContentType.code => _padded(_code(c)),
+      ContentType.link => _padded(_link(c, match)),
+      ContentType.file => _padded(_file(c)),
+      ContentType.text => _padded(RichText(
+          key: const ValueKey('text-body'),
+          maxLines: ((height - 24) / 22).floor(),
+          overflow: TextOverflow.ellipsis,
+          text: TextSpan(children: _hl(clip.preview, ClippyText.sans(15, height: 22, color: c.fg), match)),
+        )),
+    };
+  }
+
+  /// Search matches in [base]'s font, marked with [match] (X§2.5).
+  List<InlineSpan> _hl(String text, TextStyle base, TextStyle match) => highlight(text, query, base, base.merge(match));
+
+  Widget _padded(Widget child) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Align(alignment: Alignment.topLeft, child: child));
+
+  Widget _code(ClippyColors c) {
+    final lines = clip.preview.split('\n');
+    final n = ((height - 24) / 21).floor();
+    return Column(key: const ValueKey('code-body'), crossAxisAlignment: CrossAxisAlignment.start, children: [
+      for (final line in lines.take(n)) codeLine(line, ClippyText.mono(13, height: 21), c.fg, c.ink(c.t2)),
+    ]);
+  }
+
+  Widget _link(ClippyColors c, TextStyle match) {
+    final u = splitUrl(clip.preview);
+    final domain = u?.domain ?? clip.preview;
+    final path = u?.path ?? '';
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Container(
+          width: 24,
+          height: 24,
+          decoration: BoxDecoration(color: c.ink(0.12), borderRadius: BorderRadius.circular(5)),
+          alignment: Alignment.center,
+          child: Text(domain.isEmpty ? '?' : domain[0].toUpperCase(),
+              style: ClippyText.sans(14, weight: FontWeight.w600, color: c.ink(0.9))),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text.rich(
+              TextSpan(children: _hl(domain, ClippyText.sans(15, weight: FontWeight.w500, color: c.fg), match)),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis),
+        ),
+      ]),
+      if (path.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        RichText(
+          key: const ValueKey('link-path'),
+          maxLines: ((height - 56) / 20).floor(),
+          overflow: TextOverflow.ellipsis,
+          text: TextSpan(children: _hl(path, ClippyText.mono(13, height: 20, color: c.ink(c.t2)), match)),
+        ),
+      ],
+    ]);
+  }
+
+  Widget _file(ClippyColors c) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        GlyphIcon(Glyph.file, size: 28, color: c.ink(c.t2)),
+        const SizedBox(height: 10),
+        Text(clip.preview,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: ClippyText.sans(15, height: 21, weight: FontWeight.w500, color: c.fg)),
+        const SizedBox(height: 4),
+        Text(fileLabel(clip.byteSize, clip.mime, clip.preview), style: ClippyText.sans(12, tabular: true, color: c.ink(c.t3))),
+      ]);
+
+  Widget _colour(ClippyColors c) {
+    final colour = parseCssColor(clip.preview);
+    return Container(
+      key: const ValueKey('color-body'),
+      decoration: BoxDecoration(color: colour),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      alignment: Alignment.bottomLeft,
+      child: Text(clip.preview.trim(),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: ClippyText.mono(15, weight: FontWeight.w500, color: colour == null ? c.fg : inkOn(colour))),
+    );
+  }
+
+  Widget _image(BuildContext context, ClippyColors c) {
+    final placeholder = SizedBox.expand(key: const ValueKey('image-placeholder'), child: ColoredBox(color: c.ink(0.04)));
+    if (!clip.hasThumbnail) return placeholder;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    return ColoredBox(
+      color: c.ink(0.04),
+      child: Image(
+        image: clipThumbnail(db, clip.id, width, height, dpr),
+        width: double.infinity,
+        height: double.infinity,
+        fit: BoxFit.contain,
+        gaplessPlayback: true,
+        frameBuilder: (context, child, frame, sync) => frame == null && !sync ? placeholder : child,
+        errorBuilder: (context, error, stack) => placeholder,
+      ),
+    );
+  }
+}
+
+/// One source line: the head word at weight 500 in [head], the rest in
+/// [rest], never wrapped (X§4, code).
+Widget codeLine(String line, TextStyle style, Color head, Color rest) {
+  final m = RegExp(r'^(\s*\S*)(.*)$').firstMatch(line)!;
+  return RichText(
+    maxLines: 1,
+    softWrap: false,
+    overflow: TextOverflow.ellipsis,
+    text: TextSpan(children: [
+      TextSpan(text: m[1], style: style.merge(TextStyle(
+          color: head, fontWeight: FontWeight.w500, fontVariations: const [FontVariation('wght', 500)]))),
+      TextSpan(text: m[2], style: style.copyWith(color: rest)),
+    ]),
+  );
+}

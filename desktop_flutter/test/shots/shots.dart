@@ -23,6 +23,7 @@ Future<void> loadSystemFonts() async {
     ('Adwaita Sans', 'Adwaita Sans'),
     ('sans-serif', 'DejaVu Sans'),
     ('monospace', 'DejaVu Sans Mono'),
+    ('Noto Color Emoji', 'Noto Color Emoji'),
   ]) {
     final r = await Process.run('fc-match', ['-f', '%{file}', match],
         includeParentEnvironment: false, environment: {'PATH': Platform.environment['PATH'] ?? '/usr/bin'});
