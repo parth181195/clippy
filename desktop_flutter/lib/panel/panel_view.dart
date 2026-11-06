@@ -5,6 +5,9 @@ import '../data/settings.dart';
 import '../data/settings_store.dart';
 import '../ui/theme_choice.dart';
 import '../ui/tokens.dart';
+import '../app/incognito.dart';
+import 'cards/clip_card.dart' show cardHeight;
+import 'incognito_banner.dart';
 import 'layouts/layout.dart';
 import 'layouts/mosaic.dart';
 import 'layouts/sectioned.dart';
@@ -51,7 +54,12 @@ class PanelView extends StatefulWidget {
     this.docked,
     this.translucentWindow = false,
     this.gnome,
+    this.incognito,
   });
+
+  /// Capture paused (P06-02): the pill, the banner, shorter cards and the
+  /// paused caption.
+  final Incognito? incognito;
 
   /// For Settings → Shortcuts' conflict warnings.
   final GnomeShortcuts? gnome;
@@ -151,7 +159,7 @@ class PanelViewState extends State<PanelView> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
         builder: (context, box) => ListenableBuilder(
-          listenable: Listenable.merge([m, ?widget.settings]),
+          listenable: Listenable.merge([m, ?widget.settings, ?widget.incognito]),
           builder: (context, _) {
             final s = widget.settings?.value ?? const Settings();
             // Without a store (tests), the default look: OLED.
@@ -172,18 +180,20 @@ class PanelViewState extends State<PanelView> {
 
   PanelLayout _layout(Settings s) => layoutFor(s, docked: widget.docked?.call());
 
+  bool get _paused => widget.incognito?.on ?? false;
+
   Widget _body(BoxConstraints box, Settings s) {
     final layout = _layout(s);
     final density = densityFrom(s.density);
     final Widget body = switch (layout) {
-      PanelLayout.mosaic =>
-        Mosaic(model: m, db: widget.db, controller: widget.controller, on: widget.on, density: density),
+      PanelLayout.mosaic => Mosaic(
+          model: m, db: widget.db, controller: widget.controller, on: widget.on, density: density, short: _paused),
       PanelLayout.sectioned =>
         Sectioned(model: m, db: widget.db, on: widget.on, panelWidth: box.maxWidth, density: density),
       PanelLayout.spotlight => Spotlight(model: m, db: widget.db, on: widget.on, density: density),
       PanelLayout.vertical => Vertical(model: m, db: widget.db, on: widget.on, density: density),
       PanelLayout.cards => Strip(model: m, db: widget.db, controller: widget.controller, on: widget.on, panelWidth: box.maxWidth,
-          density: density),
+          density: density, itemHeight: _paused ? 232 : cardHeight),
     };
     return KeyedSubtree(key: ValueKey('layout-${layout.name}'), child: body);
   }
@@ -220,7 +230,15 @@ class PanelViewState extends State<PanelView> {
                 enabled: !editing && overlay is! Palette,
                 child: Stack(children: [
               Column(children: [
-                Header(model: m, on: widget.on, search: search, focus: searchFocus, readOnly: editing, vertical: vertical),
+                Header(
+                    model: m,
+                    on: widget.on,
+                    search: search,
+                    focus: searchFocus,
+                    readOnly: editing,
+                    vertical: vertical,
+                    incognito: _paused),
+                if (_paused && !editing) IncognitoBanner(incognito: widget.incognito!),
                 Expanded(
                   child: editing
                       ? EditView(
@@ -236,7 +254,12 @@ class PanelViewState extends State<PanelView> {
                 if (m.multi && !editing)
                   MultiFooter(model: m, on: widget.on)
                 else
-                  Footer(model: m, stageShowing: stageShowing, actionsOff: editing, vertical: vertical),
+                  Footer(
+                      model: m,
+                      stageShowing: stageShowing,
+                      actionsOff: editing,
+                      vertical: vertical,
+                      caption: _paused ? const PausedCaption() : null),
               ]),
               if (overlay is TypeMenu) ...[
                 Positioned.fill(child: GestureDetector(onTap: m.closeOverlay, behavior: HitTestBehavior.opaque)),

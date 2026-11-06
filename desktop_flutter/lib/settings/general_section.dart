@@ -54,6 +54,17 @@ class _GeneralSectionState extends State<GeneralSection> {
                 ),
               ),
             ]),
+            SettingsGroup(title: 'Incognito', width: 400, rows: [
+              SettingsRow(
+                label: 'Resumes after',
+                note: 'Capture turns itself back on',
+                control: SettingsSegmented<int>(
+                  options: const [(60, '1 min'), (300, '5 min'), (900, '15 min'), (1800, '30 min'), (3600, '1 h')],
+                  value: s.incognitoAutoDisableSecs,
+                  onChanged: (v) => d.store.update((x) => x.copyWith(incognitoAutoDisableSecs: v)),
+                ),
+              ),
+            ]),
             SettingsGroup(title: 'History', rows: [
               SettingsRow(
                 label: 'History size',

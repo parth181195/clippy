@@ -104,6 +104,16 @@ class ClipboardWatcher {
     if (!_clips.isClosed) _emit(CapturedImage(image));
   }
 
+  /// Capture resumed after incognito: what's on the clipboard now was copied
+  /// while paused, so it's marked as seen and never kept (plan 3: v0.4.2
+  /// captured it on the next poll). Nothing is read while paused.
+  Future<void> skipCurrent() => _queue = _queue.then((_) async {
+        if (_clips.isClosed) return;
+        _lastText = await _ch.readText() ?? _lastText;
+        final image = await _ch.readImage();
+        if (image != null) _lastImageHash = sha256.convert(image.png).toString();
+      });
+
   // Logged so tool/it/paste.sh can prove Clippy's own write is never read.
   void _emit(CapturedClip c) {
     logLine('[capture] emitted ${c is CapturedImage ? 'image' : 'text'}');

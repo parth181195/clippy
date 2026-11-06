@@ -21,7 +21,11 @@ class Mosaic extends StatefulWidget {
     required this.controller,
     required this.on,
     this.density = Density.comfortable,
+    this.short = false,
   });
+
+  /// Under the incognito banner.
+  final bool short;
 
   final PanelModel model;
   final ClippyDb db;
@@ -60,7 +64,7 @@ class _MosaicState extends State<Mosaic> {
   void _reveal() {
     if (!mounted || !widget.controller.hasClients) return;
     _revealed = m.selectedId;
-    final layout = MosaicLayout.compute(m.clips, density: widget.density);
+    final layout = MosaicLayout.compute(m.clips, density: widget.density, short: widget.short);
     final c = layout.columnOf(m.selectedIndex);
     if (c == null) return;
     final col = layout.columns[c];
@@ -85,10 +89,11 @@ class _MosaicState extends State<Mosaic> {
   Widget build(BuildContext context) {
     final c = ClippyColors.of(context);
     final clips = m.clips;
-    final layout = MosaicLayout.compute(clips, density: widget.density);
+    final layout = MosaicLayout.compute(clips, density: widget.density, short: widget.short);
     final chosen = m.chosen;
     final selected = m.multi ? -1 : m.selectedIndex;
     final now = m.now();
+    final heights = mosaicHeights(short: widget.short);
     Widget card(int i, double width) {
       final clip = clips[i];
       final order = chosen.indexOf(clip.id);
@@ -102,7 +107,7 @@ class _MosaicState extends State<Mosaic> {
           query: m.query,
           hint: i < 9 ? i + 1 : null,
           width: width,
-          height: mosaicTall(clip) ? mosaicTallHeight : mosaicCardHeight,
+          height: mosaicTall(clip) ? heights.tall : heights.card,
           bandHeight: mosaicBand,
           selected: i == selected,
           chosen: order >= 0,

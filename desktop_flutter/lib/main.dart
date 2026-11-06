@@ -10,6 +10,7 @@ import 'package:window_manager/window_manager.dart';
 import 'actions/open_clip.dart';
 import 'actions/run_action.dart';
 import 'app/args.dart';
+import 'app/incognito.dart';
 import 'app/clipboard_probe.dart';
 import 'app/mem.dart';
 import 'app/state.dart';
@@ -89,12 +90,14 @@ Future<void> main(List<String> argv) async {
   // The panel's state outlives its widget tree, which hides unmount (P03-08).
   final model = PanelModel(db: db)..refresh();
   // 3. Capture.
+  // Incognito (P06-01–P06-04): in memory only, so every launch starts off.
+  final incognito = Incognito(autoOff: () => Duration(seconds: settings.value.incognitoAutoDisableSecs));
   final feedback = CopyFeedback(settings: () => settings.value, soundFile: bundledCopySound(), notify: dbusNotify(bus));
   final focused = FocusedApp();
   final clipboard = ClipboardChannel();
   final watcher = ClipboardWatcher(
     clipboard,
-    isPaused: () => false, // incognito arrives in roadmap M3
+    isPaused: () => incognito.on,
     skipSensitive: () => settings.value.skipSensitive,
     textPoll: Duration(milliseconds: settings.value.pollingMs),
   );
@@ -111,6 +114,11 @@ Future<void> main(List<String> argv) async {
     },
   );
   watcher.clips.listen(pipeline.handle);
+  var wasPaused = false;
+  incognito.addListener(() {
+    if (wasPaused && !incognito.on) unawaited(watcher.skipCurrent());
+    wasPaused = incognito.on;
+  });
   // 4. The panel window, paste, and the D-Bus service that drives them.
   await windowManager.ensureInitialized();
   final shell = ShellClient(bus);
@@ -134,7 +142,7 @@ Future<void> main(List<String> argv) async {
     onShow: panel.show,
     onHide: panel.hide,
     onPasteLast: paste.pasteLast,
-    onToggleIncognito: () => logLine('not yet: ToggleIncognito (roadmap M3)'),
+    onToggleIncognito: incognito.toggle,
     onSetFocusedApp: focused.pushFromShell,
     onPickColor: () => logLine('not yet: PickColor (roadmap M3)'),
     onClipboardChanged: watcher.markChanged,
@@ -167,6 +175,7 @@ Future<void> main(List<String> argv) async {
                 docked: () => (panel.shownAt ?? PanelPosition.parse(settings.value.panelPosition)).name,
                 translucentWindow: args.rgba,
                 gnome: gnome,
+                incognito: incognito,
                 panelChord: settings.value.hotkeyPanel,
                 pasteLastChord: settings.value.hotkeyPasteLast,
                 showTips: true,
@@ -190,6 +199,7 @@ Future<void> main(List<String> argv) async {
                   },
                   hide: () => unawaited(panel.hide()),
                   settings: model.toggleSettings,
+                  incognito: incognito.toggle,
                 ),
               )
             : const SizedBox.shrink(),

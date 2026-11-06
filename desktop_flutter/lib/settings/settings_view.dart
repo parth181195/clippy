@@ -287,14 +287,21 @@ class SettingsRow extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       SizedBox(
         height: 32,
-        child: Row(children: [
-          Expanded(
-            child: Text(label,
-                maxLines: 1, overflow: TextOverflow.ellipsis, style: ClippyText.sans(13, color: c.ink(c.t2))),
-          ),
-          const SizedBox(width: 12),
-          control,
-        ]),
+        child: LayoutBuilder(
+          builder: (context, box) => Row(children: [
+            Expanded(
+              child: Text(label,
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: ClippyText.sans(13, color: c.ink(c.t2))),
+            ),
+            const SizedBox(width: 12),
+            // Its natural width, leaving the label 120; only a control wider
+            // than that scales down rather than overflow.
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: (box.maxWidth - 132).clamp(0, double.infinity)),
+              child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerRight, child: control),
+            ),
+          ]),
+        ),
       ),
       if (note case final n?)
         Padding(

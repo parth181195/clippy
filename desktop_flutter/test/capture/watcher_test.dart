@@ -134,6 +134,31 @@ void main() {
     });
     expect(got.whereType<CapturedImage>(), hasLength(1));
   });
+  // Plan 3: v0.4.2 captured a copy made during incognito on the first poll
+  // after Resume. Resume now marks what's there as seen, without keeping it.
+  test("what was copied while paused isn't captured after resume", () async {
+    var paused = true;
+    final fake = FakeClipboard()
+      ..text = 'secret from incognito'
+      ..targets = ['image/png', 'text/plain']
+      ..image = image;
+    final w = ClipboardWatcher(fake, isPaused: () => paused, skipSensitive: () => true,
+        textPoll: const Duration(milliseconds: 10));
+    final got = <CapturedClip>[];
+    final sub = w.clips.listen(got.add);
+    fake.emitChange();
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    paused = false;
+    await w.skipCurrent();
+    fake.emitChange();
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(got, isEmpty);
+    fake.text = 'after resume';
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    await sub.cancel();
+    w.dispose();
+    expect(got.whereType<CapturedText>().map((c) => c.text), ['after resume']);
+  });
 }
 
 /// The hint isn't there at the first check, then is (the copy changed between).
@@ -141,4 +166,5 @@ class _RacingClipboard extends FakeClipboard {
   int _checks = 0;
   @override
   Future<bool> hasTarget(String target) async => _checks++ > 0 && targets.contains(target);
+
 }

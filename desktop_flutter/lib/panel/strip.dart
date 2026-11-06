@@ -29,9 +29,13 @@ class Strip extends StatefulWidget {
     required this.on,
     required this.panelWidth,
     this.density = Density.comfortable,
+    this.itemHeight = cardHeight,
   });
 
   final Density density;
+
+  /// The cards' and the stage's height: 232 under the incognito banner (X§3.6).
+  final double itemHeight;
 
   final PanelModel model;
   final ClippyDb db;
@@ -127,6 +131,7 @@ class _StripState extends State<Strip> {
                     now: now,
                     actions: _stageActions(clip),
                     bar: _actions(clip),
+                    height: widget.itemHeight,
                   )
                 : ClipCard(
                     db: widget.db,
@@ -139,6 +144,7 @@ class _StripState extends State<Strip> {
                     density: widget.density,
                     actions: _actions(clip),
                     now: now,
+                    height: widget.itemHeight,
                   );
             return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               GestureDetector(
@@ -152,7 +158,7 @@ class _StripState extends State<Strip> {
                 Container(
                   key: const ValueKey('pinned-hairline'),
                   width: 1,
-                  height: cardHeight - 56,
+                  height: widget.itemHeight - 56,
                   margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 28),
                   color: c.ink(c.hl),
                 ),

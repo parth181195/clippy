@@ -13,6 +13,11 @@ const mosaicGap = 10.0;
 /// The divider after the pinned clips: 1 px with 6 px margins.
 const mosaicDividerWidth = 13.0;
 
+/// The card and tall heights: smaller under the incognito banner, whose
+/// body is 248 rather than 288 (X§3.6).
+({double card, double tall}) mosaicHeights({bool short = false}) =>
+    short ? (card: 111.0, tall: 232.0) : (card: mosaicCardHeight, tall: mosaicTallHeight);
+
 /// Spans both rows: images taller than wide, and text over 120 characters.
 bool mosaicTall(ClipSummary c) => switch (c.type) {
       ContentType.image => (c.thumbHeight ?? 0) > (c.thumbWidth ?? 0) && c.thumbWidth != null,
@@ -21,7 +26,7 @@ bool mosaicTall(ClipSummary c) => switch (c.type) {
     };
 
 /// A card's minimum width in Mosaic (X§3.2.1's Mosaic column).
-double mosaicWidth(ClipSummary c, {Density density = Density.comfortable}) {
+double mosaicWidth(ClipSummary c, {Density density = Density.comfortable, bool short = false}) {
   final tall = mosaicTall(c);
   final double w = switch (c.type) {
     ContentType.text => tall ? 280 : 300,
@@ -31,7 +36,8 @@ double mosaicWidth(ClipSummary c, {Density density = Density.comfortable}) {
     ContentType.image => () {
         final tw = c.thumbWidth, th = c.thumbHeight;
         if (tw == null || th == null || th == 0) return 280.0;
-        final body = (tall ? mosaicTallHeight : mosaicCardHeight) - mosaicBand;
+        final h = mosaicHeights(short: short);
+        final body = (tall ? h.tall : h.card) - mosaicBand;
         return (tw / th * body).round().clamp(130, 460).toDouble();
       }(),
   };
@@ -60,7 +66,8 @@ class MosaicColumn {
 class MosaicLayout {
   MosaicLayout._(this.columns, this.extent);
 
-  factory MosaicLayout.compute(List<ClipSummary> clips, {Density density = Density.comfortable, double pad = 16}) {
+  factory MosaicLayout.compute(List<ClipSummary> clips,
+      {Density density = Density.comfortable, double pad = 16, bool short = false}) {
     final columns = <MosaicColumn>[];
     void pack(Iterable<int> indexes) {
       final group = <MosaicColumn>[];
@@ -88,7 +95,7 @@ class MosaicLayout {
     for (final col in columns) {
       col.width = col.divider
           ? mosaicDividerWidth
-          : col.items.map((i) => mosaicWidth(clips[i], density: density)).reduce(math.max);
+          : col.items.map((i) => mosaicWidth(clips[i], density: density, short: short)).reduce(math.max);
       col.left = x;
       x += col.width + mosaicGap;
     }

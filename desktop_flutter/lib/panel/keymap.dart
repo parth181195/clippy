@@ -74,6 +74,11 @@ class SheetIntent extends Intent {
   const SheetIntent();
 }
 
+/// Ctrl+Shift+I in the panel (P06-01).
+class IncognitoIntent extends Intent {
+  const IncognitoIntent();
+}
+
 /// Ctrl+, (PX-17).
 class SettingsIntent extends Intent {
   const SettingsIntent();
@@ -122,6 +127,8 @@ final Map<ShortcutActivator, Intent> panelShortcuts = {
   const SingleActivator(LogicalKeyboardKey.keyP, control: true, includeRepeats: false): const TypeMenuIntent(),
   const CharacterActivator('?', includeRepeats: false): const SheetIntent(),
   const SingleActivator(LogicalKeyboardKey.comma, control: true, includeRepeats: false): const SettingsIntent(),
+  const SingleActivator(LogicalKeyboardKey.keyI, control: true, shift: true, includeRepeats: false):
+      const IncognitoIntent(),
   const SingleActivator(LogicalKeyboardKey.escape, includeRepeats: false): const EscapeIntent(),
   const SingleActivator(LogicalKeyboardKey.backspace): const RemoveTokenIntent(),
 };
@@ -260,6 +267,7 @@ class _PanelKeysState extends State<PanelKeys> {
           SheetIntent: _act<SheetIntent>((_) => m.overlay is Sheet ? m.closeOverlay() : m.openOverlay(const Sheet()),
               enabled: (_) => m.overlay is Sheet || (m.query.isEmpty && m.typeToken == null)),
           SettingsIntent: _act<SettingsIntent>((_) => on.settings!(), enabled: (_) => on.settings != null),
+          IncognitoIntent: _act<IncognitoIntent>((_) => on.incognito!(), enabled: (_) => on.incognito != null),
           EscapeIntent: _act<EscapeIntent>((_) {
             if (m.escape() == EscapeResult.hide) on.hide();
           }),

@@ -46,7 +46,10 @@ String placeholderFor(PanelModel m) {
 /// Favourites tabs (Codes arrives with M4), then incognito and settings.
 class Header extends StatelessWidget {
   const Header({super.key, required this.model, required this.on, required this.search, required this.focus,
-      this.readOnly = false, this.vertical = false});
+      this.readOnly = false, this.vertical = false, this.incognito = false});
+
+  /// Capture is paused: the incognito button becomes the pill (X§3.1).
+  final bool incognito;
 
   /// Docked left or right: search, then the tabs and icons, in two 44 h
   /// rows (X§3.12).
@@ -107,7 +110,9 @@ class Header extends StatelessWidget {
     ];
     final icons = <Widget>[
           if (on.incognito != null)
-            IconBtn(Glyph.incog, tooltip: 'Incognito', keys: 'Ctrl Shift I', onPressed: on.incognito),
+            incognito
+                ? _IncognitoPill(onPressed: on.incognito!)
+                : IconBtn(Glyph.incog, tooltip: 'Incognito', keys: 'Ctrl Shift I', onPressed: on.incognito),
           if (on.settings != null) IconBtn(Glyph.settings, tooltip: 'Settings', keys: 'Ctrl ,', onPressed: on.settings),
     ];
     if (vertical) {
@@ -192,6 +197,35 @@ class _Tab extends StatelessWidget {
               child: Container(key: const ValueKey('tab-underline'), height: 2, color: c.ring),
             ),
         ]),
+      ),
+    );
+  }
+}
+
+/// Incognito on (X§3.1): a 32 h pill in the warning hue at 16%.
+class _IncognitoPill extends StatelessWidget {
+  const _IncognitoPill({required this.onPressed});
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = ClippyColors.of(context);
+    return KeyTooltip(
+      label: 'Resume capture',
+      keys: 'Ctrl Shift I',
+      child: Pressable(
+        key: const ValueKey('incognito-pill'),
+        onPressed: onPressed,
+        builder: (context, hover) => Container(
+          height: 32,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(color: c.warn.withValues(alpha: hover ? 0.24 : 0.16), borderRadius: BorderRadius.circular(4)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            GlyphIcon(Glyph.incog, size: 16, color: c.warnt),
+            const SizedBox(width: 6),
+            Text('Incognito', style: ClippyText.sans(13, color: c.warnt)),
+          ]),
+        ),
       ),
     );
   }
