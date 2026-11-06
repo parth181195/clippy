@@ -64,20 +64,20 @@ Electron's cost is mostly Chromium: several processes plus a renderer. The multi
 
 ### 4.1 The 14 parts **[owner]**
 
-Parity with v0.4.2. The Electron code is the reference for every detail.
+Parity with v0.4.2. The Electron code is the reference for every detail, and [`2026-11-06-flutter-parity-inventory.md`](2026-11-06-flutter-parity-inventory.md) lists every behaviour (334 rows). The [roadmap](../plans/2026-11-06-flutter-desktop-roadmap.md) assigns each row to a milestone.
 
-1. **Capture:** text, links, code, colours, emoji, images and files, with the source app.
+1. **Capture:** text, links, code, colours, emoji and images, with the source app. File clips arrive only from the phone; local copies never make one (v0.4.2 behaviour, corrected 2026-11-06).
 2. **History:**
    - full-text search and filter by type;
    - favourites, kept forever, and pins;
    - a size limit.
 3. **Panel:**
    - opened with a hotkey;
-   - 5 layouts: cards strip, mosaic, sectioned, spotlight, vertical;
+   - 4 selectable layouts (cards strip, mosaic, sectioned, spotlight), plus vertical, which the panel uses when docked left or right;
    - density, theme and accent;
    - position on screen and transparency.
 4. **Pasting:**
-   - Enter or a click pastes into the previous app;
+   - Enter pastes into the previous app; a click selects;
    - a "paste last" hotkey;
    - multi-select with merge / paste-all.
 5. **Preview and edit** a clip before pasting.
@@ -91,7 +91,7 @@ Parity with v0.4.2. The Electron code is the reference for every detail.
    - HEX, RGB, HSL and OKLCH;
    - shades and a contrast check;
    - a screen colour-picker hotkey.
-8. **Link previews:** page title and image.
+8. **Link previews:** page title and favicon (v0.4.2 never fetches a page image).
 9. **2FA codes:**
    - live TOTP codes;
    - Ente Auth import, both plain and encrypted exports;

@@ -1,0 +1,99 @@
+# Flutter desktop roadmap: Linux 0.5, then Windows 0.6
+
+| | |
+|---|---|
+| **Spec** | [`../specs/2026-11-05-flutter-desktop-design.md`](../specs/2026-11-05-flutter-desktop-design.md) |
+| **Feature checklist** | [`../specs/2026-11-06-flutter-parity-inventory.md`](../specs/2026-11-06-flutter-parity-inventory.md): 334 rows from v0.4.2 |
+| **Look** | [`../specs/2026-11-06-claude-design-brief.md`](../specs/2026-11-06-claude-design-brief.md): mockups made in Claude Design (M0) |
+| **Rule** | Every inventory row is assigned below to exactly one place. A milestone is done only when every row assigned to it is ticked in the inventory: done, or replaced on purpose as listed under "Changed on purpose". `python3 docs/superpowers/plans/roadmap_check.py` fails if any row is missing or appears twice. |
+
+## Milestones
+
+Each milestone gets its own plan, written when the one before it lands, so it can use what was learned.
+
+| # | Milestone | Ships | Needs |
+|---|---|---|---|
+| M0 | **Mockups** in Claude Design, from the brief | Approved frames for every surface | Owner review |
+| M1 | **Foundation**: [plan 1](2026-11-06-flutter-desktop-01-foundation.md) | Capture into the existing DB, the D-Bus contract, the panel on the pointer's monitor, a bare strip, paste, and the memory gate | — |
+| M2 | **Panel and history** | The approved look: 4 layouts + Vertical, search with tokens, favourites/pins, preview/edit, multi-select, the Ctrl+K palette and action bar, Settings (General, Shortcuts, Layout, Actions), custom actions, shortcut upkeep | M0, M1 |
+| M3 | **Privacy, colour, links, sound** | Incognito, exclusions UI, masked secrets, screen-share, colour detail and picker, link previews, sound and notifications | M2 |
+| M4 | **Two-factor codes** | Every 2FA capability, safeStorage-compatible secrets, Ente import | M2 |
+| M5 | **Pairing, sync, file transfer** | Wire-compatible sync with phone 0.3.1 and `mobile/` 0.4.0, visible delivery failure, secrets never sync | M2 |
+| M6 | **Screenshot tool** | Capture → pen/highlighter → copy or save (spec §7) | M2 |
+| M7 | **Housekeeping and ship 0.5** | Extension upkeep, autostart, update check, crash reports, About, packaging as `clippy` 0.5.0, the upgrade test, the 24 h soak | M1–M6 |
+| 0.6 | **Windows** | The `W` rows, with a real PC or VM | 0.5 |
+
+M3, M4, M5 and M6 are independent once M2 lands; they can run in any order or in parallel.
+
+## Where every inventory row goes
+
+- **M1:** P01-01, P01-02, P01-03, P01-04, P01-05, P01-06, P01-07, P01-08, P01-09, P01-10, P01-11, P01-12, P01-13, P01-14, P01-15, P01-16, P01-17, P01-20, P02-13, P02-15, P02-17, P02-18, P03-01, P03-02, P03-03, P03-04, P03-05, P03-06, P03-07, P03-32, P04-01, P04-04, P04-05, P04-06, P04-07, P04-08, P06-06, P06-09, P06-10, P06-11, P13-04, P13-05, P13-07, P13-08, PX-01, PX-02, PX-28, PX-29, PX-30, PX-31, PX-33, PX-34, PX-35, PX-36, PX-37, PX-38, PX-39, PX-40, PX-41, PX-42, PX-43, PX-44, PX-45, PX-46, PX-47, PX-48, PX-49, PX-50, PX-51, PX-52, PX-53, PX-54, PX-55, PX-56, PX-57, PX-58, PX-59, PX-60, PX-61, PX-62, PX-63, PX-64, PN-01, PN-02, PN-03, PN-04, PN-12
+- **M2:** P01-19, P02-01, P02-02, P02-03, P02-04, P02-05, P02-06, P02-07, P02-08, P02-09, P02-10, P02-11, P02-12, P02-14, P02-16, P02-19, P02-20, P02-21, P03-08, P03-09, P03-10, P03-11, P03-12, P03-13, P03-14, P03-15, P03-16, P03-17, P03-18, P03-19, P03-20, P03-21, P03-22, P03-23, P03-24, P03-25, P03-26, P03-27, P03-28, P03-29, P03-30, P03-31, P03-33, P04-02, P04-03, P04-09, P04-10, P04-11, P04-12, P04-13, P04-14, P04-15, P04-16, P05-01, P05-02, P05-03, P05-04, P05-05, P05-06, P05-07, P05-08, P05-09, P05-10, P05-11, P05-12, P05-13, P05-14, P05-15, P05-16, P05-17, P14-08, P14-09, P14-10, P14-11, PX-05, PX-06, PX-07, PX-08, PX-09, PX-10, PX-11, PX-12, PX-14, PX-15, PX-16, PX-17, PX-18, PX-19, PX-20, PX-21, PX-22, PX-23, PX-24, PX-25, PX-32, PX-65, PN-05
+- **M3:** P01-18, P06-01, P06-02, P06-03, P06-04, P06-05, P06-07, P06-08, P06-12, P07-01, P07-02, P07-03, P07-04, P07-05, P07-06, P07-07, P07-08, P07-09, P07-10, P08-01, P08-02, P08-03, P08-04, P08-05, P08-06, P08-07, P08-08, P08-09, P10-01, P10-02, P10-03, P10-04, PN-07, PN-10, PN-11
+- **M4:** P09-01, P09-02, P09-03, P09-04, P09-05, P09-06, P09-07, P09-08, P09-09, P09-10, P09-11, P09-12, P09-13, P09-14, P09-15, P09-16, P09-17, P09-18, P09-19, P09-20, P09-21, P09-22, P09-23, P09-24, P09-25, P09-26, P09-27, P09-28, P09-29, P09-30, P09-31, P09-32, P09-33, P09-34, P09-35, P09-36, P09-37, P09-38, P09-39, P09-40, PN-14
+- **M5:** P11-01, P11-02, P11-03, P11-04, P11-05, P11-06, P11-07, P11-08, P11-09, P11-10, P11-11, P11-12, P11-13, P11-14, P11-15, P11-16, P11-17, P11-18, P11-19, P11-20, P11-21, P11-22, P11-23, P11-24, P11-25, P12-01, P12-02, P12-03, P12-04, P12-05, P12-06, P12-07, P12-08, P12-09, P14-13
+- **M6:** none (a new feature with no v0.4.2 rows; spec §7 is its checklist)
+- **M7:** P13-01, P13-02, P13-03, P13-06, P13-09, P13-10, P13-12, P14-01, P14-02, P14-03, P14-04, P14-05, P14-06, P14-07, P14-12, PX-03, PX-26, PN-06, PN-08, PN-09, PN-13
+- **0.6 (Windows):** P13-11, PN-21, PN-22, PN-23, PN-24, PN-25, PN-26, PN-27, PN-28
+- **Stays on Electron (macOS):** PN-16, PN-17, PN-18, PN-19, PN-20
+- **Not carried (dev-only, dead, or Electron-internal):** PX-04, PX-13, PX-27, PN-15
+
+Some rows carry a macOS or Windows part as well as Linux, e.g. P03-01's default hotkeys, P13-11's tray, PN-28's keyring. Their Linux part lands in the milestone above; the Windows part is rechecked in 0.6.
+
+## Changed on purpose (each row is ticked as "replaced" when the change lands)
+
+| Rows | v0.4.2 | 0.5 | Basis |
+|---|---|---|---|
+| P02-05, P02-06, P02-07, P02-08 | A chip row with whole-history counts; Tab cycles types | Filter tokens in the search box, Ctrl+P type menu, Backspace removes the last token, All / Favourites / Codes segmented control. The count shows only on the active filter and in the placeholder | Spec §10 (owner) |
+| P03-21, P03-22, P03-25 | Wordmark, chips and three icons in the header; caps type badge on cards | No wordmark. Header carries search, segments, incognito and settings. The colour picker moves to Ctrl+K. Code shows its guessed language as one dim lowercase word | Spec §6 (owner) |
+| P03-24, P14-09 | Footer key-hint legend | The action bar (primary, one type-specific secondary, "Actions Ctrl K"). The shortcuts sheet (P14-08) stays | Spec §10 (owner) |
+| P04-03 | Shift+Enter = Ctrl+Shift+V for terminals | Shift+Enter = paste as plain text. Terminals still get Ctrl+Shift+V automatically (P04-04). "Paste with Ctrl+Shift+V" stays reachable in Ctrl+K **[my call]** | Spec §10 (owner) |
+| PX-17, PX-18, PX-20, single-letter keys in P02/P04/P05 | Ctrl+P opens Pair. Letters F, P, E, O, M, N, I act when search isn't focused | Typing always searches. Every letter action moves to a chord or Ctrl+K, and none is removed. Pair is in Ctrl+K and the footer. Keymap per the brief §5 **[my call]** | Spec §10 (owner) |
+| P03-26 | Hover quick bar with five buttons | Actions show on hover or selection in the action bar, per the M0 mockups; same five actions | Spec §6 (owner) |
+| P14-07, PX-57 | The crash-report choice is saved but never read back, so it resets to on | Read it back and keep the user's choice | Spec §4.1 part 14 (owner) |
+| P12-07 | The transfer "failed" state is never sent | Send it, alongside sync's visible delivery failure | Spec §10 (owner) |
+| P09-25 | An undecryptable secret shows "------" | "Needs re-import" | Spec §5.2 |
+| Empty-state text in P12 | Says 100 MB | Says 10 MB, the real cap | Bug |
+
+## Spec wording corrected to match v0.4.2 (parity wins) **[my call]**
+
+The inventory found four places where spec §4.1 describes more than v0.4.2 does. Parity means matching the code, so 0.5 matches v0.4.2 and the spec text is corrected:
+- **P01-13:** local copies never become `file` clips; files arrive only from the phone.
+- **P04-02:** a click selects; Enter (or a double-click on codes) pastes.
+- **P08-07:** link previews fetch the title and favicon, never `og:image`.
+- **P03-09:** four layouts are selectable; Vertical is what the panel becomes when docked left or right.
+
+## Rows to watch (the inventory's "most at risk")
+
+- **P03-08:** the panel keeps its view, search, filters and selection between opens. M1's memory release unmounts the panel, so M2 must hold that state outside the widget tree.
+- **P09-08 and P09-09:** a code written to the clipboard is never captured, and the clipboard is cleared only if it still holds that code. M4 uses `ClipboardWatcher.ignoreText` (plan 1, Task 5).
+- **P01-17, P02-01, P02-15:**
+  - re-copying doesn't reorder history;
+  - the panel lists at most 500;
+  - pins don't protect from pruning.
+- **P11-02, P11-08 to P11-10, P11-12, P11-19, P11-21:** sync wire details. M5 replays the same scripts against Electron v0.4.2 first.
+- **PX-03, PX-10 to PX-12, PN-09:**
+  - the `clippy.desktop` id;
+  - `gtk-launch clippy`;
+  - the legacy-binding purge with its 500 ms re-arm.
+
+  The Flutter package must install the same desktop-file id.
+
+## D-Bus contract additions (additive only)
+
+Spec §5.1 promises the same extension and contract for 0.4.x and 0.5. Each addition below has to keep that true.
+
+- **M6 adds `io.clippy.App.TakeScreenshot()`** for the top-bar menu's "Take screenshot…".
+  - **Effect on old apps:** Electron 0.4.x answers UnknownMethod, so the extension shows the item only when the app's introspection lists the method.
+  - **Effect on tests:** plan 1's "exactly the v0.4.2 methods" test gains this name in M6.
+
+## Not planned for 0.5 (ideas)
+
+- **A voice assistant that finds and opens files** ("where's the DevFest file I downloaded?"). The owner raised it on 2026-11-06. It's a separate project with its own design:
+  - **Memory:** speech recognition and a language model are heavy, so it would need to run only on demand.
+  - **Privacy:** it may need a cloud service, against Clippy's no-cloud promise.
+  - **Indexing:** GNOME's file index (LocalSearch) already covers Downloads.
+
+  A typed "find file" in Ctrl+K could come first.
+- **Owner's answer, 2026-11-06:** sending questions (and voice) to an online AI such as Claude is fine. That settles the privacy fork; the design comes after 0.5.
+- **From the survey's "later" list:** OCR, paste-next stack, time-based retention, encryption at rest, sound off by default, the Flathub name clash.
