@@ -6,6 +6,7 @@ import '../data/settings_store.dart';
 import '../ui/theme_choice.dart';
 import '../ui/tokens.dart';
 import '../app/incognito.dart';
+import '../codes/add_code_view.dart';
 import '../codes/codes_controller.dart';
 import '../codes/codes_view.dart';
 import 'cards/clip_card.dart' show cardHeight;
@@ -238,7 +239,7 @@ class PanelViewState extends State<PanelView> {
                 menu: _openMenu,
                 searchFocused: () => searchFocus.hasPrimaryFocus,
                 caretAtEnd: () => search.selection.baseOffset < 0 || search.selection.baseOffset >= search.text.length,
-                enabled: !editing && !colour && overlay is! Palette,
+                enabled: !editing && !colour && !m.isCodesScreen && overlay is! Palette,
                 codes: widget.codes,
                 searchHasSelection: () => !search.selection.isCollapsed,
                 child: Stack(children: [
@@ -248,7 +249,7 @@ class PanelViewState extends State<PanelView> {
                     on: widget.on,
                     search: search,
                     focus: searchFocus,
-                    readOnly: editing || colour,
+                    readOnly: editing || colour || m.isCodesScreen,
                     vertical: vertical,
                     incognito: _paused),
                 if (_paused && !editing) IncognitoBanner(incognito: widget.incognito!),
@@ -260,7 +261,9 @@ class PanelViewState extends State<PanelView> {
                           db: widget.db,
                           pasteNew: (id) => widget.on.paste(id, PasteMode.normal),
                         )
-                      : inCodes
+                      : m.view == PanelScreen.codesAdd && widget.codes != null
+                          ? AddCodeView(controller: widget.codes!)
+                          : inCodes
                           ? CodesView(controller: widget.codes!)
                           : colourClip != null
                           ? ColourDetail(key: ValueKey(colourClip.id), model: m, clip: colourClip, on: widget.on)

@@ -11,7 +11,7 @@ import 'clip_meta.dart' show parseCssColor;
 
 enum PanelTab { all, favourites, codes }
 
-enum PanelScreen { list, edit, settings, colour }
+enum PanelScreen { list, edit, settings, colour, codesAdd, codesImport, codesManage }
 
 /// What floats over the panel. All of these close when it hides (plan 2a,
 /// Call 17).
@@ -375,6 +375,10 @@ class PanelModel extends ChangeNotifier {
       closeColour();
       return EscapeResult.leftView;
     }
+    if (isCodesScreen) {
+      closeCodesScreen();
+      return EscapeResult.leftView;
+    }
     if (_chosen.isNotEmpty) {
       clearChosen();
       return EscapeResult.cleared;
@@ -424,6 +428,27 @@ class PanelModel extends ChangeNotifier {
   void closeSettings() {
     if (_view != PanelScreen.settings) return;
     _view = PanelScreen.list;
+    _changed();
+  }
+
+  bool _codesFromSettings = false;
+
+  bool get isCodesScreen =>
+      _view == PanelScreen.codesAdd || _view == PanelScreen.codesImport || _view == PanelScreen.codesManage;
+
+  /// Add, Import or Manage (P09-19, P09-26, P09-35); opened from Settings,
+  /// they go back there (P09-37).
+  void openCodesScreen(PanelScreen s, {bool fromSettings = false}) {
+    _overlay = null;
+    _codesFromSettings = fromSettings;
+    _view = s;
+    if (!fromSettings) _tab = PanelTab.codes;
+    _changed();
+  }
+
+  void closeCodesScreen() {
+    if (!isCodesScreen) return;
+    _view = _codesFromSettings ? PanelScreen.settings : PanelScreen.list;
     _changed();
   }
 
