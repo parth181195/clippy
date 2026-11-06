@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../data/clip.dart';
 import '../data/clippy_db.dart';
@@ -13,6 +12,7 @@ import 'cards/clip_card.dart';
 import 'cards/stage.dart';
 import 'panel_callbacks.dart';
 import 'panel_model.dart';
+import 'layouts/interactions.dart';
 import 'layouts/layout.dart';
 import 'strip_layout.dart';
 
@@ -92,37 +92,9 @@ class _StripState extends State<Strip> {
     if (to != p.pixels) widget.controller.jumpTo(to.clamp(0, p.maxScrollExtent));
   }
 
-  void _wheel(PointerSignalEvent e) {
-    if (e is! PointerScrollEvent || e.scrollDelta.dy == 0 || e.scrollDelta.dx != 0) return;
-    GestureBinding.instance.pointerSignalResolver.register(e, (event) {
-      final p = widget.controller.position;
-      final dy = (event as PointerScrollEvent).scrollDelta.dy;
-      widget.controller.jumpTo((p.pixels + dy * 2).clamp(0, p.maxScrollExtent));
-    });
-  }
+  void _wheel(PointerSignalEvent e) => scrollSideways(widget.controller, e);
 
-  void _click(int id) {
-    final keys = HardwareKeyboard.instance;
-    if (keys.isControlPressed) {
-      m.toggleChosen(id);
-    } else if (keys.isShiftPressed) {
-      m.chooseRangeTo(id);
-    } else {
-      if (m.multi) m.clearChosen();
-      m.select(id);
-    }
-  }
-
-  ClipCardActions _actions(ClipSummary c) {
-    final send = widget.on.send;
-    return ClipCardActions(
-      onSend: send == null ? null : () => send(c.id),
-      onFavourite: () => m.toggleFavourite(c.id),
-      onPin: () => m.togglePin(c.id),
-      onEdit: () => m.startEdit(c.id),
-      onDelete: () => m.delete(c.id),
-    );
-  }
+  ClipCardActions _actions(ClipSummary c) => cardActions(m, widget.on, c);
 
   StageActions _stageActions(ClipSummary c) {
     final s = stageSecondaryFor(c.type);
@@ -186,11 +158,8 @@ class _StripState extends State<Strip> {
             return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: () => _click(clip.id),
-                onSecondaryTapUp: (d) {
-                  if (!m.multi) m.select(clip.id);
-                  m.openOverlay(ContextMenu(clipId: clip.id, at: d.globalPosition));
-                },
+                onTap: () => clickClip(m, clip.id),
+                onSecondaryTapUp: (d) => openClipMenu(m, clip.id, d.globalPosition),
                 child: item,
               ),
               if (i < clips.length - 1) const SizedBox(width: cardGap),
@@ -207,7 +176,7 @@ class _StripState extends State<Strip> {
             ]);
           },
         )),
-        _ScrollThumb(metrics: _metrics, panelWidth: widget.panelWidth),
+        StripScrollThumb(metrics: _metrics, panelWidth: widget.panelWidth),
       ]),
     );
   }
@@ -215,8 +184,8 @@ class _StripState extends State<Strip> {
 
 /// The 3 px horizontal thumb under the strip (X§2.5), shown only when the
 /// strip overflows.
-class _ScrollThumb extends StatelessWidget {
-  const _ScrollThumb({required this.metrics, required this.panelWidth});
+class StripScrollThumb extends StatelessWidget {
+  const StripScrollThumb({super.key, required this.metrics, required this.panelWidth});
   final ValueListenable<ScrollMetrics?> metrics;
   final double panelWidth;
 
@@ -248,4 +217,14 @@ class _ScrollThumb extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The vertical wheel scrolls a horizontal strip sideways, at 2× (P03-31).
+void scrollSideways(ScrollController c, PointerSignalEvent e) {
+  if (e is! PointerScrollEvent || e.scrollDelta.dy == 0 || e.scrollDelta.dx != 0 || !c.hasClients) return;
+  GestureBinding.instance.pointerSignalResolver.register(e, (event) {
+    final p = c.position;
+    final dy = (event as PointerScrollEvent).scrollDelta.dy;
+    c.jumpTo((p.pixels + dy * 2).clamp(0, p.maxScrollExtent));
+  });
 }

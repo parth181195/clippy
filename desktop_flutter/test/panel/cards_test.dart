@@ -264,4 +264,14 @@ void main() {
     await pump(t, stage(clip('a\r\nb', type: ContentType.code)));
     expect(t.takeException(), isNull);
   });
+
+  // Mosaic (X§3.2.1, §3.3): the selected card shows the ring, the hover bar,
+  // and no hint digit.
+  testWidgets('a selected Mosaic card has the ring and the bar, and no hint', (t) async {
+    await pump(t, ClipCard(db: db, clip: clip('sel'), query: '', hint: 4, selected: true, bandHeight: 40, height: 131,
+        actions: actions(), now: now));
+    expect(find.byKey(const ValueKey('chosen-ring')), findsOneWidget);
+    expect(find.byKey(const ValueKey('hover-bar')), findsOneWidget);
+    expect(find.text('4'), findsNothing);
+  });
 }

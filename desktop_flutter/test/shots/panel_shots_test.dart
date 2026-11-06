@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:clippy_desktop/actions/run_action.dart';
 import 'package:clippy_desktop/data/clip.dart';
 import 'package:clippy_desktop/data/clippy_db.dart';
+import 'package:clippy_desktop/data/settings_store.dart';
 import 'package:clippy_desktop/panel/panel_model.dart';
 import 'package:clippy_desktop/panel/panel_view.dart';
 import 'package:clippy_desktop/ui/tokens.dart';
@@ -39,7 +40,7 @@ void main() {
     }
   }
 
-  Widget panel({bool tips = false, ClippyColors? colors}) => MaterialApp(
+  Widget panel({bool tips = false, ClippyColors? colors, SettingsStore? store}) => MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: clippyTheme(colors ?? ClippyColors.oled()),
         home: Scaffold(
@@ -50,6 +51,7 @@ void main() {
             panelChord: 'Ctrl+Alt+Shift+V',
             pasteLastChord: 'Ctrl+Alt+V',
             showTips: tips,
+            settings: store,
             on: PanelCallbacks(paste: (_, _) {}, hide: () {}, open: (_) {}, copyOnly: (_) {}, incognito: () {},
                 settings: () {}, send: (_) {}, sendLabel: 'Send to Pixel 8',
                 runAction: (_, _) async => const ActionOk()),
@@ -167,6 +169,17 @@ void main() {
       seedShotHistory(db);
       model.refresh();
       await shoot(t, panel(colors: colors), const Size(1920, 380), name, settle: () => decode(t));
+    }, skip: shotsSkip != null);
+  }
+
+  for (final layout in ['mosaic', 'sectioned', 'spotlight']) {
+    testWidgets('panel-$layout: B1 as $layout', (t) async {
+      seedShotHistory(db);
+      final store = SettingsStore(db);
+      await t.runAsync(() => store.update((s) => s.copyWith(layout: layout, theme: 'oled')));
+      model.refresh();
+      model.select(model.clips[3].id);
+      await shoot(t, panel(store: store), const Size(1920, 380), 'panel-$layout', settle: () => decode(t));
     }, skip: shotsSkip != null);
   }
 }

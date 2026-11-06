@@ -34,9 +34,22 @@ class ClipCard extends StatefulWidget {
     this.now,
     this.height = cardHeight,
     this.density = Density.comfortable,
+    this.bandHeight = 48,
+    this.width,
+    this.selected = false,
   });
 
   final Density density;
+
+  /// Mosaic: a 40 px band with a 20 px tile and 44 px emoji (X§3.3).
+  final double bandHeight;
+
+  /// Mosaic: the column's width rather than the card's own.
+  final double? width;
+
+  /// Mosaic has no stage: the selected card gets the ring, and an image's
+  /// band adds its size.
+  final bool selected;
 
   final ClippyDb db;
   final ClipSummary clip;
@@ -70,8 +83,8 @@ class _ClipCardState extends State<ClipCard> {
     final c = ClippyColors.of(context);
     final clip = widget.clip;
     final hovered = widget.hovered || _pointer;
-    final width = cardWidth(clip, density: widget.density);
-    final bar = hovered && !widget.multi && !widget.chosen && widget.order == null;
+    final width = widget.width ?? cardWidth(clip, density: widget.density);
+    final bar = (hovered || widget.selected) && !widget.multi && !widget.chosen && widget.order == null;
     return MouseRegion(
       onEnter: (_) => setState(() => _pointer = true),
       onExit: (_) => setState(() => _pointer = false),
@@ -88,15 +101,21 @@ class _ClipCardState extends State<ClipCard> {
                 border: Border.all(color: c.ink(hovered ? 0.32 : 0.06)),
               ),
               child: Column(children: [
-                Band(clip: clip, hint: hovered ? null : widget.hint, now: widget.now ?? DateTime.now()),
+                Band(
+                  clip: clip,
+                  hint: hovered || widget.selected ? null : widget.hint,
+                  now: widget.now ?? DateTime.now(),
+                  height: widget.bandHeight,
+                  size: widget.selected && clip.type == ContentType.image ? widget.db.imageSize(clip.id) : null,
+                ),
                 Expanded(
                   child: CardBody(db: widget.db, clip: clip, query: widget.query, width: width,
-                      height: widget.height - bandHeight),
+                      height: widget.height - widget.bandHeight, emojiSize: widget.bandHeight < 48 ? 44 : 72),
                 ),
               ]),
             ),
           ),
-          if (widget.chosen) const ChosenRing(),
+          if (widget.chosen || widget.selected) const ChosenRing(),
           if (bar) Positioned(right: 8, bottom: 8, child: HoverBar(clip: clip, actions: widget.actions)),
           if (widget.order != null)
             Positioned(
@@ -143,10 +162,14 @@ class ChosenRing extends StatelessWidget {
 /// The band (X§3.2.1): the source in the app's colour, the time and the
 /// code language, the favourite star, the Ctrl hint and the app tile.
 class Band extends StatelessWidget {
-  const Band({super.key, required this.clip, required this.hint, required this.now});
+  const Band({super.key, required this.clip, required this.hint, required this.now, this.height = bandHeight, this.size});
   final ClipSummary clip;
   final int? hint;
   final DateTime now;
+  final double height;
+
+  /// An image's size, shown when it's selected in Mosaic (X§3.3).
+  final ({int width, int height})? size;
 
   @override
   Widget build(BuildContext context) {
@@ -158,10 +181,11 @@ class Band extends StatelessWidget {
     final sub = [
       if (phone != null || mark != null) time,
       if (clip.type == ContentType.code) ?codeLanguage(clip.preview),
+      if (size case final s?) '${s.width} × ${s.height}',
     ].join(' · ');
     final tint = mark == null ? Color.alphaBlend(c.ink(0.07), c.card) : mixOklch(mark.color, c.card, c.bm);
     return Container(
-      height: bandHeight,
+      height: height,
       color: tint,
       padding: const EdgeInsets.only(left: 12, right: 10),
       child: Row(children: [
@@ -187,7 +211,7 @@ class Band extends StatelessWidget {
         ],
         if (mark != null) ...[
           const SizedBox(width: 8),
-          AppTile(mark: mark, size: 24),
+          AppTile(mark: mark, size: height < 48 ? 20 : 24),
         ],
         if (phone != null) ...[
           const SizedBox(width: 8),

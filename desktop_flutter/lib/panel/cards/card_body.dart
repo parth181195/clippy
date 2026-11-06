@@ -12,7 +12,10 @@ import 'highlight.dart';
 /// is the body's height (224 in Cards).
 class CardBody extends StatelessWidget {
   const CardBody({super.key, required this.db, required this.clip, required this.query, required this.width,
-      required this.height});
+      required this.height, this.emojiSize = 72});
+
+  /// 72 in Cards, 44 in Mosaic (X§3.3).
+  final double emojiSize;
 
   final ClippyDb db;
   final ClipSummary clip;
@@ -28,7 +31,7 @@ class CardBody extends StatelessWidget {
       ContentType.color => _colour(c),
       ContentType.emoji => Center(
           child: Text(clip.preview.trim(),
-              maxLines: 1, style: const TextStyle(fontSize: 72, height: 1, fontFamilyFallback: ['Noto Color Emoji']))),
+              maxLines: 1, style: TextStyle(fontSize: emojiSize, height: 1, fontFamilyFallback: const ['Noto Color Emoji']))),
       ContentType.code => _padded(_code(c)),
       ContentType.link => _padded(_link(c, match)),
       ContentType.file => _padded(_file(c)),
@@ -90,16 +93,21 @@ class CardBody extends StatelessWidget {
     ]);
   }
 
-  Widget _file(ClippyColors c) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        GlyphIcon(Glyph.file, size: 28, color: c.ink(c.t2)),
-        const SizedBox(height: 10),
+  // The name takes the lines the card has room for: 1 to 3 (X§4); a small
+  // Mosaic card drops the glyph too.
+  Widget _file(ClippyColors c) {
+    final roomy = height >= 160;
+    final lines = ((height - 24 - (roomy ? 38 : 0) - 20) / 21).floor().clamp(1, 3);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (roomy) ...[GlyphIcon(Glyph.file, size: 28, color: c.ink(c.t2)), const SizedBox(height: 10)],
         Text(clip.preview,
-            maxLines: 3,
+            maxLines: lines,
             overflow: TextOverflow.ellipsis,
             style: ClippyText.sans(15, height: 21, weight: FontWeight.w500, color: c.fg)),
         const SizedBox(height: 4),
         Text(fileLabel(clip.byteSize, clip.mime, clip.preview), style: ClippyText.sans(12, tabular: true, color: c.ink(c.t3))),
       ]);
+  }
 
   Widget _colour(ClippyColors c) {
     final colour = parseCssColor(clip.preview);

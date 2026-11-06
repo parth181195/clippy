@@ -6,6 +6,7 @@ import '../data/settings_store.dart';
 import '../ui/theme_choice.dart';
 import '../ui/tokens.dart';
 import 'layouts/layout.dart';
+import 'layouts/mosaic.dart';
 import '../paste/paste_service.dart';
 import 'footer.dart';
 import 'edit_view.dart';
@@ -145,7 +146,9 @@ class PanelViewState extends State<PanelView> {
     final layout = layoutFor(s);
     final density = densityFrom(s.density);
     final Widget body = switch (layout) {
-      // Mosaic, Sectioned, Spotlight and Vertical land in plan 2b Tasks 6-9.
+      PanelLayout.mosaic =>
+        Mosaic(model: m, db: widget.db, controller: widget.controller, on: widget.on, density: density),
+      // Sectioned, Spotlight and Vertical land in plan 2b Tasks 7-9.
       _ => Strip(model: m, db: widget.db, controller: widget.controller, on: widget.on, panelWidth: box.maxWidth,
           density: density),
     };
@@ -154,7 +157,9 @@ class PanelViewState extends State<PanelView> {
 
   Widget _panel(BuildContext context, BoxConstraints box, Settings s) {
             final editing = m.view == PanelScreen.edit;
-            final stageShowing = !editing && !m.multi && m.selected != null;
+            // Only Cards has the stage; elsewhere the footer carries the actions.
+            final stageShowing =
+                layoutFor(s) == PanelLayout.cards && !editing && !m.multi && m.selected != null;
             final overlay = m.overlay;
             return PanelKeys(
                 model: m,
