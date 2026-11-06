@@ -87,6 +87,22 @@ Spec §5.1 promises the same extension and contract for 0.4.x and 0.5. Each addi
   - **Effect on old apps:** Electron 0.4.x answers UnknownMethod, so the extension shows the item only when the app's introspection lists the method.
   - **Effect on tests:** plan 1's "exactly the v0.4.2 methods" test gains this name in M6.
 
+## Carried from plan 1's final review (deferred minors)
+
+Each lands in the milestone named; its plan must include it.
+
+| Finding | Milestone |
+|---|---|
+| Holding Enter pastes more than once (key-repeat reaches the paste) | M2 |
+| Paste takes ~620 ms Enter → chord vs ~320 ms in Electron: overlap the clipboard write with the memory release | M2 |
+| Calls between claiming `io.clippy.App` and exporting the object fail; export first or queue (main.dart) | M2 |
+| An image already on the clipboard at launch is never captured (v0.4.2's first poll did) | M2 |
+| Reads queue without limit and have no timeout; an xclip-style INCR owner stalls the queue up to GTK's 30 s | M3 |
+| Ownership is checked once per read, not again before the image read; native readText/readImage should return null while owned | M3 |
+| Screenshots are re-encoded on the GTK main thread and hashed twice in Dart | M6 |
+| paste.sh's "own write not captured" check can't fail (dedupe keeps the count at 1): paste an image with a different encoder | M2 |
+| Three wrong comments: clipboard_channel.cc (same-owner re-own), session.sh and the Task 4 note (mutter bridging, unverified) | M2 |
+
 ## Not planned for 0.5 (ideas)
 
 - **From the survey's "later" list:** OCR, paste-next stack, time-based retention, encryption at rest, sound off by default, the Flathub name clash.
