@@ -15,8 +15,8 @@ Each milestone gets its own plan, written when the one before it lands, so it ca
 |---|---|---|---|
 | M0 | **Mockups** in Claude Design, from the brief | Approved frames for every surface | Owner review |
 | M1 | **Foundation**: [plan 1](2026-11-06-flutter-desktop-01-foundation.md) | Capture into the existing DB, the D-Bus contract, the panel on the pointer's monitor, a bare strip, paste, and the memory gate | — |
-| M2a | **The panel, v2** | Cards with the stage, search with tokens, favourites/pins/delete, paste modes, preview/edit/colour detail, multi-select, the Ctrl+K palette, right-click menu, footer, toasts, empty states, onboarding, shortcuts sheet | M0 (Panel v2), M1 |
-| M2b | **Layouts, themes and Settings** | Mosaic, Sectioned, Spotlight and Vertical; themes, accent, density, position, translucency; Settings (designed by Claude in v2's style), Shortcuts with GNOME binding upkeep, custom actions | M2a |
+| M2a | **The panel, v2** | Cards with the stage, search with type tokens, favourites/pins/delete, paste modes, edit before paste, multi-select, the Ctrl+K palette and right-click menu (running custom actions), footer, toasts, empty states, onboarding tips, shortcuts sheet. Colour detail is M3 | M0 (Panel v2), M1 |
+| M2b | **Layouts, themes and Settings** | Mosaic, Sectioned, Spotlight and Vertical; themes, accent, density, position, translucency; Settings (designed by Claude in v2's style), Shortcuts with GNOME binding upkeep, editing custom actions | M2a |
 | M3 | **Privacy, colour, links, sound** | Incognito, exclusions UI, masked secrets, screen-share, colour detail and picker, link previews, sound and notifications | M2 |
 | M4 | **Two-factor codes** | Every 2FA capability, safeStorage-compatible secrets, Ente import | M2 |
 | M5 | **Pairing, sync, file transfer** | Wire-compatible sync with phone 0.3.1 and `mobile/` 0.4.0, visible delivery failure, secrets never sync | M2 |
@@ -29,11 +29,11 @@ M3, M4, M5 and M6 are independent once M2 lands; they can run in any order or in
 ## Where every inventory row goes
 
 - **M1:** P01-01, P01-02, P01-03, P01-04, P01-05, P01-06, P01-07, P01-08, P01-09, P01-10, P01-11, P01-12, P01-13, P01-14, P01-15, P01-16, P01-17, P01-20, P02-13, P02-15, P02-17, P02-18, P03-01, P03-02, P03-03, P03-04, P03-05, P03-06, P03-07, P03-32, P04-01, P04-04, P04-05, P04-06, P04-07, P04-08, P06-06, P06-09, P06-10, P06-11, P13-04, P13-05, P13-07, P13-08, PX-01, PX-02, PX-28, PX-29, PX-30, PX-31, PX-33, PX-34, PX-35, PX-36, PX-37, PX-38, PX-39, PX-40, PX-41, PX-42, PX-43, PX-44, PX-45, PX-46, PX-47, PX-48, PX-49, PX-50, PX-51, PX-52, PX-53, PX-54, PX-55, PX-56, PX-57, PX-58, PX-59, PX-60, PX-61, PX-62, PX-63, PX-64, PN-01, PN-02, PN-03, PN-04, PN-12
-- **M2a:** P01-19, P02-01, P02-02, P02-03, P02-04, P02-05, P02-06, P02-07, P02-08, P02-09, P02-10, P02-11, P02-12, P02-14, P02-16, P02-20, P02-21, P03-08, P03-10, P03-21, P03-22, P03-23, P03-24, P03-25, P03-26, P03-27, P03-28, P03-29, P03-30, P03-31, P03-33, P04-02, P04-03, P04-09, P04-10, P04-11, P04-12, P04-13, P04-14, P04-15, P04-16, P05-01, P05-02, P05-03, P05-04, P05-05, P05-06, P05-07, P05-08, P05-09, P05-10, P05-11, P05-12, P05-13, P05-14, P05-15, P05-16, P05-17, P14-08, P14-09, P14-10, P14-11, PX-15, PX-16, PX-17, PX-18, PX-19, PX-20, PX-21, PX-25, PX-32, PX-65
-- **M2b:** P02-19, P03-09, P03-11, P03-12, P03-13, P03-14, P03-15, P03-16, P03-17, P03-18, P03-19, P03-20, PX-05, PX-06, PX-07, PX-08, PX-09, PX-10, PX-11, PX-12, PX-14, PX-22, PX-23, PX-24, PN-05
+- **M2a:** P01-19, P02-01, P02-02, P02-03, P02-04, P02-05, P02-06, P02-07, P02-08, P02-09, P02-10, P02-11, P02-12, P02-14, P02-16, P02-20, P02-21, P03-08, P03-10, P03-21, P03-22, P03-23, P03-24, P03-25, P03-26, P03-27, P03-28, P03-29, P03-30, P03-31, P03-33, P04-02, P04-03, P04-09, P04-10, P04-11, P04-12, P04-13, P04-14, P04-16, P05-01, P05-02, P05-03, P05-04, P05-05, P05-06, P05-07, P05-08, P05-09, P05-10, P05-11, P05-12, P05-13, P05-14, P05-15, P05-16, P05-17, P14-08, P14-09, P14-10, P14-11, PX-15, PX-16, PX-18, PX-19, PX-20, PX-21, PX-25, PX-32, PX-65
+- **M2b:** P02-19, P03-09, P03-11, P03-12, P03-13, P03-14, P03-15, P03-16, P03-17, P03-18, P03-19, P03-20, PX-05, PX-06, PX-07, PX-08, PX-09, PX-10, PX-11, PX-12, PX-14, PX-22, PX-23, PX-24, PN-05, PX-17
 - **M3:** P01-18, P06-01, P06-02, P06-03, P06-04, P06-05, P06-07, P06-08, P06-12, P07-01, P07-02, P07-03, P07-04, P07-05, P07-06, P07-07, P07-08, P07-09, P07-10, P08-01, P08-02, P08-03, P08-04, P08-05, P08-06, P08-07, P08-08, P08-09, P10-01, P10-02, P10-03, P10-04, PN-07, PN-10, PN-11
 - **M4:** P09-01, P09-02, P09-03, P09-04, P09-05, P09-06, P09-07, P09-08, P09-09, P09-10, P09-11, P09-12, P09-13, P09-14, P09-15, P09-16, P09-17, P09-18, P09-19, P09-20, P09-21, P09-22, P09-23, P09-24, P09-25, P09-26, P09-27, P09-28, P09-29, P09-30, P09-31, P09-32, P09-33, P09-34, P09-35, P09-36, P09-37, P09-38, P09-39, P09-40, PN-14
-- **M5:** P11-01, P11-02, P11-03, P11-04, P11-05, P11-06, P11-07, P11-08, P11-09, P11-10, P11-11, P11-12, P11-13, P11-14, P11-15, P11-16, P11-17, P11-18, P11-19, P11-20, P11-21, P11-22, P11-23, P11-24, P11-25, P12-01, P12-02, P12-03, P12-04, P12-05, P12-06, P12-07, P12-08, P12-09, P14-13
+- **M5:** P11-01, P11-02, P11-03, P11-04, P11-05, P11-06, P11-07, P11-08, P11-09, P11-10, P11-11, P11-12, P11-13, P11-14, P11-15, P11-16, P11-17, P11-18, P11-19, P11-20, P11-21, P11-22, P11-23, P11-24, P11-25, P12-01, P12-02, P12-03, P12-04, P12-05, P12-06, P12-07, P12-08, P12-09, P14-13, P04-15
 - **M6:** none (a new feature with no v0.4.2 rows; spec §7 is its checklist)
 - **M7:** P13-01, P13-02, P13-03, P13-06, P13-09, P13-10, P13-12, P14-01, P14-02, P14-03, P14-04, P14-05, P14-06, P14-07, P14-12, PX-03, PX-26, PN-06, PN-08, PN-09, PN-13
 - **0.6 (Windows):** P13-11, PN-21, PN-22, PN-23, PN-24, PN-25, PN-26, PN-27, PN-28
@@ -56,6 +56,23 @@ Some rows carry a macOS or Windows part as well as Linux, e.g. P03-01's default 
 | P12-07 | The transfer "failed" state is never sent | Send it, alongside sync's visible delivery failure | Spec §10 (owner) |
 | P09-25 | An undecryptable secret shows "------" | "Needs re-import" | Spec §5.2 |
 | Empty-state text in P12 | Says 100 MB | Says 10 MB, the real cap | Bug |
+| P02-10 | Footer count "N items" / "X of N" | The count is in the search placeholder ("Search 214 clips…") | Panel v2 (owner) |
+| P02-14 | Pinned label and top stripe | Pins are a leading group closed by a hairline; the hover bar's pin glyph shows the state | Panel v2 (owner) |
+| P02-16 | Deleting a pinned or favourite clip is refused silently | Refused with a toast that names Shift+Del **[my call]** | Brief §5 "a disabled action says why" |
+| P02-20 | "now", "Nm", "Nh", "Nd" | "Just now", "13 min ago", "3 h ago", "Yesterday", a weekday, then a date | Panel v2 (owner) |
+| P03-10 | Card widths 184/216/248 by density | A width per type, images by aspect (extract §3.2.1); density arrives with M2b | Panel v2 (owner) |
+| P03-23 | Sub-views swap the header for Back and a breadcrumb | Edit keeps the search header (S5) | Panel v2 (owner) |
+| P03-30 | Built-in icons for known apps | A letter tile in the app's colour, which also tints the card's band | Panel v2 (owner) |
+| P03-33 | Eight views | M2a has list and edit; settings (M2b), colour (M3), pair (M5) and the codes views (M4) arrive with their milestones | Roadmap order |
+| P04-10, P04-11 | Check circles on every card; a floating "N selected" bar | Order badges on the chosen cards; the footer becomes the multi-select bar | Panel v2 (owner) |
+| P05-03 | Badge, source, "copied X ago", counts, "Saving adds an edited copy…" | "13 min ago · you're editing a copy, and the original stays in history"; "2 lines · 184 characters" | Panel v2 (owner) |
+| P05-07 | Spell-check on for text | No spell-check: Flutter on Linux has no spell-check service **[my call]** | Platform |
+| P05-10 to P05-13, P05-15 | Image backdrop and browser crop; syntax colours; colour swatch + `rgb()`; 8 text lines | Images always contained; monochrome code with a 500-weight head word; the colour fills the card with its hex; 9 lines at 15/22 | Panel v2 (owner) |
+| P05-11 | Favicon and title when fetched | M2a draws the previews-off look (monogram, domain, path); M3 adds previews | Roadmap order |
+| P14-08 | Groups Clips, Select, Codes, Panel, Global | Find, Move and pick, Paste, Clip, Phone and codes, Everything else; the global chords join "Everything else" **[my call]** | Panel v2 (owner) |
+| P14-10, P14-11 | "Your clipboard history starts here…"; seven per-type empty states | First run, no results, nothing for this filter (S8–S10); the chord comes from settings | Panel v2 (owner) |
+| PX-19, PX-21 | List keys ignored while the search box has focus; Esc hides at once | Search always has focus and list keys always work; Esc clears the multi-selection, then the search and token, then hides | Panel v2 (owner) |
+| PX-65 | Badge, Btn, FilterChip, IconBtn, Kbd, Switch, Select… | v2's primitives: key hints, text and primary buttons, icon buttons with tooltips, popovers, dots; Switch and Select arrive with Settings (M2b) | Panel v2 (owner) |
 
 ## Spec wording corrected to match v0.4.2 (parity wins) **[my call]**
 
@@ -95,15 +112,15 @@ Each lands in the milestone named; its plan must include it.
 
 | Finding | Milestone |
 |---|---|
-| Holding Enter pastes more than once (key-repeat reaches the paste) | M2 |
-| Paste takes ~620 ms Enter → chord vs ~320 ms in Electron: overlap the clipboard write with the memory release | M2 |
-| Calls between claiming `io.clippy.App` and exporting the object fail; export first or queue (main.dart) | M2 |
-| An image already on the clipboard at launch is never captured (v0.4.2's first poll did) | M2 |
+| Holding Enter pastes more than once (key-repeat reaches the paste) | M2a |
+| Paste takes ~620 ms Enter → chord vs ~320 ms in Electron: overlap the clipboard write with the memory release | MM2a |
+| Calls between claiming `io.clippy.App` and exporting the object fail; export first or queue (main.dart) | MM2a |
+| An image already on the clipboard at launch is never captured (v0.4.2's first poll did) | MM2a |
 | Reads queue without limit and have no timeout; an xclip-style INCR owner stalls the queue up to GTK's 30 s | M3 |
 | Ownership is checked once per read, not again before the image read; native readText/readImage should return null while owned | M3 |
 | Screenshots are re-encoded on the GTK main thread and hashed twice in Dart | M6 |
-| paste.sh's "own write not captured" check can't fail (dedupe keeps the count at 1): paste an image with a different encoder | M2 |
-| Three wrong comments: clipboard_channel.cc (same-owner re-own), session.sh and the Task 4 note (mutter bridging, unverified) | M2 |
+| paste.sh's "own write not captured" check can't fail (dedupe keeps the count at 1): paste an image with a different encoder | MM2a |
+| Three wrong comments: clipboard_channel.cc (same-owner re-own), session.sh and the Task 4 note (mutter bridging, unverified) | MM2a |
 
 ## Not planned for 0.5 (ideas)
 
