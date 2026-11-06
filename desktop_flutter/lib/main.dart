@@ -19,6 +19,7 @@ import 'capture/thumbnail_backfill.dart';
 import 'capture/watcher.dart';
 import 'data/clippy_db.dart';
 import 'data/settings_store.dart';
+import 'shell/window_visual.dart';
 import 'panel/geometry.dart';
 import 'panel/mem_selftest.dart';
 import 'panel/panel_window.dart';
@@ -61,9 +62,19 @@ Future<void> main(List<String> argv) async {
   // 2. Open the database in place (spec §5.2). The memory self-test only ever
   //    opens its fixture copy, never the real one (Review Focus 5).
   final selftest = args.memSelftest;
-  final db = ClippyDb.open(selftest != null ? p.join(selftest, 'clippy.db') : ClippyDb.defaultPath());
+  final dbPath = selftest != null ? p.join(selftest, 'clippy.db') : ClippyDb.defaultPath();
+  final db = ClippyDb.open(dbPath);
   // Live settings: Settings edits them, and what reads them below sees the change.
   final settings = SettingsStore(db);
+  // Translucency is chosen before the window exists: keep the runner's marker
+  // in step (plan 2b Call 10).
+  syncTranslucencyMarker(dbPath, settings.value);
+  if (args.rgba) logLine('window: RGBA visual');
+  settings.onApplied = (old, now) {
+    if (old.windowTransparent != now.windowTransparent || old.theme != now.theme) {
+      syncTranslucencyMarker(dbPath, now);
+    }
+  };
   // The panel's state outlives its widget tree, which hides unmount (P03-08).
   final model = PanelModel(db: db)..refresh();
   // 3. Capture.
@@ -139,6 +150,8 @@ Future<void> main(List<String> argv) async {
                 db: db,
                 controller: scroll,
                 settings: settings,
+                docked: () => (panel.shownAt ?? PanelPosition.parse(settings.value.panelPosition)).name,
+                translucentWindow: args.rgba,
                 panelChord: settings.value.hotkeyPanel,
                 pasteLastChord: settings.value.hotkeyPasteLast,
                 showTips: true,

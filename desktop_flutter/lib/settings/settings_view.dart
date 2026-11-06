@@ -152,10 +152,12 @@ class _SettingsViewState extends State<SettingsView> {
                 ),
                 const SizedBox(width: 8),
                 Text('Settings', style: ClippyText.sans(14, weight: FontWeight.w600, color: c.fg)),
-                const Spacer(),
-                Flexible(
+                Expanded(
                   child: Text('Esc to go back to clips',
-                      maxLines: 1, overflow: TextOverflow.ellipsis, style: ClippyText.sans(12, color: c.ink(c.t3))),
+                      textAlign: TextAlign.right,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: ClippyText.sans(12, color: c.ink(c.t3))),
                 ),
               ]),
             ),

@@ -37,3 +37,25 @@ Color? accentColour(Settings s) {
   if (!RegExp(r'^#[0-9A-F]{6}$').hasMatch(hex)) return null;
   return parseCssColor(hex);
 }
+
+/// The accent shown as chosen: Bone when there's none.
+String currentAccentHex(Settings s) {
+  final c = accentColour(s);
+  if (c == null) return '#ECECF1';
+  final v = c.toARGB32() & 0xFFFFFF;
+  return '#${v.toRadixString(16).padLeft(6, '0').toUpperCase()}';
+}
+
+/// OLED, Dark or Light after Auto follows the OS.
+String resolvedTheme(Settings s, Brightness platform) => switch (s.theme) {
+      'dark' || 'light' || 'oled' => s.theme,
+      _ => platform == Brightness.light ? 'light' : 'oled',
+    };
+
+/// The panel's background opacity (plan 2b Call 10): 92% when the window got
+/// an RGBA visual at start, translucency is on, and the theme isn't OLED.
+double panelOpacity(Settings s, Brightness platform, {required bool rgbaWindow}) =>
+    rgbaWindow && s.windowTransparent && resolvedTheme(s, platform) != 'oled' ? 0.92 : 1;
+
+/// Whether the next start should ask for an RGBA visual: OLED never needs one.
+bool wantsTranslucency(Settings s) => s.windowTransparent && s.theme != 'oled';

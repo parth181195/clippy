@@ -47,7 +47,17 @@ class PanelView extends StatefulWidget {
     this.showTips = false,
     this.settings,
     this.settingsSections,
+    this.docked,
+    this.translucentWindow = false,
   });
+
+  /// Where the window was placed when it was last shown ("bottom", "left"…):
+  /// a new position applies when the panel next opens (P03-19). Null (tests)
+  /// means the setting.
+  final String Function()? docked;
+
+  /// The window got an RGBA visual at start (plan 2b Call 10).
+  final bool translucentWindow;
 
   /// Settings' sections; [defaultSettingsSections] unless a test gives its own.
   final List<SettingsSectionDef>? settingsSections;
@@ -140,19 +150,25 @@ class PanelViewState extends State<PanelView> {
           builder: (context, _) {
             final s = widget.settings?.value ?? const Settings();
             // Without a store (tests), the default look: OLED.
-            final colours = widget.settings == null
-                ? ClippyColors.oled()
-                : themeFor(s, MediaQuery.platformBrightnessOf(context));
+            final platform = MediaQuery.platformBrightnessOf(context);
+            final colours = widget.settings == null ? ClippyColors.oled() : themeFor(s, platform);
+            final opacity = panelOpacity(s, platform, rgbaWindow: widget.translucentWindow);
             return Theme(
               data: clippyTheme(colours),
-              child: ColoredBox(color: colours.bg, child: _panel(context, box, s)),
+              child: ColoredBox(
+                key: const ValueKey('panel-bg'),
+                color: colours.bg.withValues(alpha: opacity),
+                child: _panel(context, box, s),
+              ),
             );
           },
         ),
       );
 
+  PanelLayout _layout(Settings s) => layoutFor(s, docked: widget.docked?.call());
+
   Widget _body(BoxConstraints box, Settings s) {
-    final layout = layoutFor(s);
+    final layout = _layout(s);
     final density = densityFrom(s.density);
     final Widget body = switch (layout) {
       PanelLayout.mosaic =>
@@ -175,7 +191,7 @@ class PanelViewState extends State<PanelView> {
                   child: SettingsView(
                     model: m,
                     store: store,
-                    vertical: layoutFor(s) == PanelLayout.vertical,
+                    vertical: _layout(s) == PanelLayout.vertical,
                     sections: widget.settingsSections ??
                         defaultSettingsSections(SettingsDeps(model: m, store: store, db: widget.db)),
                   ),
@@ -184,10 +200,10 @@ class PanelViewState extends State<PanelView> {
               ]);
             }
             final editing = m.view == PanelScreen.edit;
-            final vertical = layoutFor(s) == PanelLayout.vertical;
+            final vertical = _layout(s) == PanelLayout.vertical;
             // Only Cards has the stage; elsewhere the footer carries the actions.
             final stageShowing =
-                layoutFor(s) == PanelLayout.cards && !editing && !m.multi && m.selected != null;
+                _layout(s) == PanelLayout.cards && !editing && !m.multi && m.selected != null;
             final overlay = m.overlay;
             return PanelKeys(
                 model: m,

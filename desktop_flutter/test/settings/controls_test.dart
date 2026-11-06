@@ -57,7 +57,7 @@ void main() {
     await t.pump();
     await t.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
     await t.pump();
-    expect(v, 200);
+    expect(v, 250); // v0.4.2's steps
     v = 10000;
     await pump(t, StatefulBuilder(
         builder: (context, set) => SettingsStepper(value: v, steps: historySteps, onChanged: (n) => set(() => v = n))));

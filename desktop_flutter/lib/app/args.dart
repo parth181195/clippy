@@ -1,6 +1,10 @@
 /// Command-line flags.
 class AppArgs {
-  const AppArgs({required this.hidden, this.memSelftest, this.clipboardProbe = false});
+  const AppArgs({required this.hidden, this.memSelftest, this.clipboardProbe = false, this.rgba = false});
+
+  /// `--rgba`: added by the runner when the window got an RGBA visual, so the
+  /// panel can be translucent (plan 2b Call 10).
+  final bool rgba;
 
   /// `--hidden`: start without showing the panel (autostart).
   final bool hidden;
@@ -21,6 +25,7 @@ class AppArgs {
       hidden: argv.contains('--hidden'),
       memSelftest: after('--mem-selftest'),
       clipboardProbe: argv.contains('--clipboard-probe'),
+      rgba: argv.contains('--rgba'),
     );
   }
 }

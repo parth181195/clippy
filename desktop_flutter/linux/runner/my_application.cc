@@ -17,6 +17,36 @@ struct _MyApplication {
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
+// Translucency (plan 2b Call 10) is chosen before the window exists: Dart
+// keeps a marker beside the database when it's on, and the window asks for an
+// RGBA visual only then. A change applies at the next start, as in v0.4.2.
+static gboolean wants_translucency() {
+  const gchar* xdg = g_getenv("XDG_CONFIG_HOME");
+  g_autofree gchar* base =
+      xdg != nullptr && *xdg != '\0' ? g_strdup(xdg) : g_build_filename(g_get_home_dir(), ".config", nullptr);
+  g_autofree gchar* marker = g_build_filename(base, "clippy", "clippy", "translucent", nullptr);
+  return g_file_test(marker, G_FILE_TEST_EXISTS);
+}
+
+// Gives the window an RGBA visual when the screen is composited.
+static gboolean use_rgba_visual(GtkWindow* window) {
+  GdkScreen* screen = gtk_window_get_screen(window);
+  GdkVisual* visual = gdk_screen_get_rgba_visual(screen);
+  if (visual == nullptr || !gdk_screen_is_composited(screen)) return FALSE;
+  gtk_widget_set_visual(GTK_WIDGET(window), visual);
+  gtk_widget_set_app_paintable(GTK_WIDGET(window), TRUE);
+  return TRUE;
+}
+
+// argv plus one more argument.
+static char** append_arg(char** argv, const char* arg) {
+  const guint n = argv == nullptr ? 0 : g_strv_length(argv);
+  char** out = g_new0(char*, n + 2);
+  for (guint i = 0; i < n; i++) out[i] = g_strdup(argv[i]);
+  out[n] = g_strdup(arg);
+  return out;
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
@@ -31,15 +61,22 @@ static void my_application_activate(GApplication* application) {
   gtk_window_set_resizable(window, FALSE);
   gtk_window_set_default_size(window, 1280, 380);
 
+  const gboolean rgba = wants_translucency() && use_rgba_visual(window);
+  if (rgba) {
+    char** args = append_arg(self->dart_entrypoint_arguments, "--rgba");
+    g_strfreev(self->dart_entrypoint_arguments);
+    self->dart_entrypoint_arguments = args;
+  }
+
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(
       project, self->dart_entrypoint_arguments);
 
   FlView* view = fl_view_new(project);
   GdkRGBA background_color;
-  // Background defaults to black, override it here if necessary, e.g. #00000000
-  // for transparent.
-  gdk_rgba_parse(&background_color, "#000000");
+  // Black, or clear when the window is translucent: Dart draws the panel's
+  // background itself, at 92% then.
+  gdk_rgba_parse(&background_color, rgba ? "#00000000" : "#000000");
   fl_view_set_background_color(view, &background_color);
   gtk_widget_show(GTK_WIDGET(view));
   gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));

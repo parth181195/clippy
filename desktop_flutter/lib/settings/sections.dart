@@ -3,6 +3,8 @@ import 'package:flutter/widgets.dart';
 import '../data/clippy_db.dart';
 import '../data/settings_store.dart';
 import '../panel/panel_model.dart';
+import 'general_section.dart';
+import 'layout_section.dart';
 import 'settings_view.dart';
 
 /// What the sections act on.
@@ -17,7 +19,7 @@ class SettingsDeps {
 /// (M5) and About (M7) arrive with their milestones.
 List<SettingsSectionDef> defaultSettingsSections(SettingsDeps d) => [
       SettingsSectionDef(
-          id: 'general', title: 'General', description: 'History and what Clippy keeps.', build: (_) => const SizedBox()),
+          id: 'general', title: 'General', description: 'History and what Clippy keeps.', build: (_) => GeneralSection(deps: d)),
       SettingsSectionDef(
           id: 'shortcuts',
           title: 'Shortcuts',
@@ -27,7 +29,7 @@ List<SettingsSectionDef> defaultSettingsSections(SettingsDeps d) => [
           id: 'layout',
           title: 'Layout',
           description: 'How the panel looks and where it sits.',
-          build: (_) => const SizedBox()),
+          build: (_) => LayoutSection(deps: d)),
       SettingsSectionDef(
           id: 'actions',
           title: 'Actions',

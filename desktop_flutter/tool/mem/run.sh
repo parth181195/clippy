@@ -3,7 +3,7 @@
 # runs the release app with --mem-selftest inside tool/it/session.sh, and
 # prints its `mem …` lines.
 #
-#   tool/mem/run.sh [--mesa] [--legacy] [--layout=<cards|mosaic|sectioned|spotlight>] [--gate]
+#   tool/mem/run.sh [--mesa] [--legacy] [--layout=<cards|mosaic|sectioned|spotlight>] [--translucent] [--gate]
 #
 # 8 rounds of show/scroll/hide (CLIPPY_MEM_ROUNDS), 30 s rests between them
 # (CLIPPY_MEM_REST), 60 s after the last. --legacy uses Electron-style
@@ -14,14 +14,15 @@
 set -u
 MEM=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$MEM/../.." && pwd)
-MESA=; GATE=; LEGACY=; LAYOUT=
+MESA=; GATE=; LEGACY=; LAYOUT=; TRANSLUCENT=
 for a in "$@"; do
   case "$a" in
     --mesa) MESA=--mesa ;;
     --gate) GATE=1 ;;
     --legacy) LEGACY=--legacy ;;
     --layout=*) LAYOUT=${a#--layout=} ;;
-    *) echo "usage: tool/mem/run.sh [--mesa] [--legacy] [--layout=<name>] [--gate]" >&2; exit 2 ;;
+    --translucent) TRANSLUCENT=1 ;; # the runner's marker: an RGBA visual (plan 2b Call 10)
+    *) echo "usage: tool/mem/run.sh [--mesa] [--legacy] [--layout=<name>] [--translucent] [--gate]" >&2; exit 2 ;;
   esac
 done
 FX=$(mktemp -d -t clippy-fx.XXXXXX)
@@ -29,8 +30,8 @@ trap 'rm -rf "$FX"' EXIT
 (cd "$ROOT" && dart run tool/mem/make_fixture_db.dart $LEGACY "$FX/clippy.db") >/dev/null || exit 2
 # The panel's layout for this run (plan 2b): stored like the app stores it.
 [ -z "$LAYOUT" ] || python3 -c "import sqlite3,sys; d=sqlite3.connect(sys.argv[1]); d.execute(\"INSERT OR REPLACE INTO settings(key,value) VALUES('layout',?)\", (sys.argv[2],)); d.commit()" "$FX/clippy.db" "$LAYOUT" || exit 2
-LOG="$MEM/last-run${MESA:+-mesa}${LEGACY:+-legacy}${LAYOUT:+-$LAYOUT}.log"
-"$ROOT/tool/it/session.sh" $MESA -- bash -c '"$APP" --hidden --mem-selftest "$0"' "$FX" >"$LOG" 2>&1
+LOG="$MEM/last-run${MESA:+-mesa}${LEGACY:+-legacy}${LAYOUT:+-$LAYOUT}${TRANSLUCENT:+-translucent}.log"
+"$ROOT/tool/it/session.sh" $MESA -- bash -c '[ -z "$1" ] || { mkdir -p "$XDG_CONFIG_HOME/clippy/clippy" && touch "$XDG_CONFIG_HOME/clippy/clippy/translucent"; }; "$APP" --hidden --mem-selftest "$0"' "$FX" "$TRANSLUCENT" >"$LOG" 2>&1
 grep -E '^\[clippy\] mem ' "$LOG" | sed 's/^\[clippy\] //'
 [ -n "$GATE" ] || exit 0
 

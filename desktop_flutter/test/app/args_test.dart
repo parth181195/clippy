@@ -19,4 +19,9 @@ void main() {
     expect(AppArgs.parse(['--clipboard-probe']).clipboardProbe, isTrue);
     expect(AppArgs.parse([]).clipboardProbe, isFalse);
   });
+
+  test('--rgba: the runner got the window an RGBA visual (plan 2b Call 10)', () {
+    expect(AppArgs.parse(['--hidden', '--rgba']).rgba, true);
+    expect(AppArgs.parse(['--hidden']).rgba, false);
+  });
 }

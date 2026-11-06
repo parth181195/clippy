@@ -266,6 +266,17 @@ class ClippyDb {
     return _db.updatedRows > 0;
   }
 
+  /// Clips Clear history would delete: all but pinned and favourites.
+  int clearableCount() =>
+      _db.select('SELECT COUNT(*) AS n FROM clips WHERE is_favorite = 0 AND is_pinned = 0').first['n'] as int;
+
+  /// Settings → Clear history (P02-19): v0.4.2's query, keeping pinned and
+  /// favourites. Returns how many went.
+  int clearHistory() {
+    _db.execute('DELETE FROM clips WHERE is_favorite = 0 AND is_pinned = 0');
+    return _db.updatedRows;
+  }
+
   /// Deletes each clip that isn't pinned or a favourite (P04-14).
   ({int deleted, int kept}) deleteMany(Iterable<int> ids) {
     var deleted = 0, kept = 0;

@@ -8,8 +8,8 @@ import '../ui/tokens.dart';
 /// they're v2 primitives, 28 high with a 4 px radius. Each takes focus when
 /// clicked, so the keyboard carries on from the mouse.
 
-/// History size's steps (Call 2), as v0.4.2 allowed 50–10 000.
-const historySteps = [50, 100, 200, 500, 1000, 2000, 5000, 10000];
+/// History size's steps: v0.4.2's choices, so a saved size is one of them.
+const historySteps = [50, 100, 250, 500, 1000, 2500, 5000, 10000];
 
 /// 10000 → "10 000" (a thin space would be finer; the design uses a space).
 String groupDigits(int n) {
@@ -67,23 +67,26 @@ BoxDecoration? _ring(ClippyColors c, bool focused, {double radius = 4}) => focus
 
 /// On or off: a 28 × 16 track, `ink(.16)` off and `pri` on, a 12 px knob.
 class SettingsToggle extends StatelessWidget {
-  const SettingsToggle({super.key, required this.value, required this.onChanged});
+  const SettingsToggle({super.key, required this.value, required this.onChanged, this.enabled = true});
   final bool value;
   final ValueChanged<bool> onChanged;
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
     final c = ClippyColors.of(context);
     return _Control(
-      onTap: () => onChanged(!value),
+      onTap: enabled ? () => onChanged(!value) : null,
       onKey: (e) {
-        if (_down(e) && (e.logicalKey == LogicalKeyboardKey.space || e.logicalKey == LogicalKeyboardKey.enter)) {
+        if (enabled && _down(e) && (e.logicalKey == LogicalKeyboardKey.space || e.logicalKey == LogicalKeyboardKey.enter)) {
           onChanged(!value);
           return KeyEventResult.handled;
         }
         return KeyEventResult.ignored;
       },
-      builder: (context, focused) => Container(
+      builder: (context, focused) => Opacity(
+        opacity: enabled ? 1 : 0.4,
+        child: Container(
         padding: const EdgeInsets.all(2),
         foregroundDecoration: _ring(c, focused, radius: 10),
         child: AnimatedContainer(
@@ -99,6 +102,166 @@ class SettingsToggle extends StatelessWidget {
             decoration: BoxDecoration(shape: BoxShape.circle, color: value ? c.prifg : c.fg),
           ),
         ),
+      ),
+      ),
+    );
+  }
+}
+
+/// One of a row of choices, moved with ← →.
+KeyEventResult _arrows<T>(KeyEvent e, List<T> all, T value, ValueChanged<T> onChanged) {
+  if (!_down(e)) return KeyEventResult.ignored;
+  final d = switch (e.logicalKey) {
+    LogicalKeyboardKey.arrowLeft => -1,
+    LogicalKeyboardKey.arrowRight => 1,
+    _ => 0,
+  };
+  if (d == 0) return KeyEventResult.ignored;
+  final at = all.indexOf(value);
+  final next = (at + d).clamp(0, all.length - 1);
+  if (next != at) onChanged(all[next]);
+  return KeyEventResult.handled;
+}
+
+/// The four layouts as 96 × 36 schematic thumbnails (Call 2).
+class LayoutPicker extends StatelessWidget {
+  const LayoutPicker({super.key, required this.value, required this.onChanged, this.enabled = true});
+  final String value;
+  final ValueChanged<String> onChanged;
+  final bool enabled;
+
+  static const layouts = [('cards', 'Cards'), ('mosaic', 'Mosaic'), ('sectioned', 'Sectioned'), ('spotlight', 'Spotlight')];
+
+  @override
+  Widget build(BuildContext context) {
+    final c = ClippyColors.of(context);
+    return _Control(
+      onKey: (e) => enabled ? _arrows(e, [for (final l in layouts) l.$1], value, onChanged) : KeyEventResult.ignored,
+      builder: (context, focused) => Opacity(
+        opacity: enabled ? 1 : 0.4,
+        child: Container(
+          padding: const EdgeInsets.all(2),
+          foregroundDecoration: _ring(c, focused),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            for (final (i, (id, label)) in layouts.indexed) ...[
+              if (i > 0) const SizedBox(width: 10),
+              GestureDetector(
+                key: ValueKey('layout-thumb-$id'),
+                behavior: HitTestBehavior.opaque,
+                onTap: enabled ? () => onChanged(id) : null,
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Container(
+                    width: 96,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(4),
+                      border: Border.all(color: id == value ? c.ring : c.ink(0.12), width: id == value ? 1.5 : 1),
+                    ),
+                    child: CustomPaint(painter: _ThumbPainter(id, c.ink(id == value ? 0.5 : 0.22))),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(label,
+                      style: ClippyText.sans(12, color: id == value ? c.fg : c.ink(c.t2),
+                          weight: id == value ? FontWeight.w500 : FontWeight.w400)),
+                ]),
+              ),
+            ],
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// Each layout's shape in a few boxes.
+class _ThumbPainter extends CustomPainter {
+  _ThumbPainter(this.kind, this.ink);
+  final String kind;
+  final Color ink;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()..color = ink;
+    void box(double x, double y, double w, double h) =>
+        canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(x, y, w, h), const Radius.circular(1.5)), p);
+    switch (kind) {
+      case 'cards':
+        box(6, 6, 22, 24);
+        for (var i = 0; i < 4; i++) {
+          box(32 + i * 15.0, 9, 12, 18);
+        }
+      case 'mosaic':
+        box(6, 6, 12, 24);
+        for (var i = 0; i < 4; i++) {
+          box(21 + i * 18.0, 6, 15, 10.5);
+          box(21 + i * 18.0, 19.5, 15, 10.5);
+        }
+      case 'sectioned':
+        for (var col = 0; col < 4; col++) {
+          for (var row = 0; row < 4; row++) {
+            box(6 + col * 22.0, 7 + row * 6.0, 18, 3);
+          }
+        }
+      case 'spotlight':
+        for (var row = 0; row < 4; row++) {
+          box(6, 7 + row * 6.0, 26, 3);
+        }
+        box(36, 6, 34, 24);
+        for (var row = 0; row < 3; row++) {
+          box(74, 7 + row * 6.0, 16, 3);
+        }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ThumbPainter old) => old.kind != kind || old.ink != ink;
+}
+
+/// The accent presets as 20 px swatches; the chosen one ringed.
+class AccentSwatches extends StatelessWidget {
+  const AccentSwatches({super.key, required this.presets, required this.value, required this.onChanged});
+  final List<({String name, String hex})> presets;
+  final String value;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = ClippyColors.of(context);
+    final hexes = [for (final p in presets) p.hex];
+    return _Control(
+      onKey: (e) => _arrows(e, hexes, hexes.contains(value) ? value : hexes.first, onChanged),
+      builder: (context, focused) => Container(
+        padding: const EdgeInsets.all(2),
+        foregroundDecoration: _ring(c, focused),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          for (final (i, p) in presets.indexed) ...[
+            if (i > 0) const SizedBox(width: 8),
+            Tooltip(
+              message: p.name,
+              child: GestureDetector(
+                key: ValueKey('accent-${p.name}'),
+                onTap: () => onChanged(p.hex),
+                child: Container(
+                  width: 24,
+                  height: 24,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: p.hex == value ? c.fg : const Color(0x00000000), width: 1.5),
+                  ),
+                  child: Container(
+                    width: 18,
+                    height: 18,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Color(0xFF000000 | int.parse(p.hex.substring(1), radix: 16)),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ]),
       ),
     );
   }

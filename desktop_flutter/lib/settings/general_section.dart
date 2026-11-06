@@ -1,0 +1,72 @@
+import 'package:flutter/material.dart';
+
+import '../ui/primitives.dart';
+import 'controls.dart';
+import 'sections.dart';
+import 'settings_view.dart';
+
+/// Settings → General, as far as M2b goes: history size and Clear history.
+/// Sound, notifications, link previews, sync, launch at login and crash
+/// reports arrive with their milestones (PX-23 ~).
+class GeneralSection extends StatefulWidget {
+  const GeneralSection({super.key, required this.deps});
+  final SettingsDeps deps;
+
+  @override
+  State<GeneralSection> createState() => _GeneralSectionState();
+}
+
+class _GeneralSectionState extends State<GeneralSection> {
+  /// Clear history asks first, inline (plan 2b Call 12).
+  int? _asking;
+
+  SettingsDeps get d => widget.deps;
+
+  void _clear() {
+    final n = d.db.clearHistory();
+    setState(() => _asking = null);
+    d.model.refresh();
+    d.model.showToast('Cleared ${groupDigits(n)} ${n == 1 ? 'clip' : 'clips'}');
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: d.store,
+        builder: (context, _) {
+          final s = d.store.value;
+          final asking = _asking;
+          return SettingsGroups([
+            SettingsGroup(title: 'History', rows: [
+              SettingsRow(
+                label: 'History size',
+                note: 'Older clips roll off. Pinned and favourites stay.',
+                control: SettingsStepper(
+                  value: s.historySize,
+                  steps: historySteps,
+                  onChanged: (v) => d.store.update((x) => x.copyWith(historySize: v)),
+                ),
+              ),
+              if (asking == null)
+                SettingsRow(
+                  label: 'Clear history',
+                  control: TextBtn('Clear…', onPressed: () {
+                    final n = d.db.clearableCount();
+                    if (n > 0) setState(() => _asking = n);
+                  }),
+                )
+              else
+                SettingsRow(
+                  label: 'Clear history',
+                  warn: true,
+                  note: 'Clear ${groupDigits(asking)} ${asking == 1 ? 'clip' : 'clips'}? Pinned and favourites stay.',
+                  control: Row(mainAxisSize: MainAxisSize.min, children: [
+                    TextBtn('Cancel', onPressed: () => setState(() => _asking = null)),
+                    const SizedBox(width: 4),
+                    PrimaryBtn('Clear', onPressed: _clear),
+                  ]),
+                ),
+            ]),
+          ]);
+        },
+      );
+}

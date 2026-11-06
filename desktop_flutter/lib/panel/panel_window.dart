@@ -31,6 +31,11 @@ class PanelWindow with WindowListener {
   final ShellClient _shell;
   final ScreenChannel _screen;
   final PanelPosition Function() _position;
+
+  /// Where the panel was last shown: a new position applies at the next
+  /// show (P03-19), and until then the panel keeps the shape it has.
+  PanelPosition? get shownAt => _shownAt;
+  PanelPosition? _shownAt;
   final _mounted = ValueNotifier<bool>(false);
   late final PanelMemory _memory;
   Future<void> _busy = Future.value();
@@ -60,7 +65,8 @@ class PanelWindow with WindowListener {
         final shellMonitor = await _shell.pointerMonitor(timeout: shellTimeout);
         final cursor = shellMonitor == null ? await _screen.cursor() : null;
         final pick = pickDisplay(screens.all, screens.primary, shellMonitor: shellMonitor, cursor: cursor);
-        final b = panelBounds(_position(), pick.display.bounds);
+        final at = _shownAt = _position();
+        final b = panelBounds(at, pick.display.bounds);
         // Placed before mapping, so it never flashes on the old monitor.
         await _memory.restore(b.size);
         if (await windowManager.isMinimized()) await windowManager.restore();

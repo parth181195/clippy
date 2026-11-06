@@ -210,4 +210,16 @@ void main() {
     final i = db.insertClip(type: ContentType.image, content: png(4, 4), mime: 'image/png', preview: 'Image 4×4', nowMs: 2).id;
     expect((db.textOf(t), db.textOf(i)), ('words', null));
   });
+
+  test('clearHistory deletes all but pinned and favourites, and says how many (P02-19)', () {
+    final a = add('a', 1), b = add('b', 2);
+    add('c', 3);
+    add('d', 4);
+    db.togglePin(a);
+    db.toggleFavorite(b);
+    expect(db.clearableCount(), 2);
+    expect(db.clearHistory(), 2);
+    expect(previews(const ClipQuery())..sort(), ['a', 'b']);
+    expect(db.clearableCount(), 0);
+  });
 }

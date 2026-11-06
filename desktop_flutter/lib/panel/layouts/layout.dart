@@ -4,9 +4,12 @@ import '../../data/settings.dart';
 enum PanelLayout { cards, mosaic, sectioned, spotlight, vertical }
 
 /// The layout the panel uses: the chosen one, or the column whenever it's
-/// docked left or right (P03-09; plan 2b Call 9).
-PanelLayout layoutFor(Settings s) {
-  if (s.panelPosition == 'left' || s.panelPosition == 'right') return PanelLayout.vertical;
+/// docked left or right (P03-09; plan 2b Call 9). [docked] is where the
+/// window was placed when it was last shown: a new position applies when the
+/// panel next opens (P03-19), so until then the panel keeps its shape.
+PanelLayout layoutFor(Settings s, {String? docked}) {
+  final at = docked ?? s.panelPosition;
+  if (at == 'left' || at == 'right') return PanelLayout.vertical;
   return switch (s.layout) {
     'mosaic' => PanelLayout.mosaic,
     'sectioned' => PanelLayout.sectioned,

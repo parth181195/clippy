@@ -193,4 +193,16 @@ void main() {
     model.select(model.clips[6].id); // the GitHub link, as in V1
     await shoot(t, panel(store: store), const Size(420, 1440), 'panel-vertical', settle: () => decode(t));
   }, skip: shotsSkip != null);
+
+  // Settings has no design reference (plan 2b Call 1): these are for review.
+  for (final section in ['general', 'layout', 'shortcuts', 'actions']) {
+    testWidgets('settings-$section', (t) async {
+      seedShotHistory(db);
+      final store = SettingsStore(db);
+      await t.runAsync(() => store.update((s) => s.copyWith(theme: 'oled', uiSettingsSection: section)));
+      model.refresh();
+      model.openSettings();
+      await shoot(t, panel(store: store), const Size(1920, 380), 'settings-$section', settle: () => decode(t));
+    }, skip: shotsSkip != null);
+  }
 }
