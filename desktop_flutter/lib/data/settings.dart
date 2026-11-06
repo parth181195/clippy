@@ -1,0 +1,132 @@
+/// Settings, stored as text rows in the `settings` table with the same keys
+/// and encoding as Electron v0.4.2 (`applySetting` / `settings:save` in
+/// `desktop/electron/ipc.ts`): numbers as decimal text, booleans as
+/// 'true' / 'false'.
+class Settings {
+  const Settings({
+    this.theme = 'auto',
+    this.layout = 'cards',
+    this.density = 'comfortable',
+    this.accent = '#E95678',
+    this.panelPosition = 'bottom',
+    this.hotkeyPanel = 'Ctrl+Alt+Shift+V',
+    this.hotkeyPasteLast = 'Ctrl+Alt+V',
+    this.hotkeyIncognito = 'Ctrl+Shift+I',
+    this.hotkeyPickColor = '',
+    this.hotkeyCodes = '',
+    this.historySize = 500,
+    this.pollingMs = 300,
+    this.soundOnCopy = true,
+    this.notificationsOnCopy = false,
+    this.linkPreviewsEnabled = false,
+    this.autoSyncOutgoing = true,
+    this.autoSyncIncoming = true,
+    this.incognitoAutoDisableSecs = 300,
+    this.autostart = true,
+    this.windowTransparent = true,
+    this.errorReporting = true,
+    this.codesClearClipboard = true,
+    this.codesMask = false,
+    this.codesShowNext = true,
+    this.skipSensitive = true,
+    this.autoUpdateCheck = false,
+  });
+
+  final String theme;
+  final String layout;
+  final String density;
+  final String accent;
+  final String panelPosition;
+  final String hotkeyPanel;
+  final String hotkeyPasteLast;
+  final String hotkeyIncognito;
+  final String hotkeyPickColor;
+  final String hotkeyCodes;
+  final int historySize;
+  final int pollingMs;
+  final bool soundOnCopy;
+  final bool notificationsOnCopy;
+  final bool linkPreviewsEnabled;
+  final bool autoSyncOutgoing;
+  final bool autoSyncIncoming;
+  final int incognitoAutoDisableSecs;
+  final bool autostart;
+  final bool windowTransparent;
+  final bool errorReporting;
+  final bool codesClearClipboard;
+  final bool codesMask;
+  final bool codesShowNext;
+  final bool skipSensitive;
+  final bool autoUpdateCheck;
+
+  factory Settings.fromRows(Map<String, String> rows) {
+    const d = Settings();
+    String str(String key, String fallback) => rows[key] ?? fallback;
+    // Electron: parseInt(value, 10) || default, so 0 and junk fall back too.
+    int number(String key, int fallback) {
+      final v = int.tryParse(rows[key] ?? '');
+      return v == null || v == 0 ? fallback : v;
+    }
+
+    bool flag(String key, bool fallback) => rows.containsKey(key) ? rows[key] == 'true' : fallback;
+
+    return Settings(
+      theme: str('theme', d.theme),
+      layout: str('layout', d.layout),
+      density: str('density', d.density),
+      accent: str('accent', d.accent),
+      panelPosition: str('panel_position', d.panelPosition),
+      hotkeyPanel: str('hotkey_panel', d.hotkeyPanel),
+      hotkeyPasteLast: str('hotkey_paste_last', d.hotkeyPasteLast),
+      hotkeyIncognito: str('hotkey_incognito', d.hotkeyIncognito),
+      hotkeyPickColor: str('hotkey_pick_color', d.hotkeyPickColor),
+      hotkeyCodes: str('hotkey_codes', d.hotkeyCodes),
+      historySize: number('history_size', d.historySize),
+      pollingMs: number('polling_ms', d.pollingMs),
+      soundOnCopy: flag('sound_on_copy', d.soundOnCopy),
+      notificationsOnCopy: flag('notifications_on_copy', d.notificationsOnCopy),
+      linkPreviewsEnabled: flag('link_previews_enabled', d.linkPreviewsEnabled),
+      autoSyncOutgoing: flag('auto_sync_outgoing', d.autoSyncOutgoing),
+      autoSyncIncoming: flag('auto_sync_incoming', d.autoSyncIncoming),
+      incognitoAutoDisableSecs: number('incognito_auto_disable_secs', d.incognitoAutoDisableSecs),
+      autostart: flag('autostart', d.autostart),
+      windowTransparent: flag('window_transparent', d.windowTransparent),
+      errorReporting: flag('error_reporting', d.errorReporting),
+      codesClearClipboard: flag('codes_clear_clipboard', d.codesClearClipboard),
+      codesMask: flag('codes_mask', d.codesMask),
+      codesShowNext: flag('codes_show_next', d.codesShowNext),
+      skipSensitive: flag('skip_sensitive', d.skipSensitive),
+      autoUpdateCheck: flag('auto_update_check', d.autoUpdateCheck),
+    );
+  }
+
+  /// Every key, as Electron's `settings:save` writes them.
+  Map<String, String> toRows() => {
+        'theme': theme,
+        'layout': layout,
+        'density': density,
+        'accent': accent,
+        'panel_position': panelPosition,
+        'hotkey_panel': hotkeyPanel,
+        'hotkey_paste_last': hotkeyPasteLast,
+        'hotkey_incognito': hotkeyIncognito,
+        'history_size': '$historySize',
+        'polling_ms': '$pollingMs',
+        'sound_on_copy': '$soundOnCopy',
+        'notifications_on_copy': '$notificationsOnCopy',
+        'link_previews_enabled': '$linkPreviewsEnabled',
+        'auto_sync_outgoing': '$autoSyncOutgoing',
+        'auto_sync_incoming': '$autoSyncIncoming',
+        'incognito_auto_disable_secs': '$incognitoAutoDisableSecs',
+        'autostart': '$autostart',
+        'window_transparent': '$windowTransparent',
+        'error_reporting': '$errorReporting',
+        'codes_clear_clipboard': '$codesClearClipboard',
+        'codes_mask': '$codesMask',
+        'codes_show_next': '$codesShowNext',
+        'hotkey_pick_color': hotkeyPickColor,
+        'hotkey_codes': hotkeyCodes,
+        'skip_sensitive': '$skipSensitive',
+        'auto_update_check': '$autoUpdateCheck',
+      };
+}

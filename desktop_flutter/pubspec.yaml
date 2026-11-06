@@ -39,6 +39,7 @@ dependencies:
   dbus: ^0.8.0
   sqlite3: ^3.5.2
   path: ^1.9.1
+  crypto: ^3.0.8
 
 dev_dependencies:
   flutter_test:
