@@ -1,7 +1,7 @@
 import dbus from 'dbus-next';
 import { sessionBus } from './session-bus';
 import { app, Notification } from 'electron';
-import { cpSync, existsSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -28,12 +28,39 @@ function bundledDir(): string | null {
   return null;
 }
 
-function versionName(metaPath: string): string | null {
-  try {
-    return (JSON.parse(readFileSync(metaPath, 'utf8'))['version-name'] as string) ?? null;
-  } catch {
-    return null;
+const NOT_SHIPPED = /(?:^|\/)(Makefile|README\.md|clippy\.zip|\.git)(?:$|\/)/;
+
+/** Paths, relative to `dir`, of the files the extension ships. */
+function shippedFiles(dir: string, sub = ''): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(join(dir, sub), { withFileTypes: true })) {
+    const rel = sub ? `${sub}/${entry.name}` : entry.name;
+    if (NOT_SHIPPED.test(rel)) continue;
+    if (entry.isDirectory()) out.push(...shippedFiles(dir, rel));
+    else if (entry.isFile()) out.push(rel);
   }
+  return out;
+}
+
+/**
+ * Copy the bundled extension into `dest` unless every shipped file there already
+ * matches it byte for byte. Compares contents, not version-name: 0.4.0 changed
+ * extension.js without bumping it, and the stale copy never sent ClipboardChanged.
+ */
+export function syncExtensionFiles(src: string, dest: string): 'installed' | 'updated' | 'current' {
+  const had = existsSync(join(dest, 'metadata.json'));
+  const same =
+    had &&
+    shippedFiles(src).every((rel) => {
+      try {
+        return readFileSync(join(src, rel)).equals(readFileSync(join(dest, rel)));
+      } catch {
+        return false;
+      }
+    });
+  if (same) return 'current';
+  cpSync(src, dest, { recursive: true, filter: (s) => !NOT_SHIPPED.test(s) });
+  return had ? 'updated' : 'installed';
 }
 
 /** Copy the bundled extension into ~/.local/share/... if missing/outdated. Returns true if present after. */
@@ -43,17 +70,11 @@ function installFiles(): boolean {
     console.warn('[gnome-ext] bundled extension not found in any candidate path');
     return false;
   }
-  const srcMeta = join(src, 'metadata.json');
   const dest = join(homedir(), '.local', 'share', 'gnome-shell', 'extensions', UUID);
-  const destMeta = join(dest, 'metadata.json');
-  if (!existsSync(destMeta) || versionName(destMeta) !== versionName(srcMeta)) {
-    cpSync(src, dest, {
-      recursive: true,
-      filter: (s) => !/(?:^|\/)(Makefile|README\.md|clippy\.zip|\.git)(?:$|\/)/.test(s),
-    });
-    console.log('[gnome-ext] installed extension from', src, '→', dest);
-  }
-  return existsSync(destMeta);
+  const result = syncExtensionFiles(src, dest);
+  if (result !== 'current') console.log(`[gnome-ext] ${result} extension from`, src, '→', dest);
+  if (result === 'updated') notifyRelogin();
+  return existsSync(join(dest, 'metadata.json'));
 }
 
 async function getState(iface: dbus.ClientInterface): Promise<number | null> {
@@ -73,6 +94,16 @@ function notifyEnable(): void {
     new Notification({
       title: 'Enable the Clippy GNOME extension',
       body: 'Open Extension Manager and turn on “Clippy” for the tray icon and app-aware capture — no logout needed.',
+    }).show();
+  } catch {}
+}
+
+// The Shell keeps running an enabled extension's old code until the next login.
+function notifyRelogin(): void {
+  try {
+    new Notification({
+      title: 'Log out and back in to finish updating Clippy',
+      body: 'Clippy’s GNOME extension was updated; GNOME loads the new version at your next login.',
     }).show();
   } catch {}
 }
