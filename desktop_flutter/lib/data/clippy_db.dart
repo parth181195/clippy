@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
 import '../capture/detect.dart';
+import '../native/sodium.dart';
 import 'clip.dart';
 import 'fts.dart';
 import 'schema.dart';
@@ -555,4 +556,198 @@ class ClippyDb {
   List<String> excludedApps() => [for (final r in _db.select('SELECT app_id FROM excluded_apps')) r['app_id'] as String];
 
   void close() => _db.close();
+
+  // ---- Sync tables (plan 5): v0.4.2's shape, read and written as it does.
+
+  static const _textShaped = "('text','link','code','color','emoji')";
+
+  /// Paired phones that aren't revoked, in v0.4.2's order.
+  List<PairedDevice> pairedDevices() => [
+        for (final r in _db.select('SELECT device_id, name, local_label, device_os, app_version, pubkey, psk, paired_at, '
+            'last_seen FROM paired_devices WHERE is_revoked = 0 ORDER BY primary_device DESC, last_seen DESC'))
+          PairedDevice(
+            deviceId: r['device_id'] as String,
+            name: r['name'] as String,
+            localLabel: r['local_label'] as String?,
+            os: r['device_os'] as String?,
+            appVersion: r['app_version'] as String?,
+            pubkey: Uint8List.fromList(r['pubkey'] as List<int>),
+            psk: Uint8List.fromList(r['psk'] as List<int>),
+            pairedAt: r['paired_at'] as int,
+            lastSeen: r['last_seen'] as int,
+          ),
+      ];
+
+  /// A pairing: v0.4.2 replaced the row (losing its label); this keeps the
+  /// label and the primary flag, and un-revokes.
+  void savePairing(
+      {required String deviceId,
+      required String name,
+      required Uint8List pubkey,
+      required Uint8List psk,
+      required int nowMs,
+      String? os,
+      String? appVersion}) {
+    _db.execute(
+        'INSERT INTO paired_devices(device_id, name, pubkey, psk, paired_at, last_seen, device_os, app_version) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(device_id) DO UPDATE SET name = excluded.name, '
+        'pubkey = excluded.pubkey, psk = excluded.psk, paired_at = excluded.paired_at, last_seen = excluded.last_seen, '
+        'is_revoked = 0, device_os = coalesce(excluded.device_os, device_os), '
+        'app_version = coalesce(excluded.app_version, app_version)',
+        [deviceId, name, pubkey, psk, nowMs, nowMs, _cut(os, 60), _cut(appVersion, 30)]);
+  }
+
+  static String? _cut(String? s, int n) => s == null ? null : (s.length > n ? s.substring(0, n) : s);
+
+  /// A HELLO: last seen, and the phone's os and version when it says them
+  /// (at most 60 and 30 characters, as v0.4.2).
+  void markSeen(String deviceId, {required int nowMs, String? os, String? appVersion}) => _db.execute(
+      'UPDATE paired_devices SET last_seen = ?, device_os = coalesce(?, device_os), '
+      'app_version = coalesce(?, app_version) WHERE device_id = ?',
+      [nowMs, _cut(os, 60), _cut(appVersion, 30), deviceId]);
+
+  void setPubkey(String deviceId, Uint8List pubkey) =>
+      _db.execute('UPDATE paired_devices SET pubkey = ? WHERE device_id = ?', [pubkey, deviceId]);
+
+  /// v0.4.2's legacy heal: a row keyed under another id takes the HELLO's
+  /// id, only when that id has no row of its own.
+  bool healDeviceId(String from, String to) {
+    if (from == to || _db.select('SELECT 1 FROM paired_devices WHERE device_id = ?', [to]).isNotEmpty) return false;
+    _db.execute('UPDATE paired_devices SET device_id = ? WHERE device_id = ?', [to, from]);
+    return _db.updatedRows > 0;
+  }
+
+  /// The local label; blank clears it (v0.4.2).
+  void renameDevice(String deviceId, String label) => _db.execute(
+      'UPDATE paired_devices SET local_label = ? WHERE device_id = ?', [label.trim().isEmpty ? null : label.trim(), deviceId]);
+
+  void deletePairing(String deviceId) {
+    _db.execute('DELETE FROM paired_devices WHERE device_id = ?', [deviceId]);
+    _db.execute('DELETE FROM outbox WHERE target_device_id = ?', [deviceId]);
+  }
+
+  /// This desktop's identity (P11-24): v0.4.2's row, or one made in its
+  /// format (`clippy-desktop-` + 16 hex, 32/64-byte ed25519).
+  ({String deviceId, Uint8List publicKey, Uint8List secretKey}) deviceIdentity(
+      {({Uint8List publicKey, Uint8List secretKey}) Function()? keypair}) {
+    final rows = _db.select("SELECT device_id, public_key, private_key FROM device_identity WHERE k = 'self'");
+    if (rows.isNotEmpty) {
+      final r = rows.first;
+      return (
+        deviceId: r['device_id'] as String,
+        publicKey: Uint8List.fromList(r['public_key'] as List<int>),
+        secretKey: Uint8List.fromList(r['private_key'] as List<int>),
+      );
+    }
+    final kp = (keypair ?? Sodium.instance.signKeypair)();
+    final hex = [for (final b in Sodium.instance.randomBytes(8)) b.toRadixString(16).padLeft(2, '0')].join();
+    final id = 'clippy-desktop-$hex';
+    _db.execute("INSERT INTO device_identity(k, device_id, public_key, private_key, created_at) VALUES ('self', ?, ?, ?, ?)",
+        [id, kp.publicKey, kp.secretKey, DateTime.now().millisecondsSinceEpoch]);
+    return (deviceId: id, publicKey: kp.publicKey, secretKey: kp.secretKey);
+  }
+
+  /// Queues a clip for a phone that's away; false when it's already queued.
+  /// [createdAt] keeps a requeued send's place (plan 5 Call 7).
+  bool enqueueResend(String deviceId, int clipId, {required int nowMs, int? createdAt}) {
+    if (_db.select("SELECT 1 FROM outbox WHERE target_device_id = ? AND clip_id = ? AND kind = 'resend'",
+        [deviceId, clipId]).isNotEmpty) {
+      return false;
+    }
+    _db.execute("INSERT INTO outbox(target_device_id, kind, clip_id, created_at) VALUES (?, 'resend', ?, ?)",
+        [deviceId, clipId, createdAt ?? nowMs]);
+    return true;
+  }
+
+  List<OutboxEntry> outboxFor(String deviceId) => [
+        for (final r in _db.select(
+            'SELECT id, target_device_id, kind, clip_id, created_at, attempts, last_error FROM outbox '
+            'WHERE target_device_id = ? ORDER BY created_at ASC, id ASC',
+            [deviceId]))
+          OutboxEntry(
+            id: r['id'] as int,
+            deviceId: r['target_device_id'] as String,
+            kind: r['kind'] as String,
+            clipId: r['clip_id'] as int?,
+            createdAt: r['created_at'] as int,
+            attempts: r['attempts'] as int,
+            lastError: r['last_error'] as String?,
+          ),
+      ];
+
+  int outboxCount(String deviceId) =>
+      _db.select('SELECT count(*) AS n FROM outbox WHERE target_device_id = ?', [deviceId]).first['n'] as int;
+
+  void removeOutbox(int id) => _db.execute('DELETE FROM outbox WHERE id = ?', [id]);
+
+  void bumpOutbox(int id, String error) =>
+      _db.execute('UPDATE outbox SET attempts = attempts + 1, last_error = ? WHERE id = ?', [error, id]);
+
+  /// Drops entries older than 24 h (v0.4.2, at every launch).
+  int purgeOutbox(int nowMs) {
+    _db.execute('DELETE FROM outbox WHERE created_at < ?', [nowMs - 24 * 60 * 60 * 1000]);
+    return _db.updatedRows;
+  }
+
+  /// What a CLIP_NEW or a file carries: the content itself, for one clip.
+  ({ContentType type, String mime, Uint8List content, String hash, String preview})? syncContent(int id) {
+    final rows = _db.select('SELECT content_type, mime, content, content_hash, preview FROM clips WHERE id = ?', [id]);
+    if (rows.isEmpty) return null;
+    final r = rows.first;
+    return (
+      type: ContentType.fromDb(r['content_type'] as String),
+      mime: r['mime'] as String,
+      content: Uint8List.fromList(r['content'] as List<int>),
+      hash: r['content_hash'] as String,
+      preview: (r['preview'] as String?) ?? '',
+    );
+  }
+
+  /// Text-shaped clips of at most [maxBytes], newest first, a page at a
+  /// time: no content read (the backfill's candidates).
+  List<ClipSummary> textShapedPage({required int offset, int limit = 100, int maxBytes = 4096, int? sinceMs}) => [
+        for (final r in _db.select(
+            '$_summaryColumns WHERE c.content_type IN $_textShaped AND length(c.content) <= ? '
+            '${sinceMs == null ? '' : 'AND c.created_at > ? '}ORDER BY c.created_at DESC, c.id DESC LIMIT ? OFFSET ?',
+            [maxBytes, ?sinceMs, limit, offset]))
+          _summary(r),
+      ];
+}
+
+/// A paired phone (paired_devices, v0.4.2's columns).
+class PairedDevice {
+  const PairedDevice(
+      {required this.deviceId,
+      required this.name,
+      required this.pubkey,
+      required this.psk,
+      required this.pairedAt,
+      required this.lastSeen,
+      this.localLabel,
+      this.os,
+      this.appVersion});
+  final String deviceId, name;
+  final String? localLabel, os, appVersion;
+  final Uint8List pubkey, psk;
+  final int pairedAt, lastSeen;
+
+  /// What the person calls it: the local label, else the phone's name.
+  String get label => (localLabel?.trim().isNotEmpty ?? false) ? localLabel!.trim() : name;
+}
+
+/// A queued send (outbox, v0.4.2's columns).
+class OutboxEntry {
+  const OutboxEntry(
+      {required this.id,
+      required this.deviceId,
+      required this.kind,
+      required this.clipId,
+      required this.createdAt,
+      required this.attempts,
+      this.lastError});
+  final int id;
+  final String deviceId, kind;
+  final int? clipId;
+  final int createdAt, attempts;
+  final String? lastError;
 }
