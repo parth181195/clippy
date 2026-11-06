@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../data/clippy_db.dart';
 import 'footer.dart';
 import 'header.dart';
+import 'keymap.dart';
 import 'panel_callbacks.dart';
 import 'panel_model.dart';
 import 'strip.dart';
@@ -69,7 +70,7 @@ class PanelViewState extends State<PanelView> {
           listenable: m,
           builder: (context, _) {
             final stageShowing = !m.multi && m.selected != null;
-            return Stack(children: [
+            return PanelKeys(model: m, on: widget.on, typeMenu: typeMenuKey, child: Stack(children: [
               Column(children: [
                 Header(model: m, on: widget.on, search: search, focus: searchFocus),
                 Expanded(
@@ -80,7 +81,7 @@ class PanelViewState extends State<PanelView> {
               ]),
               if (m.overlay is TypeMenu)
                 Positioned(left: 44, top: 52, child: TypeMenuView(key: typeMenuKey, model: m)),
-            ]);
+            ]));
           },
         ),
       );

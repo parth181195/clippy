@@ -62,6 +62,8 @@ class PasteService {
   Future<void> pasteClip(int id, {PasteMode mode = PasteMode.normal}) async {
     final clip = db.contentFor(id);
     if (clip == null) return;
+    // Plain text has nothing to give for an image (plan 2a Call 16).
+    if (mode == PasteMode.plainText && !clip.mime.startsWith('text/')) return;
     // Hide so the chord lands in the previously focused app.
     await hidePanel();
     // Write while focus returns, so a slow write doesn't delay the chord.
@@ -86,6 +88,16 @@ class PasteService {
     await _run('ydotool', shifted
         ? ['key', '29:1', '42:1', '47:1', '47:0', '42:0', '29:0']
         : ['key', '29:1', '47:1', '47:0', '29:0']);
+  }
+
+  /// Ctrl+Enter (plan 2a Call 14): the clip onto the clipboard, nothing
+  /// pressed, the panel left open. Clippy's own write is never captured.
+  Future<void> copyOnly(int id) async {
+    final clip = db.contentFor(id);
+    if (clip == null) return;
+    await (clip.mime.startsWith('image/')
+        ? clipboard.writeImage(clip.content)
+        : clipboard.writeText(utf8.decode(clip.content, allowMalformed: true)));
   }
 
   /// The newest clip by capture time, without opening the panel (P04-07).

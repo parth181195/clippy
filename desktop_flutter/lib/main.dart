@@ -133,6 +133,7 @@ Future<void> main(List<String> argv) async {
                 panelChord: settings.hotkeyPanel,
                 on: PanelCallbacks(
                   paste: (id, mode) => unawaited(paste.pasteClip(id, mode: mode)),
+                  copyOnly: (id) => unawaited(paste.copyOnly(id)),
                   hide: () => unawaited(panel.hide()),
                 ),
               )

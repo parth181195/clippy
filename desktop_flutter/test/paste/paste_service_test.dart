@@ -137,6 +137,30 @@ void main() {
     expect(writeStartedAt, lessThan(50));
     expect(chordAt, lessThanOrEqualTo(320));
   });
+
+  test('shiftedChord forces Ctrl+Shift+V', () async {
+    await service().pasteClip(text('x', 1), mode: PasteMode.shiftedChord);
+    expect(events.last, 'chord true');
+  });
+
+  // Call 16: an image has no plain-text form; nothing is written or pressed.
+  test('plainText pastes text only, never an image', () async {
+    await service().pasteClip(text('words', 1), mode: PasteMode.plainText);
+    expect(clipboard.writes, ['words']);
+    final img = db.insertClip(type: ContentType.image, content: Uint8List.fromList([1, 2]), mime: 'image/png',
+        preview: 'Image', nowMs: 2).id;
+    events.clear();
+    await service().pasteClip(img, mode: PasteMode.plainText);
+    expect(clipboard.writes, ['words']);
+    expect(events, isEmpty);
+  });
+
+  // Call 14: Ctrl+Enter puts the clip on the clipboard; the panel stays open.
+  test('copyOnly writes the clip and presses nothing', () async {
+    await service().copyOnly(text('kept', 1));
+    expect(clipboard.writes, ['kept']);
+    expect(events, isEmpty); // no hide, no chord
+  });
 }
 
 class _ClockedClipboard extends FakeClipboard {
