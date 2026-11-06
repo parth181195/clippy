@@ -4,15 +4,19 @@ import '../data/clippy_db.dart';
 import '../paste/paste_service.dart';
 import 'footer.dart';
 import 'edit_view.dart';
+import 'empty_state.dart';
 import 'header.dart';
 import 'keymap.dart';
 import 'panel_callbacks.dart';
 import 'panel_model.dart';
 import 'strip.dart';
+import 'toast_view.dart';
 import 'context_menu.dart';
 import 'menu_parts.dart';
 import 'multi_footer.dart';
+import 'onboarding_tip.dart';
 import 'palette.dart';
+import 'shortcuts_sheet.dart';
 import 'type_menu.dart';
 
 export 'footer.dart' show footerActionsFor;
@@ -28,6 +32,8 @@ class PanelView extends StatefulWidget {
     required this.on,
     required this.controller,
     required this.panelChord,
+    this.pasteLastChord = '',
+    this.showTips = false,
   });
 
   final PanelModel model;
@@ -35,8 +41,13 @@ class PanelView extends StatefulWidget {
   final PanelCallbacks on;
   final ScrollController controller;
 
-  /// The open-panel shortcut as the user bound it, for the first-run text.
+  /// The open-panel shortcut as the user bound it, for the first-run text
+  /// and the sheet; paste-last's too.
   final String panelChord;
+  final String pasteLastChord;
+
+  /// Show the onboarding tips while they're due (the app does; tests opt in).
+  final bool showTips;
 
   @override
   State<PanelView> createState() => PanelViewState();
@@ -62,6 +73,11 @@ class PanelViewState extends State<PanelView> {
   void initState() {
     super.initState();
     m.addListener(_syncSearch);
+    if (widget.showTips) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) m.showTipIfDue();
+      });
+    }
   }
 
   @override
@@ -121,8 +137,10 @@ class PanelViewState extends State<PanelView> {
                           db: widget.db,
                           pasteNew: (id) => widget.on.paste(id, PasteMode.normal),
                         )
-                      : Strip(model: m, db: widget.db, controller: widget.controller, on: widget.on,
-                          panelWidth: box.maxWidth),
+                      : m.clips.isEmpty
+                          ? EmptyState(model: m, on: widget.on, panelChord: widget.panelChord)
+                          : Strip(model: m, db: widget.db, controller: widget.controller, on: widget.on,
+                              panelWidth: box.maxWidth),
                 ),
                 if (m.multi && !editing)
                   MultiFooter(model: m, on: widget.on)
@@ -140,6 +158,12 @@ class PanelViewState extends State<PanelView> {
                 ),
               ],
               if (overlay is Palette) Positioned.fill(child: PaletteView(model: m, db: widget.db, on: widget.on)),
+              if (overlay is Tip) Positioned(left: 12, top: 58, child: OnboardingTip(model: m, step: overlay.step)),
+              if (overlay is Sheet)
+                Positioned.fill(
+                  child: ShortcutsSheet(model: m, panelChord: widget.panelChord, pasteLastChord: widget.pasteLastChord),
+                ),
+              if (m.toast case final toast?) Positioned(right: 16, bottom: 48, child: ToastView(toast: toast)),
             ]));
           },
         ),

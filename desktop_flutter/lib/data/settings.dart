@@ -30,6 +30,7 @@ class Settings {
     this.codesShowNext = true,
     this.skipSensitive = true,
     this.autoUpdateCheck = false,
+    this.uiTipStep = 0,
   });
 
   final String theme;
@@ -58,6 +59,10 @@ class Settings {
   final bool codesShowNext;
   final bool skipSensitive;
   final bool autoUpdateCheck;
+
+  /// Onboarding tips seen (0–3; 3 is done). New in 0.5 (plan 2a Call 10);
+  /// Electron ignores keys it doesn't know.
+  final int uiTipStep;
 
   factory Settings.fromRows(Map<String, String> rows) {
     const d = Settings();
@@ -97,6 +102,7 @@ class Settings {
       codesShowNext: flag('codes_show_next', d.codesShowNext),
       skipSensitive: flag('skip_sensitive', d.skipSensitive),
       autoUpdateCheck: flag('auto_update_check', d.autoUpdateCheck),
+      uiTipStep: (int.tryParse(rows['ui_tip_step'] ?? '') ?? 0).clamp(0, 3),
     );
   }
 
@@ -128,5 +134,6 @@ class Settings {
         'hotkey_codes': hotkeyCodes,
         'skip_sensitive': '$skipSensitive',
         'auto_update_check': '$autoUpdateCheck',
+        'ui_tip_step': '$uiTipStep',
       };
 }

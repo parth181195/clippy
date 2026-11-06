@@ -38,6 +38,7 @@ String placeholderFor(PanelModel m) {
     return 'Search $n ${_noun(t, n)}…';
   }
   final n = m.counts.total;
+  if (n == 0) return 'Search clips…'; // S8
   return 'Search $n ${n == 1 ? 'clip' : 'clips'}…';
 }
 

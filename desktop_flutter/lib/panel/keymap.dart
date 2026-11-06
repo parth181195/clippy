@@ -218,8 +218,8 @@ class _PanelKeysState extends State<PanelKeys> {
           MergeIntent: _act<MergeIntent>((_) => m.mergeChosen(), enabled: (_) => m.multi),
           PaletteIntent: _act<PaletteIntent>((_) => m.openOverlay(const Palette())),
           TypeMenuIntent: _act<TypeMenuIntent>((_) => m.openOverlay(const TypeMenu())),
-          SheetIntent: _act<SheetIntent>((_) => m.openOverlay(const Sheet()),
-              enabled: (_) => m.query.isEmpty && m.typeToken == null),
+          SheetIntent: _act<SheetIntent>((_) => m.overlay is Sheet ? m.closeOverlay() : m.openOverlay(const Sheet()),
+              enabled: (_) => m.overlay is Sheet || (m.query.isEmpty && m.typeToken == null)),
           EscapeIntent: _act<EscapeIntent>((_) {
             if (m.escape() == EscapeResult.hide) on.hide();
           }),

@@ -19,7 +19,11 @@ class PanelCallbacks {
     this.incognito,
     this.settings,
     this.runAction,
+    this.pair,
   });
+
+  /// "Pair a phone" (M5).
+  final VoidCallback? pair;
 
   /// Runs a custom action on a clip (PX-15).
   final Future<ActionOutcome> Function(int clipId, ClipAction action)? runAction;

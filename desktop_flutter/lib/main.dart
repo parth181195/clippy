@@ -137,6 +137,8 @@ Future<void> main(List<String> argv) async {
                 db: db,
                 controller: scroll,
                 panelChord: settings.hotkeyPanel,
+                pasteLastChord: settings.hotkeyPasteLast,
+                showTips: true,
                 on: PanelCallbacks(
                   paste: (id, mode) => unawaited(paste.pasteClip(id, mode: mode)),
                   pasteText: (text, mode) => unawaited(paste.pasteText(text, mode: mode)),

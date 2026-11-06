@@ -61,6 +61,8 @@ void main() {
   }
 
   testWidgets('the placeholder carries the count (Call 20, P02-10)', (t) async {
+    await pump(t);
+    expect(find.text('Search clips…'), findsOneWidget); // S8: no count while there's nothing
     add('a');
     add('b');
     add('https://c.dev', type: ContentType.link);

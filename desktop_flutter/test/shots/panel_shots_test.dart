@@ -39,7 +39,7 @@ void main() {
     }
   }
 
-  Widget panel() => MaterialApp(
+  Widget panel({bool tips = false}) => MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: clippyTheme(ClippyColors.oled()),
         home: Scaffold(
@@ -48,6 +48,8 @@ void main() {
             db: db,
             controller: ScrollController(),
             panelChord: 'Ctrl+Alt+Shift+V',
+            pasteLastChord: 'Ctrl+Alt+V',
+            showTips: tips,
             on: PanelCallbacks(paste: (_, _) {}, hide: () {}, open: (_) {}, copyOnly: (_) {}, incognito: () {},
                 settings: () {}, send: (_) {}, sendLabel: 'Send to Pixel 8',
                 runAction: (_, _) async => const ActionOk()),
@@ -112,5 +114,47 @@ void main() {
       model.toggleChosen(model.clips[i].id);
     }
     await shoot(t, panel(), const Size(1920, 380), 'panel-s6', settle: () => decode(t));
+  }, skip: shotsSkip != null);
+
+  testWidgets('panel-s8: first run', (t) async {
+    model.refresh();
+    await shoot(t, panel(), const Size(1920, 380), 'panel-s8');
+  }, skip: shotsSkip != null);
+
+  testWidgets('panel-s9: no results', (t) async {
+    seedShotHistory(db);
+    model.setType(ContentType.link);
+    model.setQuery('zzqxjv');
+    await shoot(t, panel(), const Size(1920, 380), 'panel-s9', settle: () async {
+      await t.enterText(find.byType(EditableText), 'zzqxjv');
+    });
+  }, skip: shotsSkip != null);
+
+  testWidgets('panel-s10: nothing for this filter', (t) async {
+    db.insertClip(type: ContentType.text, content: utf8.encode('x'), mime: 'text/plain', preview: 'x', nowMs: 1);
+    model.setTab(PanelTab.favourites);
+    await shoot(t, panel(), const Size(1920, 380), 'panel-s10');
+  }, skip: shotsSkip != null);
+
+  testWidgets('panel-s13: onboarding tip', (t) async {
+    seedShotHistory(db);
+    db.setSetting('ui_tip_step', '0');
+    model.refresh();
+    await shoot(t, panel(tips: true), const Size(1920, 380), 'panel-s13', settle: () => decode(t));
+  }, skip: shotsSkip != null);
+
+  testWidgets('panel-s14: shortcuts sheet', (t) async {
+    seedShotHistory(db);
+    model.refresh();
+    model.openOverlay(const Sheet());
+    await shoot(t, panel(), const Size(1920, 380), 'panel-s14');
+  }, skip: shotsSkip != null);
+
+  testWidgets('panel-s15: toasts', (t) async {
+    seedShotHistory(db);
+    model.refresh();
+    model.showToast('Merged 3 clips into one');
+    await shoot(t, panel(), const Size(1920, 380), 'panel-s15', settle: () => decode(t));
+    await t.pump(const Duration(seconds: 3));
   }, skip: shotsSkip != null);
 }

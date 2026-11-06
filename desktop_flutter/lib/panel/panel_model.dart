@@ -258,6 +258,29 @@ class PanelModel extends ChangeNotifier {
     }
   }
 
+  /// Onboarding tips (plan 2a Call 10): 0–2 is the next tip, 3 is done.
+  int get tipStep => (int.tryParse(db.settingsRows()['ui_tip_step'] ?? '') ?? 0).clamp(0, 3);
+
+  /// Shows the next tip once there's history to try it on.
+  void showTipIfDue() {
+    if (tipStep < 3 && _overlay == null && _counts.total > 0) openOverlay(Tip(tipStep));
+  }
+
+  void nextTip() {
+    final next = tipStep + 1;
+    db.setSetting('ui_tip_step', '$next');
+    if (next < 3) {
+      openOverlay(Tip(next));
+    } else {
+      closeOverlay();
+    }
+  }
+
+  void skipTips() {
+    db.setSetting('ui_tip_step', '3');
+    closeOverlay();
+  }
+
   /// A clip was captured: list again and select it, shown or hidden (P01-19).
   /// The editor keeps its own clip.
   void onNewClip(int id) {
