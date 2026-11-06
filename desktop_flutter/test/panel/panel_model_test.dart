@@ -81,7 +81,7 @@ void main() {
     m.setDraft('a, edited');
     final n = add('n');
     m.onNewClip(n);
-    expect((m.view, m.editingId, m.editDraft, m.selectedId), (PanelView.edit, a, 'a, edited', n));
+    expect((m.view, m.editingId, m.editDraft, m.selectedId), (PanelScreen.edit, a, 'a, edited', n));
   });
 
   test('move wraps at both ends (P02-21)', () {
@@ -127,7 +127,7 @@ void main() {
     expect(m.overlay, isNull);
     m.startEdit(a);
     expect(m.escape(), EscapeResult.leftView);
-    expect(m.view, PanelView.list);
+    expect(m.view, PanelScreen.list);
   });
 
   test('onHidden closes overlays and keeps the query, token, tab, selection, multi-selection and edit draft '
@@ -146,7 +146,7 @@ void main() {
     m.onHidden();
     expect(m.overlay, isNull);
     expect((m.query, m.typeToken, m.tab, m.selectedId, m.view, m.editDraft),
-        ('al', ContentType.text, PanelTab.all, a, PanelView.edit, 'draft'));
+        ('al', ContentType.text, PanelTab.all, a, PanelScreen.edit, 'draft'));
     expect(m.chosen, [b]);
   });
 
@@ -179,5 +179,28 @@ void main() {
     m.extend(1);
     expect([for (final id in m.chosen) m.clips.firstWhere((c) => c.id == id).preview], ['c', 'b']);
     expect(m.selected?.preview, 'b');
+  });
+
+  test('favourite and pin toggle and re-list', () {
+    final a = add('a');
+    add('b');
+    m.refresh();
+    m.toggleFavourite(a);
+    expect(m.clips.first.id, a);
+    expect(m.clips.first.isFavorite, isTrue);
+    m.togglePin(a);
+    expect(m.clips.first.isPinned, isTrue);
+  });
+
+  test('deleting a pinned or favourite clip warns and names Shift Del (Call 13, P02-16)', () {
+    final a = add('a');
+    m.refresh();
+    m.toggleFavourite(a);
+    m.delete(a);
+    expect(m.clips, hasLength(1));
+    expect((m.toast?.text, m.toast?.tone),
+        ('Pinned and favourite clips stay. Shift Del deletes it anyway.', ToastTone.warn));
+    m.delete(a, force: true);
+    expect(m.clips, isEmpty);
   });
 }

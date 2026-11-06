@@ -1,0 +1,78 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:clippy_desktop/data/clip.dart';
+import 'package:clippy_desktop/data/clippy_db.dart';
+import 'package:clippy_desktop/panel/panel_model.dart';
+import 'package:clippy_desktop/panel/panel_view.dart';
+import 'package:clippy_desktop/ui/tokens.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'fixture.dart';
+import 'shots.dart';
+
+/// The whole panel against Panel v2's frames: B1/A1 (Cards, stage), B5
+/// (1440), S1 (a token, a query, matches highlighted).
+void main() {
+  setUpAll(loadSystemFonts);
+
+  late Directory tmp;
+  late ClippyDb db;
+  late PanelModel model;
+  setUp(() {
+    tmp = Directory.systemTemp.createTempSync('clippy-panel-shots-');
+    db = ClippyDb.open('${tmp.path}/c.db');
+    model = PanelModel(db: db, now: () => shotNow);
+  });
+  tearDown(() {
+    model.dispose();
+    db.close();
+    tmp.deleteSync(recursive: true);
+  });
+
+  Future<void> decode(WidgetTester t) async {
+    for (var i = 0; i < 6; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
+      await t.pump();
+    }
+  }
+
+  Widget panel() => MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: clippyTheme(ClippyColors.oled()),
+        home: Scaffold(
+          body: PanelView(
+            model: model,
+            db: db,
+            controller: ScrollController(),
+            panelChord: 'Ctrl+Alt+Shift+V',
+            on: PanelCallbacks(paste: (_, _) {}, hide: () {}, open: (_) {}, copyOnly: (_) {}, incognito: () {},
+                settings: () {}, send: (_) {}, sendLabel: 'Send to Pixel 8'),
+          ),
+        ),
+      );
+
+  for (final (name, width) in [('panel-b1', 1920.0), ('panel-a1', 2560.0), ('panel-b5', 1440.0)]) {
+    testWidgets('$name: Cards with the stage at ${width.round()}', (t) async {
+      seedShotHistory(db);
+      model.refresh();
+      await shoot(t, panel(), Size(width, 380), name, settle: () => decode(t));
+    }, skip: shotsSkip != null);
+  }
+
+  testWidgets('panel-s1: a token, a query, matches highlighted', (t) async {
+    seedShotHistory(db);
+    var at = shotNow.millisecondsSinceEpoch;
+    for (final u in ['https://react.dev/learn/thinking-in-react', 'https://github.com/pmndrs/react-three-fiber']) {
+      db.insertClip(type: ContentType.link, content: utf8.encode(u), mime: 'text/plain', preview: u,
+          sourceApp: 'google-chrome', nowMs: at -= 60000);
+    }
+    model.setType(ContentType.link);
+    model.setQuery('react');
+    await shoot(t, panel(), const Size(1920, 380), 'panel-s1', settle: () async {
+      await t.enterText(find.byType(EditableText), 'react');
+      await decode(t);
+    });
+  }, skip: shotsSkip != null);
+}

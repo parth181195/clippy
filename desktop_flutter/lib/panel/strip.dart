@@ -1,146 +1,242 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../data/clip.dart';
 import '../data/clippy_db.dart';
+import '../paste/paste_service.dart';
 import '../ui/tokens.dart';
-import 'clip_image.dart';
+import 'cards/clip_card.dart';
+import 'cards/stage.dart';
+import 'panel_callbacks.dart';
+import 'panel_model.dart';
+import 'strip_layout.dart';
 
-/// The bare cards strip (plan 1): a lazy horizontal list of clips. The real
-/// look comes from the approved Claude Design mockups (roadmap M2).
-class CardsStrip extends StatefulWidget {
-  const CardsStrip({super.key, required this.db, required this.onPaste, this.onEscape, this.controller});
+/// The Cards strip (design extract §3.2): a lazy horizontal list, the
+/// selected clip as the stage, pinned clips closed by a hairline, the
+/// vertical wheel scrolling sideways at 2× (P03-31), and the selection kept
+/// in view (P02-21, P03-10). Widths come from [StripLayout], never from a
+/// layout pass.
+class Strip extends StatefulWidget {
+  const Strip({
+    super.key,
+    required this.model,
+    required this.db,
+    required this.controller,
+    required this.on,
+    required this.panelWidth,
+  });
 
+  final PanelModel model;
   final ClippyDb db;
-  final void Function(int id, {bool shift}) onPaste;
-  final VoidCallback? onEscape;
-  final ScrollController? controller;
+  final ScrollController controller;
+  final PanelCallbacks on;
+  final double panelWidth;
 
   @override
-  State<CardsStrip> createState() => _CardsStripState();
+  State<Strip> createState() => _StripState();
 }
 
-class _CardsStripState extends State<CardsStrip> {
-  static const _page = 50;
-  static const _extent = 252.0;
-  static const _cardWidth = 240.0;
-  // No card is taller than the strip's list area; a decode never needs more.
-  static const _cardMaxHeight = 340.0;
+class _StripState extends State<Strip> {
+  int? _revealed;
 
-  final _clips = <ClipSummary>[];
-  bool _more = true;
-  int _selected = 0;
-  late final ScrollController _scroll = widget.controller ?? ScrollController();
+  /// The list's scroll metrics, for the thumb: known only after layout.
+  final _metrics = ValueNotifier<ScrollMetrics?>(null);
+
+  PanelModel get m => widget.model;
+
+  int? get _stageIndex => m.multi || m.selectedIndex < 0 ? null : m.selectedIndex;
+
+  StripLayout get _layout => StripLayout.compute(m.clips, stageIndex: _stageIndex, panelWidth: widget.panelWidth);
 
   @override
   void initState() {
     super.initState();
-    _loadMore();
-    _scroll.addListener(_onScroll);
+    m.addListener(_onModel);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _reveal());
   }
 
   @override
   void dispose() {
-    _scroll.removeListener(_onScroll);
-    if (widget.controller == null) _scroll.dispose();
+    m.removeListener(_onModel);
+    _metrics.dispose();
     super.dispose();
   }
 
-  void _loadMore() {
-    if (!_more) return;
-    final page = widget.db.listClips(limit: _page, offset: _clips.length);
-    setState(() {
-      _clips.addAll(page);
-      _more = page.length == _page;
+  bool _onScroll(Notification n) {
+    if (n is ScrollMetricsNotification) _metrics.value = n.metrics;
+    if (n is ScrollUpdateNotification) _metrics.value = n.metrics;
+    return false;
+  }
+
+  void _onModel() {
+    if (m.selectedId != _revealed) WidgetsBinding.instance.addPostFrameCallback((_) => _reveal());
+  }
+
+  /// Keeps the selected clip in view, scrolling as little as possible.
+  void _reveal() {
+    if (!mounted || !widget.controller.hasClients) return;
+    final i = m.selectedIndex;
+    _revealed = m.selectedId;
+    if (i < 0) return;
+    final p = widget.controller.position;
+    final to = _layout.reveal(i, viewport: p.viewportDimension, offset: p.pixels);
+    if (to != p.pixels) widget.controller.jumpTo(to.clamp(0, p.maxScrollExtent));
+  }
+
+  void _wheel(PointerSignalEvent e) {
+    if (e is! PointerScrollEvent || e.scrollDelta.dy == 0 || e.scrollDelta.dx != 0) return;
+    GestureBinding.instance.pointerSignalResolver.register(e, (event) {
+      final p = widget.controller.position;
+      final dy = (event as PointerScrollEvent).scrollDelta.dy;
+      widget.controller.jumpTo((p.pixels + dy * 2).clamp(0, p.maxScrollExtent));
     });
   }
 
-  void _onScroll() {
-    final p = _scroll.position;
-    if (p.pixels >= p.maxScrollExtent - 2 * _extent) _loadMore();
-  }
-
-  void _select(int i) {
-    if (_clips.isEmpty) return;
-    setState(() => _selected = i.clamp(0, _clips.length - 1));
-    if (_selected >= _clips.length - 2) _loadMore();
-    if (!_scroll.hasClients) return;
-    final p = _scroll.position;
-    final left = _selected * _extent;
-    if (left < p.pixels) {
-      _scroll.jumpTo(left);
-    } else if (left + _extent > p.pixels + p.viewportDimension) {
-      _scroll.jumpTo(left + _extent - p.viewportDimension);
+  void _click(int id) {
+    final keys = HardwareKeyboard.instance;
+    if (keys.isControlPressed) {
+      m.toggleChosen(id);
+    } else if (keys.isShiftPressed) {
+      m.chooseRangeTo(id);
+    } else {
+      if (m.multi) m.clearChosen();
+      m.select(id);
     }
   }
 
-  KeyEventResult _onKey(FocusNode _, KeyEvent e) {
-    if (e is! KeyDownEvent && e is! KeyRepeatEvent) return KeyEventResult.ignored;
-    switch (e.logicalKey) {
-      case LogicalKeyboardKey.arrowRight:
-        _select(_selected + 1);
-      case LogicalKeyboardKey.arrowLeft:
-        _select(_selected - 1);
-      case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter:
-        if (_clips.isNotEmpty) widget.onPaste(_clips[_selected].id, shift: false);
-      case LogicalKeyboardKey.escape:
-        widget.onEscape?.call();
-      default:
-        return KeyEventResult.ignored;
-    }
-    return KeyEventResult.handled;
+  ClipCardActions _actions(ClipSummary c) {
+    final send = widget.on.send;
+    return ClipCardActions(
+      onSend: send == null ? null : () => send(c.id),
+      onFavourite: () => m.toggleFavourite(c.id),
+      onPin: () => m.togglePin(c.id),
+      onEdit: () => m.startEdit(c.id),
+      onDelete: () => m.delete(c.id),
+    );
+  }
+
+  StageActions _stageActions(ClipSummary c) {
+    final s = stageSecondaryFor(c.type);
+    final on = widget.on;
+    final VoidCallback? run = switch (s?.kind) {
+      StageSecondaryKind.edit => () => m.startEdit(c.id),
+      StageSecondaryKind.open when on.open != null => () => on.open!(c.id),
+      StageSecondaryKind.copyOnly when on.copyOnly != null => () => on.copyOnly!(c.id),
+      _ => null,
+    };
+    return StageActions(
+      onPaste: () => on.paste(c.id, PasteMode.normal),
+      secondary: s == null || run == null ? null : (label: s.label, keys: s.keys, run: run),
+      send: on.send == null ? null : (label: on.sendLabel ?? 'Send to phone', run: () => on.send!(c.id)),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final dpr = MediaQuery.devicePixelRatioOf(context);
-    return Focus(
-      autofocus: true,
-      onKeyEvent: _onKey,
-      child: ListView.builder(
-        controller: _scroll,
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
-        itemExtent: _extent,
-        itemCount: _clips.length,
-        itemBuilder: (context, i) => Padding(
-          padding: const EdgeInsets.only(right: _extent - _cardWidth),
-          child: _card(_clips[i], i == _selected, dpr),
-        ),
-      ),
+    final c = ClippyColors.of(context);
+    final layout = _layout;
+    final clips = m.clips;
+    final stage = _stageIndex;
+    final chosen = m.chosen;
+    final now = m.now();
+    return Listener(
+      onPointerSignal: _wheel,
+      child: Stack(children: [
+        NotificationListener<Notification>(
+          onNotification: _onScroll,
+          child: ListView.builder(
+          controller: widget.controller,
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(stripPad, 4, stripPad, 12),
+          itemCount: clips.length,
+          itemBuilder: (context, i) {
+            final clip = clips[i];
+            final order = chosen.indexOf(clip.id);
+            final Widget item = i == stage
+                ? Stage(
+                    db: widget.db,
+                    clip: clip,
+                    query: m.query,
+                    width: layout.widths[i],
+                    now: now,
+                    actions: _stageActions(clip),
+                    bar: _actions(clip),
+                  )
+                : ClipCard(
+                    db: widget.db,
+                    clip: clip,
+                    query: m.query,
+                    hint: i < 9 ? i + 1 : null,
+                    chosen: order >= 0,
+                    order: order >= 0 ? order + 1 : null,
+                    multi: m.multi,
+                    actions: _actions(clip),
+                    now: now,
+                  );
+            return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _click(clip.id),
+                onSecondaryTapUp: (d) => m.openOverlay(ContextMenu(clipId: clip.id, at: d.globalPosition)),
+                child: item,
+              ),
+              if (i < clips.length - 1) const SizedBox(width: cardGap),
+              if (i == layout.hairlineAfter) ...[
+                Container(
+                  key: const ValueKey('pinned-hairline'),
+                  width: 1,
+                  height: cardHeight - 56,
+                  margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 28),
+                  color: c.ink(c.hl),
+                ),
+                const SizedBox(width: cardGap),
+              ],
+            ]);
+          },
+        )),
+        _ScrollThumb(metrics: _metrics, panelWidth: widget.panelWidth),
+      ]),
     );
   }
+}
 
-  Widget _card(ClipSummary c, bool selected, double dpr) {
-    final body = c.type == ContentType.image && c.hasThumbnail
-        ? Image(
-            // Decoded to fit the card, whatever size the stored thumbnail is
-            // (a legacy full-page screenshot too: width alone isn't enough).
-            image: ResizeImage(
-              ClipThumbnail(widget.db, c.id),
-              width: (_cardWidth * dpr).round(),
-              height: (_cardMaxHeight * dpr).round(),
-              policy: ResizeImagePolicy.fit,
-            ),
-            fit: BoxFit.contain,
-            gaplessPlayback: true,
-          )
-        : Padding(
-            padding: const EdgeInsets.all(14),
-            child: Text(
-              c.preview,
-              maxLines: 10,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: bone(selected ? Bone.primary : Bone.content), fontSize: 13, height: 1.4),
-            ),
-          );
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: selected ? bone(Bone.selected) : null,
-        border: selected ? Border.all(color: bone(Bone.selectedOutline)) : null,
-        borderRadius: BorderRadius.circular(4),
+/// The 3 px horizontal thumb under the strip (X§2.5), shown only when the
+/// strip overflows.
+class _ScrollThumb extends StatelessWidget {
+  const _ScrollThumb({required this.metrics, required this.panelWidth});
+  final ValueListenable<ScrollMetrics?> metrics;
+  final double panelWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = ClippyColors.of(context);
+    return Positioned.fill(
+      child: IgnorePointer(
+        child: ValueListenableBuilder<ScrollMetrics?>(
+          valueListenable: metrics,
+          builder: (context, p, _) {
+            if (p == null || !p.hasContentDimensions || p.maxScrollExtent <= 0) return const SizedBox.shrink();
+            final w = (panelWidth * 0.24).roundToDouble();
+            final track = math.max(0.0, panelWidth - 24 - w);
+            return Stack(children: [
+              Positioned(
+                left: 12 + track * (p.pixels / p.maxScrollExtent).clamp(0.0, 1.0),
+                bottom: 3,
+                child: Container(
+                  key: const ValueKey('scroll-thumb'),
+                  width: w,
+                  height: 3,
+                  decoration: BoxDecoration(color: c.ink(0.28), borderRadius: BorderRadius.circular(2)),
+                ),
+              ),
+            ]);
+          },
+        ),
       ),
-      child: ClipRRect(borderRadius: BorderRadius.circular(4), child: body),
     );
   }
 }

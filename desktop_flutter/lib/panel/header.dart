@@ -1,0 +1,164 @@
+import 'package:flutter/material.dart';
+
+import '../data/clip.dart';
+import '../ui/glyphs.dart';
+import '../ui/primitives.dart';
+import '../ui/tokens.dart';
+import 'panel_callbacks.dart';
+import 'panel_model.dart';
+
+/// A type's name in a token and in the Ctrl+P menu.
+String typeName(ContentType t) => switch (t) {
+      ContentType.text => 'Text',
+      ContentType.image => 'Image',
+      ContentType.link => 'Link',
+      ContentType.code => 'Code',
+      ContentType.color => 'Colour',
+      ContentType.emoji => 'Emoji',
+      ContentType.file => 'File',
+    };
+
+String _noun(ContentType t, int n) => switch (t) {
+      ContentType.text => n == 1 ? 'text clip' : 'text clips',
+      ContentType.image => n == 1 ? 'image' : 'images',
+      ContentType.link => n == 1 ? 'link' : 'links',
+      ContentType.code => n == 1 ? 'code clip' : 'code clips',
+      ContentType.color => n == 1 ? 'colour' : 'colours',
+      ContentType.emoji => 'emoji',
+      ContentType.file => n == 1 ? 'file' : 'files',
+    };
+
+/// The search placeholder carries the count (P02-10 changed on purpose,
+/// plan 2a Call 20).
+String placeholderFor(PanelModel m) {
+  if (m.tab == PanelTab.favourites) return 'Search favourites…';
+  final t = m.typeToken;
+  if (t != null) {
+    final n = m.counts.byType[t] ?? 0;
+    return 'Search $n ${_noun(t, n)}…';
+  }
+  final n = m.counts.total;
+  return 'Search $n ${n == 1 ? 'clip' : 'clips'}…';
+}
+
+/// The strip header (design extract §3.1): search with its token, the All /
+/// Favourites tabs (Codes arrives with M4), then incognito and settings.
+class Header extends StatelessWidget {
+  const Header({super.key, required this.model, required this.on, required this.search, required this.focus,
+      this.readOnly = false});
+
+  final PanelModel model;
+  final PanelCallbacks on;
+  final TextEditingController search;
+  final FocusNode focus;
+
+  /// While editing, typing goes to the editor (plan 2a Task 9).
+  final bool readOnly;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = ClippyColors.of(context);
+    final token = model.typeToken;
+    return Container(
+      height: 56,
+      padding: const EdgeInsets.only(left: 20, right: 12),
+      child: Row(children: [
+        GlyphIcon(Glyph.search, size: 20, color: c.ink(c.t3)),
+        const SizedBox(width: 14),
+        if (token != null) ...[
+          _Token(label: 'type', value: typeName(token), onRemove: () => model.setType(null)),
+          const SizedBox(width: 12),
+        ],
+        Expanded(
+          child: TextField(
+            controller: search,
+            focusNode: focus,
+            autofocus: true,
+            readOnly: readOnly,
+            onChanged: model.setQuery,
+            style: ClippyText.sans(20, color: c.fg),
+            cursorColor: c.ring,
+            cursorWidth: 2,
+            cursorHeight: 24,
+            // The placeholder starts just past the caret (X§3.1).
+            decoration: InputDecoration.collapsed(hintText: null).copyWith(
+              hint: Padding(
+                padding: const EdgeInsets.only(left: 4),
+                child: Text(placeholderFor(model), maxLines: 1, style: ClippyText.sans(20, color: c.ink(c.t3))),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        _Tab(key: const ValueKey('tab-all'), label: 'All', selected: model.tab == PanelTab.all,
+            onTap: () => model.setTab(PanelTab.all)),
+        const SizedBox(width: 22),
+        _Tab(key: const ValueKey('tab-favourites'), label: 'Favourites', selected: model.tab == PanelTab.favourites,
+            onTap: () => model.setTab(PanelTab.favourites)),
+        if (on.incognito != null || on.settings != null) ...[
+          Container(width: 1, height: 20, margin: const EdgeInsets.symmetric(horizontal: 18), color: c.ink(c.hl)),
+          if (on.incognito != null)
+            IconBtn(Glyph.incog, tooltip: 'Incognito', keys: 'Ctrl Shift I', onPressed: on.incognito),
+          if (on.settings != null) IconBtn(Glyph.settings, tooltip: 'Settings', keys: 'Ctrl ,', onPressed: on.settings),
+        ],
+      ]),
+    );
+  }
+}
+
+class _Token extends StatelessWidget {
+  const _Token({required this.label, required this.value, required this.onRemove});
+  final String label, value;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = ClippyColors.of(context);
+    return Container(
+      height: 28,
+      padding: const EdgeInsets.only(left: 9, right: 6),
+      decoration: BoxDecoration(color: c.ink(0.12), borderRadius: BorderRadius.circular(4)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Text(label, style: ClippyText.sans(14, color: c.ink(c.t3))),
+        const SizedBox(width: 6),
+        Text(value, style: ClippyText.sans(14, weight: FontWeight.w500, color: c.fg)),
+        const SizedBox(width: 6),
+        Pressable(
+          key: const ValueKey('token-remove'),
+          onPressed: onRemove,
+          builder: (context, hover) => GlyphIcon(Glyph.x, size: 12, color: hover ? c.fg : c.ink(c.t3)),
+        ),
+      ]),
+    );
+  }
+}
+
+class _Tab extends StatelessWidget {
+  const _Tab({super.key, required this.label, required this.selected, required this.onTap});
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = ClippyColors.of(context);
+    return Pressable(
+      onPressed: onTap,
+      builder: (context, hover) => SizedBox(
+        height: 56,
+        child: Stack(alignment: Alignment.center, children: [
+          Text(label,
+              style: ClippyText.sans(14,
+                  weight: selected ? FontWeight.w500 : FontWeight.w400, color: selected || hover ? c.fg : c.ink(c.t2))),
+          if (selected)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: Container(key: const ValueKey('tab-underline'), height: 2, color: c.ring),
+            ),
+        ]),
+      ),
+    );
+  }
+}

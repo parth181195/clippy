@@ -21,6 +21,11 @@ bool isTerminalApp(String? app) {
   return _terminalApps.contains(a) || a.contains('terminal') || a.contains('console');
 }
 
+/// How a paste goes in (X§5 keymap, plan 2a Call 16): Enter, Shift+Enter
+/// (as plain text), or Ctrl+K's "Paste with Ctrl+Shift+V". Terminals always
+/// get Ctrl+Shift+V (P04-04).
+enum PasteMode { normal, plainText, shiftedChord }
+
 typedef ProcessRunner = Future<bool> Function(String command, List<String> args);
 
 Future<bool> _runOk(String command, List<String> args) async {
@@ -54,7 +59,7 @@ class PasteService {
   final ProcessRunner _run;
   final Future<void> Function(Duration) _sleep;
 
-  Future<void> pasteClip(int id, {bool shift = false}) async {
+  Future<void> pasteClip(int id, {PasteMode mode = PasteMode.normal}) async {
     final clip = db.contentFor(id);
     if (clip == null) return;
     // Hide so the chord lands in the previously focused app.
@@ -65,7 +70,7 @@ class PasteService {
         // Text, and (a v0.4.2 quirk, P04-06) file bytes as UTF-8 text.
         : clipboard.writeText(utf8.decode(clip.content, allowMalformed: true));
     await _sleep(const Duration(milliseconds: 50));
-    final shifted = shift || isTerminalApp(focusedApp());
+    final shifted = mode == PasteMode.shiftedChord || isTerminalApp(focusedApp());
     // Give focus a beat to return before pressing.
     await _sleep(const Duration(milliseconds: 200));
     await written;

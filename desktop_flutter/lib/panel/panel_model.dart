@@ -9,7 +9,7 @@ import '../data/clippy_db.dart';
 
 enum PanelTab { all, favourites }
 
-enum PanelView { list, edit }
+enum PanelScreen { list, edit }
 
 /// What floats over the panel. All of these close when it hides (plan 2a,
 /// Call 17).
@@ -73,7 +73,7 @@ class PanelModel extends ChangeNotifier {
   int? _selected;
   final _chosen = <int>{};
   int? _anchor;
-  PanelView _view = PanelView.list;
+  PanelScreen _view = PanelScreen.list;
   int? _editing;
   String? _draft;
   PanelOverlay? _overlay;
@@ -93,7 +93,7 @@ class PanelModel extends ChangeNotifier {
   /// The multi-selection, in list order (the paste order, P04-12).
   List<int> get chosen => [for (final c in _clips) if (_chosen.contains(c.id)) c.id];
   bool get multi => chosen.isNotEmpty;
-  PanelView get view => _view;
+  PanelScreen get view => _view;
   int? get editingId => _editing;
   String? get editDraft => _draft;
   PanelOverlay? get overlay => _overlay;
@@ -192,6 +192,29 @@ class PanelModel extends ChangeNotifier {
     _changed();
   }
 
+  /// Ctrl+S, the hover bar, the menu (P02-12).
+  void toggleFavourite(int id) {
+    db.toggleFavorite(id);
+    refresh();
+  }
+
+  /// Ctrl+Shift+P, the hover bar, the menu (P02-14).
+  void togglePin(int id) {
+    db.togglePin(id);
+    refresh();
+  }
+
+  /// Del; Shift+Del forces. A pinned or favourite clip stays, and the toast
+  /// says how to delete it anyway (P02-16, plan 2a Call 13).
+  void delete(int id, {bool force = false}) {
+    if (!db.deleteClip(id, force: force)) {
+      showToast('Pinned and favourite clips stay. Shift Del deletes it anyway.', tone: ToastTone.warn);
+      return;
+    }
+    _chosen.remove(id);
+    refresh();
+  }
+
   /// A clip was captured: list again and select it, shown or hidden (P01-19).
   /// The editor keeps its own clip.
   void onNewClip(int id) {
@@ -209,7 +232,7 @@ class PanelModel extends ChangeNotifier {
       closeOverlay();
       return EscapeResult.closedOverlay;
     }
-    if (_view == PanelView.edit) {
+    if (_view == PanelScreen.edit) {
       endEdit();
       return EscapeResult.leftView;
     }
@@ -244,7 +267,7 @@ class PanelModel extends ChangeNotifier {
   }
 
   void startEdit(int id) {
-    _view = PanelView.edit;
+    _view = PanelScreen.edit;
     _editing = id;
     _draft = null;
     _changed();
@@ -256,7 +279,7 @@ class PanelModel extends ChangeNotifier {
   }
 
   void endEdit() {
-    _view = PanelView.list;
+    _view = PanelScreen.list;
     _editing = null;
     _draft = null;
     _changed();

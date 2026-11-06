@@ -20,7 +20,8 @@ import 'panel/geometry.dart';
 import 'panel/mem_selftest.dart';
 import 'panel/panel_window.dart';
 import 'panel/screen_channel.dart';
-import 'panel/strip.dart';
+import 'panel/panel_model.dart';
+import 'panel/panel_view.dart';
 import 'paste/paste_service.dart';
 import 'shell/app_service.dart';
 import 'shell/focused_app.dart';
@@ -59,6 +60,8 @@ Future<void> main(List<String> argv) async {
   final selftest = args.memSelftest;
   final db = ClippyDb.open(selftest != null ? p.join(selftest, 'clippy.db') : ClippyDb.defaultPath());
   final settings = Settings.fromRows(db.settingsRows());
+  // The panel's state outlives its widget tree, which hides unmount (P03-08).
+  final model = PanelModel(db: db)..refresh();
   // 3. Capture.
   final focused = FocusedApp();
   final clipboard = ClipboardChannel();
@@ -73,7 +76,10 @@ Future<void> main(List<String> argv) async {
     excludedApps: db.excludedApps,
     historySize: () => settings.historySize,
     focusedApp: focused.current,
-    onNewClip: (id, type) => logLine('clip $id ${type.name}'),
+    onNewClip: (id, type) {
+      logLine('clip $id ${type.name}');
+      model.onNewClip(id);
+    },
   );
   watcher.clips.listen(pipeline.handle);
   // 4. The panel window, paste, and the D-Bus service that drives them.
@@ -120,11 +126,15 @@ Future<void> main(List<String> argv) async {
       body: ValueListenableBuilder<bool>(
         valueListenable: panel.mounted,
         builder: (context, mounted, _) => mounted
-            ? CardsStrip(
+            ? PanelView(
+                model: model,
                 db: db,
-                onPaste: (id, {shift = false}) => unawaited(paste.pasteClip(id, shift: shift)),
-                onEscape: () => unawaited(panel.hide()),
                 controller: scroll,
+                panelChord: settings.hotkeyPanel,
+                on: PanelCallbacks(
+                  paste: (id, mode) => unawaited(paste.pasteClip(id, mode: mode)),
+                  hide: () => unawaited(panel.hide()),
+                ),
               )
             : const SizedBox.shrink(),
       ),

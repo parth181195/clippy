@@ -1,0 +1,34 @@
+import 'package:flutter/foundation.dart';
+
+import '../paste/paste_service.dart';
+
+/// What the panel asks of the rest of the app. A null callback hides its
+/// control (plan 2a Global Constraints): Send until M5, incognito until M3,
+/// settings until M2b.
+class PanelCallbacks {
+  const PanelCallbacks({
+    required this.paste,
+    required this.hide,
+    this.copyOnly,
+    this.open,
+    this.send,
+    this.sendLabel,
+    this.incognito,
+    this.settings,
+  });
+
+  final void Function(int id, PasteMode mode) paste;
+  final VoidCallback hide;
+
+  /// Ctrl+Enter: the clipboard only, the panel stays (Call 14).
+  final void Function(int id)? copyOnly;
+
+  /// Ctrl+O: a link, image or file in its app (Call 15).
+  final void Function(int id)? open;
+
+  /// Send to the paired phone (M5), and its label: "Send to Pixel 8".
+  final void Function(int id)? send;
+  final String? sendLabel;
+  final VoidCallback? incognito;
+  final VoidCallback? settings;
+}
