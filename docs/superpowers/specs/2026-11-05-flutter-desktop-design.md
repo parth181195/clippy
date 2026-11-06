@@ -257,6 +257,13 @@ These come from the spikes. Break one and the budget goes.
 
 Mockups come before the UI is built (plan step 1). They are reviewed in a browser tab against the owner's live theme: OLED, Bone accent.
 
+### 6.1 The chosen design: Panel v2 **[owner, 2026-11-06]**
+
+The owner designed the panel in Claude Design (project "Clippy design brief"). [`2026-11-06-design-extract.md`](2026-11-06-design-extract.md) records it exactly.
+- **What's built:** `Clippy Panel v2` (direction "2a+2c"): uniform filled cards with a band in the source app's colour, and the selected clip expanding in place into an inverted "stage". It is **built as designed**, and where it differs from §6 above and the brief's §3 tokens, v2 wins. The differences: card fill and border, 8 px card radius, a 2 px selection ring, unselected text at 100%, 28 px stage titles, app-colour bands. Only accessibility fixes are kept on top: text contrast and a visible focus state.
+- **Screens the designs don't cover:** Settings, 2FA codes, pairing, the screenshot editor and the top-bar menu are designed by Claude in v2's style from the brief, each in its milestone.
+- **Data the designs show but history doesn't store** (copy counts, first and last copied, per-clip delivery, colour names, file kinds, Undo on merge): the slot is hidden. No schema change for it.
+
 ## 7. Screenshot tool **[owner]: in v1, Linux only in 0.5**
 
 A throwaway prototype (`~/WebstormProjects/ext/clippy-spike/`) proved the Linux flow:
