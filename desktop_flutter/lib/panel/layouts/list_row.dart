@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/clip.dart';
 import '../../data/clippy_db.dart';
+import '../../links/favicon_colour.dart';
 import '../../ui/glyphs.dart';
 import '../../ui/tokens.dart';
 import '../cards/card_body.dart' show splitLines;
@@ -192,6 +193,7 @@ class ListRow extends StatelessWidget {
               lines.firstOrNull ??
               '';
         }(),
+      ContentType.link when clip.previewTitle != null => clip.previewTitle!,
       ContentType.link => switch (splitUrl(clip.preview)) {
           final u? => '${u.domain}${u.path}',
           null => clip.preview,
@@ -209,6 +211,17 @@ class ListRow extends StatelessWidget {
   Widget _leading(BuildContext context, ClippyColors c, Color ink) {
     final soft = ink.withValues(alpha: 0.62);
     switch (clip.type) {
+      case ContentType.link when clip.previewTitle != null:
+        final domain = splitUrl(clip.preview)?.domain ?? clip.preview;
+        return FaviconTile(
+            db: db,
+            clipId: clip.id,
+            hasFavicon: clip.hasFavicon,
+            letter: domain.isEmpty ? '?' : domain.characters.first.toUpperCase(),
+            size: 18,
+            fontSize: 11,
+            fallback: selected ? c.stagefg.withValues(alpha: 0.14) : c.ink(0.12),
+            fallbackInk: ink.withValues(alpha: 0.85));
       case ContentType.link:
         final domain = splitUrl(clip.preview)?.domain ?? clip.preview;
         return Container(

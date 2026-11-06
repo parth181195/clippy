@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/clip.dart';
 import '../../data/clippy_db.dart';
+import '../../links/favicon_colour.dart';
 import '../../ui/glyphs.dart';
 import '../../ui/primitives.dart';
 import '../../ui/tokens.dart';
@@ -198,6 +199,37 @@ class _Detail extends StatelessWidget {
     return LayoutBuilder(builder: (context, box) {
       final h = box.maxHeight;
       switch (clip.type) {
+        case ContentType.link when clip.previewTitle != null:
+          // B4: the favicon tile and the domain, the page title, the URL.
+          final domain = splitUrl(clip.preview)?.domain ?? clip.preview;
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Row(children: [
+              FaviconTile(
+                  db: db,
+                  clipId: clip.id,
+                  hasFavicon: clip.hasFavicon,
+                  letter: domain.isEmpty ? '?' : domain.characters.first.toUpperCase(),
+                  size: 24,
+                  fallback: const Color(0xFF232323),
+                  fallbackInk: const Color(0xFFFFFFFF)),
+              const SizedBox(width: 10),
+              Flexible(
+                child: Text(domain,
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: ClippyText.sans(14, color: ink.withValues(alpha: 0.72))),
+              ),
+            ]),
+            const SizedBox(height: 12),
+            Text.rich(
+              TextSpan(children: lit(clip.previewTitle!,
+                  ClippyText.sans(28, height: 34, weight: FontWeight.w600, color: ink).copyWith(letterSpacing: -0.28))),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 12),
+            Text.rich(TextSpan(children: lit(clip.preview, ClippyText.mono(13, height: 20, color: soft))),
+                maxLines: 2, overflow: TextOverflow.ellipsis),
+          ]);
         case ContentType.link:
           final u = splitUrl(clip.preview);
           final domain = u?.domain ?? clip.preview;

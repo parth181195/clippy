@@ -32,11 +32,19 @@ class ClipSummary {
     this.byteSize = 0,
     this.thumbWidth,
     this.thumbHeight,
+    this.previewTitle,
+    this.hasFavicon = false,
   });
 
   final int id;
   final ContentType type;
   final String preview;
+
+  /// A link's fetched page title, while link previews are on (P08-08).
+  final String? previewTitle;
+
+  /// Its preview has an icon (read on its own, never in a list).
+  final bool hasFavicon;
   final String? sourceApp;
   final bool isFavorite;
   final bool isPinned;
@@ -57,10 +65,13 @@ class ClipSummary {
 
 /// What the panel lists: a search, a type token and the Favourites tab.
 class ClipQuery {
-  const ClipQuery({this.text = '', this.type, this.favouritesOnly = false});
+  const ClipQuery({this.text = '', this.type, this.favouritesOnly = false, this.previews = false});
   final String text;
   final ContentType? type;
   final bool favouritesOnly;
+
+  /// Link previews are on: summaries carry the fetched title (P08-08).
+  final bool previews;
 }
 
 /// A custom action from `clip_actions` (PX-32): `open_url`, or `run_command`

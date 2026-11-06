@@ -65,8 +65,15 @@ typedef Counts = ({int total, int favourites, Map<ContentType, int> byType});
 /// multi-selection and edit draft survive between opens (P03-08).
 class PanelModel extends ChangeNotifier {
   PanelModel(
-      {required this.db, DateTime Function()? now, this.toastFor = const Duration(milliseconds: 2400), this.screenSharing})
+      {required this.db,
+      DateTime Function()? now,
+      this.toastFor = const Duration(milliseconds: 2400),
+      this.screenSharing,
+      this.linkPreviews})
       : now = now ?? DateTime.now;
+
+  /// Link previews are on: links list with their fetched titles (P08-08).
+  final bool Function()? linkPreviews;
 
   /// The extension's SetScreenSharing: no revealing while it's true.
   final ValueListenable<bool>? screenSharing;
@@ -144,7 +151,8 @@ class PanelModel extends ChangeNotifier {
     return null;
   }
 
-  ClipQuery get _clipQuery => ClipQuery(text: _query, type: _type, favouritesOnly: _tab == PanelTab.favourites);
+  ClipQuery get _clipQuery => ClipQuery(
+      text: _query, type: _type, favouritesOnly: _tab == PanelTab.favourites, previews: linkPreviews?.call() ?? false);
 
   /// Lists again. The selection stays on its clip while it's listed, else
   /// moves to the first (P02-11).

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/clip.dart';
 import '../../data/clippy_db.dart';
+import '../../links/favicon_colour.dart';
 import '../../ui/glyphs.dart';
 import '../../ui/tokens.dart';
 import '../clip_image.dart';
@@ -67,6 +68,35 @@ class CardBody extends StatelessWidget {
     final u = splitUrl(clip.preview);
     final domain = u?.domain ?? clip.preview;
     final path = u?.path ?? '';
+    final title = clip.previewTitle;
+    if (title != null) {
+      // Previews on (X§3.2.1): the favicon-colour tile, the domain at 12,
+      // then the page title at 16/22/500.
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          FaviconTile(
+              db: db,
+              clipId: clip.id,
+              hasFavicon: clip.hasFavicon,
+              letter: domain.isEmpty ? '?' : domain[0].toUpperCase(),
+              size: 24,
+              radius: 5,
+              fallback: c.ink(0.12),
+              fallbackInk: c.ink(0.9)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(domain, maxLines: 1, overflow: TextOverflow.ellipsis, style: ClippyText.sans(12, color: c.ink(c.t3))),
+          ),
+        ]),
+        const SizedBox(height: 8),
+        Text.rich(
+          TextSpan(children: _hl(title, ClippyText.sans(16, height: 22, weight: FontWeight.w500, color: c.fg), match)),
+          key: const ValueKey('link-title'),
+          maxLines: ((height - 56) / 22).floor().clamp(1, 12),
+          overflow: TextOverflow.ellipsis,
+        ),
+      ]);
+    }
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         Container(

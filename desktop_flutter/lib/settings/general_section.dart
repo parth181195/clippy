@@ -54,6 +54,17 @@ class _GeneralSectionState extends State<GeneralSection> {
                 ),
               ),
             ]),
+            SettingsGroup(title: 'Links', rows: [
+              SettingsRow(
+                label: 'Link previews',
+                note: 'Fetches page titles and icons, so it contacts those sites',
+                control: SettingsToggle(
+                  key: const ValueKey('toggle-previews'),
+                  value: s.linkPreviewsEnabled,
+                  onChanged: (v) => d.store.update((x) => x.copyWith(linkPreviewsEnabled: v)),
+                ),
+              ),
+            ]),
             SettingsGroup(title: 'Incognito', width: 400, rows: [
               SettingsRow(
                 label: 'Resumes after',

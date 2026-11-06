@@ -1,13 +1,11 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:characters/characters.dart';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
-
-import 'dart:convert';
-
-import 'package:characters/characters.dart';
 
 import '../capture/detect.dart';
 import 'clip.dart';
@@ -165,6 +163,15 @@ class ClippyDb {
       'FROM clips c';
   static const _panelOrder = ' ORDER BY c.is_pinned DESC, c.is_favorite DESC, c.created_at DESC';
 
+  /// With link previews on: the title and whether there's an icon, never
+  /// the icon itself (P08-08).
+  static const _previewColumns =
+      'SELECT c.id, c.content_type, c.preview, c.source_app, c.is_favorite, c.is_pinned, c.created_at, '
+      'c.source_device_name, c.mime, length(c.content) AS byte_size, '
+      'EXISTS (SELECT 1 FROM clip_thumbnails t WHERE t.clip_id = c.id) AS has_thumb, '
+      "lp.title AS preview_title, lp.favicon_png IS NOT NULL AS has_favicon "
+      "FROM clips c LEFT JOIN link_previews lp ON lp.clip_id = c.id AND lp.status = 'ok'";
+
   /// Image sizes learnt without a query reading blobs: from thumbnails this
   /// process wrote or measured ([setThumbnail], [thumbnailSizes]).
   final _thumbSize = <int, ({int width, int height})>{};
@@ -203,6 +210,8 @@ class ClippyDb {
       byteSize: r['byte_size'] as int,
       thumbWidth: thumb?.width,
       thumbHeight: thumb?.height,
+      previewTitle: r['preview_title'] as String?,
+      hasFavicon: r['has_favicon'] == 1,
     );
   }
 
@@ -231,7 +240,8 @@ class ClippyDb {
       args.add(q.type!.dbName);
     }
     if (q.favouritesOnly) where.add('c.is_favorite = 1');
-    final sql = '$_summaryColumns${where.isEmpty ? '' : ' WHERE ${where.join(' AND ')}'}$_panelOrder LIMIT ?';
+    final cols = q.previews ? _previewColumns : _summaryColumns;
+    final sql = '$cols${where.isEmpty ? '' : ' WHERE ${where.join(' AND ')}'}$_panelOrder LIMIT ?';
     return [for (final r in _db.select(sql, [...args, limit])) _summary(r)];
   }
 
@@ -271,6 +281,37 @@ class ClippyDb {
   /// Clips Clear history would delete: all but pinned and favourites.
   int clearableCount() =>
       _db.select('SELECT COUNT(*) AS n FROM clips WHERE is_favorite = 0 AND is_pinned = 0').first['n'] as int;
+
+  /// A link clip's URL when it has no preview yet (P08-02: fetched once).
+  String? linkNeedingPreview(int id) {
+    final rows = _db.select(
+        "SELECT c.preview FROM clips c WHERE c.id = ? AND c.content_type = 'link' "
+        'AND NOT EXISTS (SELECT 1 FROM link_previews lp WHERE lp.clip_id = c.id)',
+        [id]);
+    return rows.isEmpty ? null : rows.first['preview'] as String?;
+  }
+
+  /// The newest links without a preview (P08-03's backfill).
+  List<int> linksWithoutPreview(int limit) => [
+        for (final r in _db.select(
+            "SELECT id FROM clips c WHERE content_type = 'link' "
+            'AND NOT EXISTS (SELECT 1 FROM link_previews lp WHERE lp.clip_id = c.id) ORDER BY created_at DESC LIMIT ?',
+            [limit]))
+          r['id'] as int,
+      ];
+
+  /// v0.4.2's row: og_image always NULL (P08-07).
+  void savePreview(int id, {required String status, String? title, String? description, Uint8List? icon, required int nowMs}) =>
+      _db.execute(
+          'INSERT OR REPLACE INTO link_previews(clip_id, title, description, favicon_png, og_image, fetched_at, status) '
+          'VALUES (?, ?, ?, ?, NULL, ?, ?)',
+          [id, title, description, icon, nowMs, status]);
+
+  /// One link's icon, for its tile colour.
+  Uint8List? faviconOf(int id) {
+    final rows = _db.select('SELECT favicon_png FROM link_previews WHERE clip_id = ?', [id]);
+    return rows.isEmpty ? null : rows.first['favicon_png'] as Uint8List?;
+  }
 
   /// Moves a clip to the top by its time (a repeated colour pick, P07-09).
   void bumpClip(int id, int nowMs) => _db.execute('UPDATE clips SET created_at = ? WHERE id = ?', [nowMs, id]);

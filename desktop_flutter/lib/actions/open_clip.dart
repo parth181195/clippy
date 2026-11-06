@@ -24,6 +24,12 @@ void emptyOpenDir(String runtimeDir) {
 /// no private place for the copy, and it doesn't open (no shared /tmp). A
 /// symlink planted at the path is replaced, never followed; a failed write
 /// returns false.
+/// Only http and https open in the browser (P08-09).
+bool isWebLink(String url) {
+  final u = Uri.tryParse(url.trim());
+  return u != null && (u.scheme == 'http' || u.scheme == 'https') && u.host.isNotEmpty;
+}
+
 Future<bool> openClip(ClippyDb db, ClipSummary c, {required String? runtimeDir, CommandRunner? run}) async {
   final r = run ?? runCommand;
   const timeout = Duration(seconds: 5);
@@ -31,7 +37,9 @@ Future<bool> openClip(ClippyDb db, ClipSummary c, {required String? runtimeDir, 
     case ContentType.link:
       final content = db.contentFor(c.id);
       if (content == null) return false;
-      return await r('xdg-open', [utf8.decode(content.content, allowMalformed: true).trim()], timeout) == null;
+      final url = utf8.decode(content.content, allowMalformed: true).trim();
+      if (!isWebLink(url)) return false;
+      return await r('xdg-open', [url], timeout) == null;
     case ContentType.image || ContentType.file:
       if (runtimeDir == null) return false;
       final content = db.contentFor(c.id);

@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
+import 'dart:io' hide ContentType;
 
 import 'package:dbus/dbus.dart';
 import 'package:flutter/material.dart';
@@ -18,9 +18,11 @@ import 'capture/clipboard_channel.dart';
 import 'capture/pipeline.dart';
 import 'capture/thumbnail_backfill.dart';
 import 'capture/watcher.dart';
+import 'data/clip.dart';
 import 'data/clippy_db.dart';
 import 'data/settings_store.dart';
 import 'settings/shortcuts_section.dart' show shortcutChords;
+import 'links/previews.dart';
 import 'shell/colour_picker.dart';
 import 'shell/copy_feedback.dart';
 import 'shell/gnome_shortcuts.dart';
@@ -79,6 +81,14 @@ Future<void> main(List<String> argv) async {
   // on every change (PX-09). The memory self-test leaves them alone.
   final gnome = GnomeShortcuts();
   if (selftest == null) unawaited(gnome.installAll(shortcutChords(settings.value)));
+  // The panel's state outlives its widget tree, which hides unmount (P03-08).
+  final model = PanelModel(
+      db: db, screenSharing: screenSharing, linkPreviews: () => settings.value.linkPreviewsEnabled)
+    ..refresh();
+  // Link previews (P08-01–P08-08): each new link once, while the setting is
+  // on; a landed preview re-lists the panel in place.
+  final previews = LinkPreviews(
+      db: db, enabled: () => selftest == null && settings.value.linkPreviewsEnabled, onUpdated: (_) => model.refresh());
   settings.onApplied = (old, now) {
     if (old.windowTransparent != now.windowTransparent || old.theme != now.theme) {
       syncTranslucencyMarker(dbPath, now);
@@ -87,9 +97,10 @@ Future<void> main(List<String> argv) async {
     if (selftest == null && chords.entries.any((e) => shortcutChords(old)[e.key] != e.value)) {
       unawaited(gnome.installAll(chords));
     }
+    if (old.linkPreviewsEnabled != now.linkPreviewsEnabled) model.refresh();
+    // Any save while previews are on backfills the newest links (P08-03).
+    if (now.linkPreviewsEnabled) unawaited(previews.backfill());
   };
-  // The panel's state outlives its widget tree, which hides unmount (P03-08).
-  final model = PanelModel(db: db, screenSharing: screenSharing)..refresh();
   // 3. Capture.
   // Incognito (P06-01–P06-04): in memory only, so every launch starts off.
   final incognito = Incognito(autoOff: () => Duration(seconds: settings.value.incognitoAutoDisableSecs));
@@ -112,6 +123,7 @@ Future<void> main(List<String> argv) async {
       // The sound and the notification for a new local capture (P01-18).
       if (selftest == null) unawaited(feedback.captured(type, db.summaryOf(id)?.preview ?? ''));
       model.onNewClip(id);
+      if (type == ContentType.link) unawaited(previews.ensure(id));
     },
   );
   watcher.clips.listen(pipeline.handle);
@@ -202,6 +214,10 @@ Future<void> main(List<String> argv) async {
                   open: (id) async {
                     final c = db.summaryOf(id);
                     if (c == null) return;
+                    if (c.type == ContentType.link && !isWebLink(db.textOf(id) ?? '')) {
+                      model.showToast('Not a web link', tone: ToastTone.warn);
+                      return;
+                    }
                     if (await openClip(db, c, runtimeDir: runtimeDir)) {
                       unawaited(panel.hide());
                     } else {
