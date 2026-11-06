@@ -89,11 +89,4 @@ Spec §5.1 promises the same extension and contract for 0.4.x and 0.5. Each addi
 
 ## Not planned for 0.5 (ideas)
 
-- **A voice assistant that finds and opens files** ("where's the DevFest file I downloaded?"). The owner raised it on 2026-11-06. It's a separate project with its own design:
-  - **Memory:** speech recognition and a language model are heavy, so it would need to run only on demand.
-  - **Privacy:** it may need a cloud service, against Clippy's no-cloud promise.
-  - **Indexing:** GNOME's file index (LocalSearch) already covers Downloads.
-
-  A typed "find file" in Ctrl+K could come first.
-- **Owner's answer, 2026-11-06:** sending questions (and voice) to an online AI such as Claude is fine. That settles the privacy fork; the design comes after 0.5.
 - **From the survey's "later" list:** OCR, paste-next stack, time-based retention, encryption at rest, sound off by default, the Flathub name clash.
