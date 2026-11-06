@@ -3,6 +3,8 @@ import 'dart:ui';
 
 import 'package:dbus/dbus.dart';
 
+import '../panel/geometry.dart';
+
 /// Calls into the GNOME extension's `io.clippy.Shell` (spec §5.1).
 class ShellClient {
   ShellClient(DBusClient bus)
@@ -30,8 +32,7 @@ class ShellClient {
       final reply = await _shell
           .callMethod('io.clippy.Shell', 'PointerMonitor', const [], replySignature: DBusSignature('iiii'))
           .timeout(timeout);
-      final v = [for (final x in reply.values) x.asInt32().toDouble()];
-      return Rect.fromLTWH(v[0], v[1], v[2], v[3]);
+      return monitorRectFromReply([for (final x in reply.values) x.asInt32()]);
     } catch (_) {
       return null;
     }

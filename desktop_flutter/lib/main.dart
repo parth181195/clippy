@@ -14,8 +14,12 @@ import 'capture/pipeline.dart';
 import 'capture/watcher.dart';
 import 'data/clippy_db.dart';
 import 'data/settings.dart';
+import 'panel/geometry.dart';
+import 'panel/panel_window.dart';
+import 'panel/screen_channel.dart';
 import 'shell/app_service.dart';
 import 'shell/focused_app.dart';
+import 'shell/shell_client.dart';
 import 'ui/tokens.dart';
 
 Future<void> main(List<String> argv) async {
@@ -50,8 +54,9 @@ Future<void> main(List<String> argv) async {
   final settings = Settings.fromRows(db.settingsRows());
   // 3. Capture.
   final focused = FocusedApp();
+  final clipboard = ClipboardChannel();
   final watcher = ClipboardWatcher(
-    ClipboardChannel(),
+    clipboard,
     isPaused: () => false, // incognito arrives in roadmap M3
     skipSensitive: () => settings.skipSensitive,
     textPoll: Duration(milliseconds: settings.pollingMs),
@@ -64,22 +69,19 @@ Future<void> main(List<String> argv) async {
     onNewClip: (id, type) => logLine('clip $id ${type.name}'),
   );
   watcher.clips.listen(pipeline.handle);
-  // 4. The window, and the D-Bus service that drives it.
-  await _startWindow(hidden: args.hidden);
+  // 4. The panel window, and the D-Bus service that drives it.
+  await windowManager.ensureInitialized();
+  final panel = PanelWindow(
+    shell: ShellClient(bus),
+    screen: const ScreenChannel(),
+    position: () => PanelPosition.parse(settings.panelPosition),
+    trim: clipboard.trim,
+  );
+  await panel.init();
   await bus.registerObject(ClippyAppService(AppHandlers(
-    onToggle: () async {
-      if (await windowManager.isVisible() && await windowManager.isFocused()) {
-        await windowManager.hide();
-      } else {
-        await windowManager.show();
-        await windowManager.focus();
-      }
-    },
-    onShow: () async {
-      await windowManager.show();
-      await windowManager.focus();
-    },
-    onHide: windowManager.hide,
+    onToggle: panel.toggle,
+    onShow: panel.show,
+    onHide: panel.hide,
     onPasteLast: () => logLine('not yet: PasteLast (plan 1, Task 8)'),
     onToggleIncognito: () => logLine('not yet: ToggleIncognito (roadmap M3)'),
     onSetFocusedApp: focused.pushFromShell,
@@ -94,9 +96,23 @@ Future<void> main(List<String> argv) async {
     },
   )));
   logLine('ready');
-  // 5. The UI.
-  _runShell();
+  // 5. The UI. A cold start without --hidden opens the panel; the main
+  //    thread is busy then, so the shell gets 1 s to answer (P03-32).
+  _runPanel(panel);
+  if (!args.hidden) unawaited(panel.show(shellTimeout: const Duration(seconds: 1)));
 }
+
+void _runPanel(PanelWindow panel) => runApp(MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: clippyTheme(),
+      home: Scaffold(
+        body: ValueListenableBuilder<bool>(
+          valueListenable: panel.mounted,
+          // The cards strip arrives in Task 8.
+          builder: (context, mounted, _) => mounted ? const SizedBox.expand() : const SizedBox.shrink(),
+        ),
+      ),
+    ));
 
 Future<void> _startWindow({required bool hidden}) async {
   await windowManager.ensureInitialized();
