@@ -1,0 +1,133 @@
+import 'package:clippy_desktop/settings/controls.dart';
+import 'package:clippy_desktop/ui/tokens.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  final linux = TargetPlatformVariant.only(TargetPlatform.linux);
+
+  Future<void> pump(WidgetTester t, Widget w) async {
+    await t.pumpWidget(MaterialApp(
+      theme: clippyTheme(ClippyColors.oled()),
+      home: Scaffold(body: Center(child: w)),
+    ));
+    await t.pump();
+  }
+
+  testWidgets('toggle: a click and Space flip it', (t) async {
+    var v = false;
+    await pump(t, StatefulBuilder(builder: (context, set) => SettingsToggle(value: v, onChanged: (n) => set(() => v = n))));
+    await t.tap(find.byType(SettingsToggle), kind: PointerDeviceKind.mouse);
+    await t.pump();
+    expect(v, true);
+    await t.sendKeyEvent(LogicalKeyboardKey.space);
+    await t.pump();
+    expect(v, false);
+  }, variant: linux);
+
+  testWidgets('segmented: a click picks, ← → move', (t) async {
+    var v = 'b';
+    await pump(t, StatefulBuilder(
+        builder: (context, set) => SettingsSegmented<String>(
+            options: const [('a', 'Auto'), ('b', 'Dark'), ('c', 'Light')], value: v, onChanged: (n) => set(() => v = n))));
+    await t.tap(find.text('Light'), kind: PointerDeviceKind.mouse);
+    await t.pump();
+    expect(v, 'c');
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await t.pump();
+    expect(v, 'a');
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowLeft); // stays at the end
+    await t.pump();
+    expect(v, 'a');
+  }, variant: linux);
+
+  testWidgets('stepper: − and + walk the steps and stop at the ends; ← → too', (t) async {
+    var v = 500;
+    await pump(t, StatefulBuilder(
+        builder: (context, set) => SettingsStepper(value: v, steps: historySteps, onChanged: (n) => set(() => v = n))));
+    expect(find.text('500'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('step-up')), kind: PointerDeviceKind.mouse);
+    await t.pump();
+    expect(v, 1000);
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await t.pump();
+    expect(v, 200);
+    v = 10000;
+    await pump(t, StatefulBuilder(
+        builder: (context, set) => SettingsStepper(value: v, steps: historySteps, onChanged: (n) => set(() => v = n))));
+    expect(find.text('10 000'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('step-up')), kind: PointerDeviceKind.mouse);
+    await t.pump();
+    expect(v, 10000);
+    // A value between steps (saved by v0.4.2's slider) steps to its neighbours.
+    v = 750;
+    await pump(t, StatefulBuilder(
+        builder: (context, set) => SettingsStepper(value: v, steps: historySteps, onChanged: (n) => set(() => v = n))));
+    await t.tap(find.byKey(const ValueKey('step-down')), kind: PointerDeviceKind.mouse);
+    await t.pump();
+    expect(v, 500);
+  }, variant: linux);
+
+  testWidgets('text input: Enter submits, and it shows its error', (t) async {
+    final got = <String>[];
+    await pump(t, SettingsTextInput(value: '#fff', onSubmitted: got.add, error: 'Not a colour'));
+    expect(find.text('Not a colour'), findsOneWidget);
+    await t.enterText(find.byType(EditableText), '#123456');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.pump();
+    expect(got, ['#123456']);
+  }, variant: linux);
+
+  testWidgets('shortcut field: keycaps, Change captures a chord, Esc cancels, Clear unsets', (t) async {
+    final got = <String>[];
+    await pump(t, ShortcutField(chord: 'Ctrl+Alt+V', onChanged: got.add, optional: true));
+    expect([for (final k in t.widgetList<Keycap>(find.byType(Keycap))) k.label], ['Ctrl', 'Alt', 'V']);
+    await t.tap(find.text('Change'), kind: PointerDeviceKind.mouse);
+    await t.pump();
+    expect(find.text('Press keys…'), findsOneWidget);
+    await t.sendKeyEvent(LogicalKeyboardKey.keyK); // no modifier: not taken
+    await t.pump();
+    expect(got, isEmpty);
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await t.pump();
+    expect(find.text('Ctrl Shift …'), findsOneWidget);
+    await t.sendKeyEvent(LogicalKeyboardKey.keyK);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await t.pump();
+    expect(got, ['Ctrl+Shift+K']);
+    await t.tap(find.text('Change'), kind: PointerDeviceKind.mouse);
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.f9); // an F-key needs no modifier
+    await t.pump();
+    expect(got.last, 'F9');
+    await t.tap(find.text('Change'), kind: PointerDeviceKind.mouse);
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pump();
+    expect(find.text('Press keys…'), findsNothing);
+    expect(got.length, 2);
+    await t.tap(find.text('Clear'), kind: PointerDeviceKind.mouse);
+    expect(got.last, '');
+  }, variant: linux);
+
+  testWidgets('shortcut field: a required chord has no Clear; an empty one says Not set', (t) async {
+    await pump(t, ShortcutField(chord: '', onChanged: (_) {}));
+    expect(find.text('Not set'), findsOneWidget);
+    expect(find.text('Clear'), findsNothing);
+    expect(find.text('Set'), findsOneWidget);
+  }, variant: linux);
+
+  test('chords keep the order Ctrl, Alt, Shift, Super', () {
+    expect(chordOf(ctrl: true, alt: false, shift: true, meta: true, key: 'K'), 'Ctrl+Shift+Super+K');
+    expect(chordOf(ctrl: false, alt: false, shift: false, meta: false, key: 'K'), isNull);
+    expect(chordOf(ctrl: false, alt: false, shift: false, meta: false, key: 'F12'), 'F12');
+  });
+}

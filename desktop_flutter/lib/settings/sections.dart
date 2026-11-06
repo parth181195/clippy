@@ -1,0 +1,36 @@
+import 'package:flutter/widgets.dart';
+
+import '../data/clippy_db.dart';
+import '../data/settings_store.dart';
+import '../panel/panel_model.dart';
+import 'settings_view.dart';
+
+/// What the sections act on.
+class SettingsDeps {
+  const SettingsDeps({required this.model, required this.store, required this.db});
+  final PanelModel model;
+  final SettingsStore store;
+  final ClippyDb db;
+}
+
+/// M2b's sections (PX-23 ~): Exclusions (M3), Two-factor codes (M4), Devices
+/// (M5) and About (M7) arrive with their milestones.
+List<SettingsSectionDef> defaultSettingsSections(SettingsDeps d) => [
+      SettingsSectionDef(
+          id: 'general', title: 'General', description: 'History and what Clippy keeps.', build: (_) => const SizedBox()),
+      SettingsSectionDef(
+          id: 'shortcuts',
+          title: 'Shortcuts',
+          description: 'Global shortcuts. Clippy keeps them registered with GNOME, and changes apply at once.',
+          build: (_) => const SizedBox()),
+      SettingsSectionDef(
+          id: 'layout',
+          title: 'Layout',
+          description: 'How the panel looks and where it sits.',
+          build: (_) => const SizedBox()),
+      SettingsSectionDef(
+          id: 'actions',
+          title: 'Actions',
+          description: 'Your own commands in the right-click menu, by type.',
+          build: (_) => const SizedBox()),
+    ];

@@ -161,6 +161,7 @@ Future<void> main(List<String> argv) async {
                     return actions(a, utf8.decode(c.content, allowMalformed: true));
                   },
                   hide: () => unawaited(panel.hide()),
+                  settings: model.toggleSettings,
                 ),
               )
             : const SizedBox.shrink(),

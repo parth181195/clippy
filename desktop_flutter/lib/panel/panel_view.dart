@@ -10,6 +10,8 @@ import 'layouts/mosaic.dart';
 import 'layouts/sectioned.dart';
 import 'layouts/spotlight.dart';
 import 'layouts/vertical.dart';
+import '../settings/sections.dart';
+import '../settings/settings_view.dart';
 import '../paste/paste_service.dart';
 import 'footer.dart';
 import 'edit_view.dart';
@@ -44,7 +46,11 @@ class PanelView extends StatefulWidget {
     this.pasteLastChord = '',
     this.showTips = false,
     this.settings,
+    this.settingsSections,
   });
+
+  /// Settings' sections; [defaultSettingsSections] unless a test gives its own.
+  final List<SettingsSectionDef>? settingsSections;
 
   /// Live settings: theme, layout, density. Null (tests) means the defaults.
   final SettingsStore? settings;
@@ -162,6 +168,21 @@ class PanelViewState extends State<PanelView> {
   }
 
   Widget _panel(BuildContext context, BoxConstraints box, Settings s) {
+            final store = widget.settings;
+            if (m.view == PanelScreen.settings && store != null) {
+              return Stack(children: [
+                Positioned.fill(
+                  child: SettingsView(
+                    model: m,
+                    store: store,
+                    vertical: layoutFor(s) == PanelLayout.vertical,
+                    sections: widget.settingsSections ??
+                        defaultSettingsSections(SettingsDeps(model: m, store: store, db: widget.db)),
+                  ),
+                ),
+                if (m.toast case final toast?) Positioned(right: 16, bottom: 16, child: ToastView(toast: toast)),
+              ]);
+            }
             final editing = m.view == PanelScreen.edit;
             final vertical = layoutFor(s) == PanelLayout.vertical;
             // Only Cards has the stage; elsewhere the footer carries the actions.

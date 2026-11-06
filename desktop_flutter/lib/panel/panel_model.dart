@@ -9,7 +9,7 @@ import '../data/clippy_db.dart';
 
 enum PanelTab { all, favourites }
 
-enum PanelScreen { list, edit }
+enum PanelScreen { list, edit, settings }
 
 /// What floats over the panel. All of these close when it hides (plan 2a,
 /// Call 17).
@@ -319,6 +319,10 @@ class PanelModel extends ChangeNotifier {
       endEdit();
       return EscapeResult.leftView;
     }
+    if (_view == PanelScreen.settings) {
+      closeSettings();
+      return EscapeResult.leftView;
+    }
     if (_chosen.isNotEmpty) {
       clearChosen();
       return EscapeResult.cleared;
@@ -348,6 +352,23 @@ class PanelModel extends ChangeNotifier {
     logLine('[panel] state q=$_query tok=${_type?.name ?? ''} sel=${_selected ?? ''}');
     _changed();
   }
+
+  /// Ctrl+, and the gear (PX-17). The clips keep their query and selection
+  /// underneath; the editor keeps its draft, so it isn't left for Settings.
+  void openSettings() {
+    if (_view == PanelScreen.edit) return;
+    _overlay = null;
+    _view = PanelScreen.settings;
+    _changed();
+  }
+
+  void closeSettings() {
+    if (_view != PanelScreen.settings) return;
+    _view = PanelScreen.list;
+    _changed();
+  }
+
+  void toggleSettings() => _view == PanelScreen.settings ? closeSettings() : openSettings();
 
   /// Ctrl+E, the hover bar, the menu (P05-01). Images, files and colours
   /// can't be edited here; colours get colour detail in M3 (P05-09).
