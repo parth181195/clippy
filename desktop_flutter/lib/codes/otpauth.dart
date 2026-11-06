@@ -90,7 +90,7 @@ OtpAlgorithm _algorithm(String? v) {
   if (a.isEmpty || a == 'sha1') return OtpAlgorithm.sha1;
   if (a == 'sha256') return OtpAlgorithm.sha256;
   if (a == 'sha512') return OtpAlgorithm.sha512;
-  throw OtpauthError('Unsupported algorithm “$v”.');
+  throw const OtpauthError('Unsupported algorithm (SHA1, SHA256 or SHA512 only).');
 }
 
 int? _uint(String? v) {
@@ -140,6 +140,11 @@ EnteDisplay? _codeDisplay(String raw) {
 ParsedOtp parseOtpauth(String uri) {
   final s = uri.trim();
   if (!RegExp(r'^otpauth://', caseSensitive: false).hasMatch(s)) throw const OtpauthError('Not an otpauth:// link.');
+  // Several links joined into one (a pasted export in a one-line field): the
+  // next link would land in this one's fields (final review, M4, I2).
+  if (RegExp('otpauth://', caseSensitive: false).allMatches(s).length > 1) {
+    throw const OtpauthError('That’s more than one link. To bring in several, use Import (Ctrl Shift O).');
+  }
   final rest = s.substring('otpauth://'.length);
   final typeEnd = rest.indexOf(RegExp(r'[/?]'));
   final typeRaw = typeEnd < 0 ? rest : rest.substring(0, typeEnd);
@@ -150,7 +155,7 @@ ParsedOtp parseOtpauth(String uri) {
   final type = _safeDecode(typeRaw).trim().toLowerCase();
   const kinds = {'totp': OtpKind.totp, 'hotp': OtpKind.hotp, 'steam': OtpKind.steam};
   if (!kinds.containsKey(type)) {
-    throw OtpauthError(type.isEmpty ? 'The link is missing its code type.' : 'Unsupported code type “$type”.');
+    throw OtpauthError(type.isEmpty ? 'The link is missing its code type.' : 'Unsupported code type (totp, hotp or steam).');
   }
   // Decoded first, so "Issuer%3Aaccount" splits too; '+' is literal in a path.
   final label = _safeDecode(labelRaw);

@@ -128,7 +128,7 @@ class _AddCodeViewState extends State<AddCodeView> {
     try {
       if (p != null) code = generate(p, now);
     } catch (_) {}
-    final error = !keyring ? 'No system keyring — codes can’t be stored.' : (_error ?? d.error);
+    final error = !keyring ? k.codes.keyringProblem : (_error ?? d.error);
     Widget input(String key, String hint, ValueChanged<String> on,
             {double width = 220, bool mono = false, bool autofocus = false}) =>
         SettingsTextInput(
@@ -147,92 +147,102 @@ class _AddCodeViewState extends State<AddCodeView> {
         );
     Widget label(String s) => SizedBox(
         height: 22, child: Text(s, style: ClippyText.sans(12, color: c.ink(c.t3))));
+    // Wide: the form and the preview side by side. Narrow (the docked
+    // column, 420): one column that scrolls, with the error and Add right
+    // under the link, so a refused Enter is seen (final review, M4, I5).
     return Focus(
       focusNode: _focus,
       onKeyEvent: _onKey,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          SizedBox(
-            width: 520,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Add a code', style: ClippyText.sans(14, weight: FontWeight.w600, color: c.fg)),
+      child: LayoutBuilder(builder: (context, box) {
+        final wide = box.maxWidth >= 900;
+        final width = wide ? 520.0 : (box.maxWidth - 40).clamp(200.0, 520.0);
+        final actions = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (error != null) ...[Text(error, style: ClippyText.sans(12, color: c.warnt)), const SizedBox(height: 8)],
+          Row(children: [
+            PrimaryBtn('Add', keys: '↵', onPressed: keyring ? _add : null),
+            const SizedBox(width: 6),
+            Flexible(child: TextBtn('Cancel', keys: 'Esc', onPressed: m.closeCodesScreen)),
+          ]),
+        ]);
+        final form = SizedBox(
+          width: width,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Add a code', style: ClippyText.sans(14, weight: FontWeight.w600, color: c.fg)),
+            const SizedBox(height: 10),
+            label('Paste an otpauth:// link'),
+            input('add-link', 'otpauth://totp/…', (v) => _link = v, width: wide ? 500 : width, mono: true, autofocus: true),
+            if (!wide) ...[const SizedBox(height: 10), actions],
+            const SizedBox(height: 12),
+            label('Or type it in'),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              input('add-issuer', 'Issuer', (v) => _issuer = v, width: 160),
+              input('add-account', 'Account', (v) => _account = v, width: 160),
+              input('add-secret', 'Secret (base32)', (v) => _secret = v, width: 160, mono: true),
+            ]),
+            const SizedBox(height: 8),
+            Wrap(spacing: 18, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              SettingsSegmented<OtpKind>(
+                options: const [(OtpKind.totp, 'TOTP'), (OtpKind.hotp, 'HOTP'), (OtpKind.steam, 'Steam')],
+                value: _kind,
+                onChanged: (v) => setState(() => _kind = v),
+              ),
+              SettingsSegmented<int>(
+                options: const [(6, '6'), (7, '7'), (8, '8')],
+                value: _digits,
+                enabled: _kind != OtpKind.steam,
+                onChanged: (v) => setState(() => _digits = v),
+              ),
+              SettingsSegmented<int>(
+                options: const [(30, '30 s'), (60, '60 s')],
+                value: _period,
+                enabled: _kind == OtpKind.totp,
+                onChanged: (v) => setState(() => _period = v),
+              ),
+              SettingsSegmented<OtpAlgorithm>(
+                options: const [(OtpAlgorithm.sha1, 'SHA1'), (OtpAlgorithm.sha256, 'SHA256'), (OtpAlgorithm.sha512, 'SHA512')],
+                value: _algorithm,
+                enabled: _kind != OtpKind.steam,
+                onChanged: (v) => setState(() => _algorithm = v),
+              ),
+            ]),
+          ]),
+        );
+        final preview = SizedBox(
+          width: wide ? 300 : width,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            label('Preview'),
+            const SizedBox(height: 4),
+            if (p != null) ...[
+              Text((d.issuer ?? '').isEmpty ? 'Unnamed' : d.issuer!,
+                  maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: ClippyText.sans(15, weight: FontWeight.w600, color: c.fg)),
+              if ((d.account ?? '').isNotEmpty)
+                Text(d.account!, maxLines: 1, overflow: TextOverflow.ellipsis, style: ClippyText.sans(12, color: c.ink(c.t3))),
               const SizedBox(height: 10),
-              label('Paste an otpauth:// link'),
-              input('add-link', 'otpauth://totp/…', (v) => _link = v, width: 500, mono: true, autofocus: true),
-              const SizedBox(height: 12),
-              label('Or type it in'),
-              Wrap(spacing: 8, runSpacing: 8, children: [
-                input('add-issuer', 'Issuer', (v) => _issuer = v, width: 160),
-                input('add-account', 'Account', (v) => _account = v, width: 160),
-                input('add-secret', 'Secret (base32)', (v) => _secret = v, width: 160, mono: true),
-              ]),
-              const SizedBox(height: 8),
-              Wrap(spacing: 18, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                SettingsSegmented<OtpKind>(
-                  options: const [(OtpKind.totp, 'TOTP'), (OtpKind.hotp, 'HOTP'), (OtpKind.steam, 'Steam')],
-                  value: _kind,
-                  onChanged: (v) => setState(() => _kind = v),
-                ),
-                SettingsSegmented<int>(
-                  options: const [(6, '6'), (7, '7'), (8, '8')],
-                  value: _digits,
-                  enabled: _kind != OtpKind.steam,
-                  onChanged: (v) => setState(() => _digits = v),
-                ),
-                SettingsSegmented<int>(
-                  options: const [(30, '30 s'), (60, '60 s')],
-                  value: _period,
-                  enabled: _kind == OtpKind.totp,
-                  onChanged: (v) => setState(() => _period = v),
-                ),
-                SettingsSegmented<OtpAlgorithm>(
-                  options: const [(OtpAlgorithm.sha1, 'SHA1'), (OtpAlgorithm.sha256, 'SHA256'), (OtpAlgorithm.sha512, 'SHA512')],
-                  value: _algorithm,
-                  enabled: _kind != OtpKind.steam,
-                  onChanged: (v) => setState(() => _algorithm = v),
-                ),
-              ]),
-            ]),
-          ),
-          const SizedBox(width: 32),
-          // The preview.
-          SizedBox(
-            width: 300,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              label('Preview'),
-              const SizedBox(height: 4),
-              if (p != null) ...[
-                Text((d.issuer ?? '').isEmpty ? 'Unnamed' : d.issuer!,
-                    style: ClippyText.sans(15, weight: FontWeight.w600, color: c.fg)),
-                if ((d.account ?? '').isNotEmpty) Text(d.account!, style: ClippyText.sans(12, color: c.ink(c.t3))),
-                const SizedBox(height: 10),
-                if (code != null)
-                  Text(groupCode(code), style: ClippyText.mono(30, weight: FontWeight.w600, color: c.fg)),
-                const SizedBox(height: 6),
-                Text(
-                    [
-                      p.kind == OtpKind.totp ? 'TOTP' : p.kind == OtpKind.hotp ? 'HOTP' : 'Steam',
-                      if (p.kind != OtpKind.steam) '${p.digits} digits',
-                      if (p.kind != OtpKind.hotp) '${p.period} s',
-                      if (p.kind != OtpKind.steam) p.algorithm.dbName,
-                    ].join(' · '),
-                    style: ClippyText.sans(12, color: c.ink(c.t3))),
-              ] else
-                Text('The code shows here as you type.', style: ClippyText.sans(13, color: c.ink(c.t3))),
-              const SizedBox(height: 12),
-              if (error != null) Text(error, style: ClippyText.sans(12, color: c.warnt)),
-              const SizedBox(height: 8),
-              Row(children: [
-                PrimaryBtn('Add', keys: '↵', onPressed: keyring ? _add : null),
-                const SizedBox(width: 6),
-                TextBtn('Cancel', keys: 'Esc', onPressed: m.closeCodesScreen),
-              ]),
-            ]),
-          ),
-        ]),
-      ),
+              if (code != null)
+                Text(groupCode(code), style: ClippyText.mono(30, weight: FontWeight.w600, color: c.fg)),
+              const SizedBox(height: 6),
+              Text(
+                  [
+                    p.kind == OtpKind.totp ? 'TOTP' : p.kind == OtpKind.hotp ? 'HOTP' : 'Steam',
+                    if (p.kind != OtpKind.steam) '${p.digits} digits',
+                    if (p.kind != OtpKind.hotp) '${p.period} s',
+                    if (p.kind != OtpKind.steam) p.algorithm.dbName,
+                  ].join(' · '),
+                  style: ClippyText.sans(12, color: c.ink(c.t3))),
+            ] else
+              Text('The code shows here as you type.', style: ClippyText.sans(13, color: c.ink(c.t3))),
+            if (wide) ...[const SizedBox(height: 12), actions],
+          ]),
+        );
+        return SingleChildScrollView(
+          scrollDirection: wide ? Axis.horizontal : Axis.vertical,
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+          child: wide
+              ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [form, const SizedBox(width: 32), preview])
+              : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [form, const SizedBox(height: 16), preview]),
+        );
+      }),
     );
   }
 }

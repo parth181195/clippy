@@ -68,16 +68,52 @@ String secretFingerprint(String s) => sha256.convert(utf8.encode(normSecret(s)))
 class CodesService extends ChangeNotifier {
   CodesService({
     required this.db,
-    required this.storage,
+    required SafeStorage storage,
     required this.settings,
     required this.writeText,
     required this.readText,
+    this.reopen,
     int Function()? nowMs,
-  }) : _now = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch);
+  })  : _storage = storage,
+        _now = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch);
 
   final ClippyDb db;
-  final SafeStorage storage;
   final Settings Function() settings;
+  SafeStorage _storage;
+
+  /// The key holder; replaced when the keyring opens later.
+  SafeStorage get storage => _storage;
+
+  /// Opens the keyring again; [interactive] runs its dialog (opening Codes).
+  final Future<SafeStorage> Function({bool interactive})? reopen;
+  bool _reopening = false;
+  DateTime? _lastReopen;
+
+  /// Why there's no key, in the words every screen uses.
+  String get keyringProblem => _storage.locked
+      ? 'Keyring locked: unlock it, then reopen Codes.'
+      : 'No system keyring — codes can’t be stored.';
+
+  /// When Codes opens without a key: ask the keyring again, with its
+  /// dialog, at most every 20 s (final review, M4: a locked keyring at
+  /// start meant no codes for the whole session).
+  Future<void> retryKeyring({bool interactive = true}) async {
+    final again = reopen;
+    final last = _lastReopen;
+    if (again == null || _storage.available || _reopening) return;
+    if (last != null && DateTime.now().difference(last) < const Duration(seconds: 20)) return;
+    _reopening = true;
+    _lastReopen = DateTime.now();
+    try {
+      final s = await again(interactive: interactive);
+      if (s.available || s.locked != _storage.locked) {
+        _storage = s;
+        notifyListeners();
+      }
+    } finally {
+      _reopening = false;
+    }
+  }
 
   /// Clippy's own clipboard write (never captured) and a read of it.
   final Future<void> Function(String text) writeText;
@@ -192,7 +228,7 @@ class CodesService extends ChangeNotifier {
 
   /// Add by hand (P09-21).
   ({int? id, String? error}) add(CodeInput c) {
-    if (!storage.available) return (id: null, error: 'No system keyring — codes can’t be stored.');
+    if (!storage.available) return (id: null, error: keyringProblem);
     if (!isValidBase32(c.secret)) return (id: null, error: 'The secret isn’t valid base32.');
     if (isDuplicate(c.secret, c.issuer, c.account)) return (id: null, error: 'This code is already in Clippy.');
     final r = _insert(
@@ -206,7 +242,7 @@ class CodesService extends ChangeNotifier {
 
   /// Add an `otpauth://` link (P09-19).
   ({int? id, String? error}) addUri(String uri) {
-    if (!storage.available) return (id: null, error: 'No system keyring — codes can’t be stored.');
+    if (!storage.available) return (id: null, error: keyringProblem);
     final ParsedOtp p;
     try {
       p = parseOtpauth(uri);
@@ -275,14 +311,21 @@ class CodesService extends ChangeNotifier {
     _clearAt = DateTime.fromMillisecondsSinceEpoch(_now()).add(const Duration(seconds: 30));
     _clearTimer = Timer(const Duration(seconds: 30), () async {
       _clearAt = null;
-      if (await readText() == code) await writeText('');
-      notifyListeners();
+      try {
+        if (await readText() == code && !_disposed) await writeText('');
+      } catch (_) {
+        // the clipboard couldn't be read or written: nothing to clear
+      }
+      if (!_disposed) notifyListeners();
     });
     notifyListeners();
   }
 
+  bool _disposed = false;
+
   @override
   void dispose() {
+    _disposed = true;
     _clearTimer?.cancel();
     super.dispose();
   }

@@ -24,6 +24,7 @@ void main() {
   late PanelModel model;
   late CodesService codes;
   late CodesController k;
+  String? clip; // what Clippy's clipboard read returns
   final linux = TargetPlatformVariant.only(TargetPlatform.linux);
 
   setUp(() {
@@ -31,7 +32,7 @@ void main() {
     db = ClippyDb.open('${tmp.path}/c.db');
     model = PanelModel(db: db, hasCodes: true);
     codes = CodesService(db: db, storage: SafeStorage.withPassword('pw'), settings: () => const Settings(),
-        writeText: (_) async {}, readText: () async => null);
+        writeText: (_) async {}, readText: () async => clip);
     k = CodesController(codes: codes, model: model, settings: () => const Settings(), pasteText: (_, _) {});
     Directory('${tmp.path}/Downloads').createSync();
   });
@@ -43,8 +44,8 @@ void main() {
     tmp.deleteSync(recursive: true);
   });
 
-  Future<void> pump(WidgetTester t) async {
-    t.view.physicalSize = const Size(1920, 380);
+  Future<void> pump(WidgetTester t, {Size size = const Size(1920, 380)}) async {
+    t.view.physicalSize = size;
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
     model.openCodesScreen(PanelScreen.codesImport);
@@ -124,5 +125,34 @@ void main() {
     await t.sendKeyEvent(LogicalKeyboardKey.escape);
     await t.pump();
     expect(model.view, PanelScreen.list);
+  }, variant: linux);
+
+  // Final review (M4), I2: the one-line field joined a pasted export's lines.
+  testWidgets('Ctrl V pastes an export with its lines', (t) async {
+    clip = plain;
+    await pump(t);
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.sendKeyEvent(LogicalKeyboardKey.keyV);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await t.pump();
+    await t.pump();
+    expect(find.text('2 codes · 1 in Ente’s trash skipped'), findsOneWidget);
+  }, variant: linux);
+
+  // I5: the docked column is 420 wide.
+  testWidgets('every step fits the docked column', (t) async {
+    File('${tmp.path}/Downloads/ente-codes.txt').writeAsStringSync(plain);
+    await pump(t, size: const Size(420, 900));
+    expect(find.text('Import from Ente Auth · 1 of 4 · Choose export'), findsOneWidget);
+    await open(t, '${Directory.current.path}/test/codes/fixtures/ente-encrypted.json');
+    expect(find.text('Import from Ente Auth · 2 of 4 · Unlock'), findsOneWidget);
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pump();
+    await t.tap(find.byKey(const ValueKey('recent-ente-codes.txt')), kind: PointerDeviceKind.mouse);
+    await t.pump();
+    expect(find.text('Import 2 codes'), findsOneWidget);
+    await t.tap(find.text('Import 2 codes'), kind: PointerDeviceKind.mouse);
+    await t.pump();
+    expect(find.text('2 codes imported'), findsOneWidget);
   }, variant: linux);
 }

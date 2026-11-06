@@ -55,12 +55,19 @@ class _ImportViewState extends State<ImportView> {
   @override
   void dispose() {
     FocusManager.instance.removeListener(_keepFocus);
-    _cancel?.complete();
+    _cancelNow();
     _decryptTick?.cancel();
     _expiry?.cancel();
     _parsed = null; // the secrets go with the flow (P09-32)
     _focus.dispose();
     super.dispose();
+  }
+
+  /// Cancel once: completing twice threw in dispose and skipped the rest of
+  /// it, keeping decrypted items alive (final review, M4, I3).
+  void _cancelNow() {
+    final c = _cancel;
+    if (c != null && !c.isCompleted) c.complete();
   }
 
   void _keepFocus() {
@@ -72,17 +79,26 @@ class _ImportViewState extends State<ImportView> {
     });
   }
 
-  List<File> get _recent {
+  /// The five newest exports in ~/Downloads: regular files only (a link
+  /// would then be refused), each stat'd once, listed once per Choose.
+  late List<File> _recent = _listRecent();
+
+  List<File> _listRecent() {
     final dir = widget.downloads ?? p.join(Platform.environment['HOME'] ?? '', 'Downloads');
     try {
-      final files = [
-        for (final e in Directory(dir).listSync())
-          if (e is File && (e.path.endsWith('.json') || e.path.endsWith('.txt'))) e,
-      ]..sort((a, b) => b.statSync().modified.compareTo(a.statSync().modified));
-      return files.take(5).toList();
+      final files = <(File, DateTime)>[
+        for (final e in Directory(dir).listSync(followLinks: false))
+          if (e is File && _exportName(e.path)) (e, e.statSync().modified),
+      ]..sort((a, b) => b.$2.compareTo(a.$2));
+      return [for (final (f, _) in files.take(5)) f];
     } on FileSystemException {
       return const [];
     }
+  }
+
+  static bool _exportName(String path) {
+    final lower = path.toLowerCase();
+    return lower.endsWith('.json') || lower.endsWith('.txt');
   }
 
   void _fail(String message) => setState(() => _error = message);
@@ -93,17 +109,25 @@ class _ImportViewState extends State<ImportView> {
     if (path.isEmpty) return;
     // Pasted text (an export, a link) rather than a path.
     if (path.contains('://') || path.startsWith('{') || path.contains('\n')) return _take(raw, null);
-    if (!(path.endsWith('.json') || path.endsWith('.txt'))) return _fail('Choose the .txt or .json file Ente Auth exported.');
+    if (!_exportName(path)) return _fail('Choose the .txt or .json file Ente Auth exported.');
     if (FileSystemEntity.typeSync(path, followLinks: false) != FileSystemEntityType.file) {
       return _fail('There’s no file at that path.');
     }
     final f = File(path);
-    if (f.lengthSync() > 4 * 1024 * 1024) return _fail('That file is over 4 MB, too big for an Ente Auth export.');
-    _take(f.readAsStringSync(), path);
+    final String text;
+    try {
+      if (f.lengthSync() > 4 * 1024 * 1024) return _fail('That file is over 4 MB, too big for an Ente Auth export.');
+      text = f.readAsStringSync();
+    } on FileSystemException {
+      return _fail('That file can’t be read.');
+    } on FormatException {
+      return _fail('That file isn’t text, so it isn’t an Ente Auth export.');
+    }
+    _take(text, path);
   }
 
   void _take(String content, String? path) {
-    if (!k.codes.storage.available) return _fail('No system keyring — codes can’t be stored.');
+    if (!k.codes.storage.available) return _fail(k.codes.keyringProblem);
     switch (detectEnteInput(content)) {
       case EnteInput.shareLink:
         return _fail('Share links carry only temporary codes, not the secrets. Export your codes from Ente Auth '
@@ -163,6 +187,7 @@ class _ImportViewState extends State<ImportView> {
       if (mounted) {
         setState(() {
           _step = _Step.unlock;
+          _password = ''; // the field comes back empty: so does the password
           _error = 'Wrong password: the export couldn’t be decrypted.';
         });
       }
@@ -170,6 +195,7 @@ class _ImportViewState extends State<ImportView> {
       if (mounted) {
         setState(() {
           _step = _Step.unlock;
+          _password = '';
           _error = e.message == 'Cancelled.' ? null : e.message;
         });
       }
@@ -193,10 +219,14 @@ class _ImportViewState extends State<ImportView> {
   /// Only the exact file chosen, only a regular .json or .txt (P09-33).
   void _deleteExport() {
     final path = _path;
-    if (path == null || !(path.endsWith('.json') || path.endsWith('.txt'))) return;
+    if (path == null || !_exportName(path)) return;
     if (FileSystemEntity.typeSync(path, followLinks: false) != FileSystemEntityType.file) return;
-    File(path).deleteSync();
-    setState(() => _deleted = true);
+    try {
+      File(path).deleteSync();
+      setState(() => _deleted = true);
+    } on FileSystemException {
+      _fail('The export file couldn’t be deleted.');
+    }
   }
 
   void _openCodes() {
@@ -204,18 +234,39 @@ class _ImportViewState extends State<ImportView> {
     m.setTab(PanelTab.codes);
   }
 
+  /// Ctrl V on Choose: an export's text keeps its lines. The one-line field
+  /// joined them, so N codes came in as one (final review, M4, I2). A plain
+  /// path is left to the field.
+  Future<void> _pasteExport() async {
+    final text = await k.codes.readText();
+    if (!mounted || text == null) return;
+    if (text.contains('\n') || text.contains('://') || text.trimLeft().startsWith('{')) {
+      _take(text, null);
+    } else {
+      _load(text);
+    }
+  }
+
   /// Esc steps back (P09-34).
   KeyEventResult _onKey(FocusNode _, KeyEvent e) {
     if (e is! KeyDownEvent) return KeyEventResult.ignored;
+    if (_step == _Step.choose &&
+        e.logicalKey == LogicalKeyboardKey.keyV &&
+        HardwareKeyboard.instance.isControlPressed &&
+        !HardwareKeyboard.instance.isAltPressed) {
+      unawaited(_pasteExport());
+      return KeyEventResult.handled;
+    }
     if (e.logicalKey == LogicalKeyboardKey.escape) {
       switch (_step) {
         case _Step.decrypting:
-          _cancel?.complete();
+          _cancelNow();
         case _Step.unlock || _Step.review:
           setState(() {
             _parsed = null;
             _step = _Step.choose;
             _error = null;
+            _recent = _listRecent();
           });
         case _Step.choose || _Step.done:
           m.closeCodesScreen();
@@ -235,11 +286,45 @@ class _ImportViewState extends State<ImportView> {
     final c = ClippyColors.of(context);
     const steps = ['Choose export', 'Unlock', 'Review', 'Done'];
     final at = switch (_step) { _Step.choose => 0, _Step.unlock || _Step.decrypting => 1, _Step.review => 2, _Step.done => 3 };
+    final body = LayoutBuilder(builder: (context, box) {
+      _fieldWidth = (box.maxWidth - 48 - 90).clamp(140.0, 420.0);
+      return SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(_narrow ? 16 : 24, 14, _narrow ? 16 : 24, 12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          ...switch (_step) {
+            _Step.choose => _choose(c),
+            _Step.unlock => _unlockStep(c),
+            _Step.decrypting => _decrypting(c),
+            _Step.review => _reviewStep(c),
+            _Step.done => _doneStep(c),
+          },
+          if (_error case final e?) ...[
+            const SizedBox(height: 10),
+            ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 640), child: Text(e, style: ClippyText.sans(12, color: c.warnt))),
+          ],
+        ]),
+      );
+    });
+    // The docked column (420) has no room for the stepper beside the step:
+    // it becomes one line above it (final review, M4, I5).
     return Focus(
       focusNode: _focus,
       autofocus: true,
       onKeyEvent: _onKey,
-      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      child: LayoutBuilder(builder: (context, box) {
+        _narrow = box.maxWidth < 600;
+        if (_narrow) {
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: Text('Import from Ente Auth · ${at + 1} of 4 · ${steps[at]}',
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: ClippyText.sans(13, weight: FontWeight.w600, color: c.fg)),
+            ),
+            Expanded(child: body),
+          ]);
+        }
+        return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Container(
           width: 200,
           padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
@@ -265,46 +350,30 @@ class _ImportViewState extends State<ImportView> {
               ),
           ]),
         ),
-        Expanded(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 14, 24, 12),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              ...switch (_step) {
-                _Step.choose => _choose(c),
-                _Step.unlock => _unlockStep(c),
-                _Step.decrypting => _decrypting(c),
-                _Step.review => _reviewStep(c),
-                _Step.done => _doneStep(c),
-              },
-              if (_error case final e?) ...[
-                const SizedBox(height: 10),
-                ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 640),
-                    child: Text(e, style: ClippyText.sans(12, color: c.warnt))),
-              ],
-            ]),
-          ),
-        ),
-      ]),
+        Expanded(child: body),
+      ]);
+      }),
     );
   }
+
+  bool _narrow = false;
+  double _fieldWidth = 420;
 
   List<Widget> _choose(ClippyColors c) => [
         Text('In Ente Auth: Settings → Data → Export codes', style: ClippyText.sans(13, color: c.ink(c.t2))),
         const SizedBox(height: 10),
-        Row(children: [
+        Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
           SettingsTextInput(
             key: const ValueKey('import-path'),
             value: '',
             hint: '~/Downloads/ente-codes.txt, or paste the export',
-            width: 420,
+            width: _fieldWidth,
             mono: true,
             autofocus: true,
             onSubmitted: (_) {},
             onChanged: (v) => _pathDraft = v,
             onEnter: () => _load(_pathDraft),
           ),
-          const SizedBox(width: 8),
           PrimaryBtn('Open', keys: '↵', onPressed: () => _load(_pathDraft)),
         ]),
         if (_recent case final files when files.isNotEmpty) ...[
@@ -319,19 +388,18 @@ class _ImportViewState extends State<ImportView> {
         Text('This export is encrypted. Enter the password you set when exporting.',
             style: ClippyText.sans(13, color: c.ink(c.t2))),
         const SizedBox(height: 10),
-        Row(children: [
+        Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
           SettingsTextInput(
             key: const ValueKey('import-password'),
             value: '',
             hint: 'Export password',
-            width: 300,
+            width: _fieldWidth.clamp(140.0, 300.0),
             obscure: true,
             autofocus: true,
             onSubmitted: (_) {},
             onChanged: (v) => _password = v,
             onEnter: _unlock,
           ),
-          const SizedBox(width: 8),
           PrimaryBtn('Unlock', keys: '↵', onPressed: _unlock),
         ]),
       ];
@@ -356,7 +424,7 @@ class _ImportViewState extends State<ImportView> {
     return [
       Text(counts, style: ClippyText.sans(13, color: c.ink(c.t2))),
       const SizedBox(height: 8),
-      Row(children: [
+      Wrap(spacing: 0, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
         TextBtn('Select all', onPressed: () => setState(() {
           _chosen.addAll([for (var i = 0; i < r.items.length; i++) if (!_dupes[i]) i]);
         })),
@@ -416,14 +484,12 @@ class _ImportViewState extends State<ImportView> {
         Text('They’re generated on this computer, never saved to history or sent to your phone.',
             style: ClippyText.sans(13, color: c.ink(c.t2))),
         const SizedBox(height: 12),
-        Row(children: [
+        Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
           PrimaryBtn('Open codes', keys: '↵', onPressed: _openCodes),
-          if (_path != null) ...[
-            const SizedBox(width: 6),
+          if (_path != null)
             _deleted
                 ? Text('Export file deleted', style: ClippyText.sans(12, color: c.ink(c.t3)))
                 : TextBtn('Delete export file', onPressed: _deleteExport),
-          ],
         ]),
       ];
 }

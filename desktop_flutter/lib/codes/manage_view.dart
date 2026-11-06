@@ -28,6 +28,7 @@ class _ManageViewState extends State<ManageView> {
   final _scroll = ScrollController();
   static const _rowHeight = 36.0;
   int? _selected, _renaming, _confirming;
+  bool _blocked = false;
 
   CodesController get k => widget.controller;
   CodesService get codes => k.codes;
@@ -143,14 +144,20 @@ class _ManageViewState extends State<ManageView> {
   }
 
   KeyEventResult _onKey(FocusNode _, KeyEvent e) {
-    if (e is! KeyDownEvent && e is! KeyRepeatEvent) return KeyEventResult.ignored;
     final key = e.logicalKey;
+    // Only the arrows repeat: a held Del alternated ask and delete, and
+    // wiped one code after another (final review, M4, C2).
+    final arrow = key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.arrowDown;
+    if (e is! KeyDownEvent && !(e is KeyRepeatEvent && arrow)) return KeyEventResult.ignored;
     final keys = HardwareKeyboard.instance;
     if (key == LogicalKeyboardKey.escape) {
       if (_renaming != null) {
         _abortRename();
-      } else if (_confirming != null) {
-        setState(() => _confirming = null);
+      } else if (_confirming != null || _blocked) {
+        setState(() {
+          _confirming = null;
+          _blocked = false;
+        });
       } else {
         m.closeCodesScreen();
       }
@@ -188,7 +195,9 @@ class _ManageViewState extends State<ManageView> {
     } else if (key == LogicalKeyboardKey.f2) {
       _startRename(sel);
     } else if (key == LogicalKeyboardKey.delete) {
-      setState(() => _confirming = sel.id);
+      // Without a key every card reads as broken; good codes mustn't be
+      // deleted for it (final review, M4, I4).
+      setState(() => codes.storage.available ? _confirming = sel.id : _blocked = true);
     } else if (key == LogicalKeyboardKey.keyP && keys.isControlPressed && keys.isShiftPressed) {
       codes.setPinned(sel.id, !sel.pinned);
 
@@ -221,6 +230,11 @@ class _ManageViewState extends State<ManageView> {
           final l = _list;
           final i = _index(l);
           final confirming = l.where((e) => e.id == _confirming).firstOrNull;
+          final banner = _blocked
+              ? '${codes.keyringProblem} Codes can’t be deleted until then.'
+              : confirming == null
+                  ? null
+                  : 'Delete ${confirming.issuer}? Press Del or Enter again.';
           return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Container(
               width: 220,
@@ -271,13 +285,13 @@ class _ManageViewState extends State<ManageView> {
             ),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                if (confirming != null)
+                if (banner != null)
                   Container(
                     height: 34,
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     alignment: Alignment.centerLeft,
                     color: c.ink(0.06),
-                    child: Text('Delete ${confirming.issuer}? Press Del or Enter again.',
+                    child: Text(banner,
                         maxLines: 1, overflow: TextOverflow.ellipsis, style: ClippyText.sans(13, color: c.warnt)),
                   ),
                 Expanded(

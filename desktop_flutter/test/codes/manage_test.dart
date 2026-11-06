@@ -123,6 +123,35 @@ void main() {
     expect(model.view, PanelScreen.codesAdd);
   }, variant: linux);
 
+  // Final review (M4), C2: auto-repeat alternated ask and delete.
+  testWidgets('holding Del asks once and deletes nothing', (t) async {
+    await pump(t);
+    await t.sendKeyDownEvent(LogicalKeyboardKey.delete);
+    for (var i = 0; i < 6; i++) {
+      await t.sendKeyRepeatEvent(LogicalKeyboardKey.delete);
+      await t.pump();
+    }
+    await t.sendKeyUpEvent(LogicalKeyboardKey.delete);
+    await t.pump();
+    expect(order(), hasLength(3));
+    expect(find.text('Delete Acme? Press Del or Enter again.'), findsOneWidget);
+  }, variant: linux);
+
+  testWidgets('without a key, Delete is refused and says why (I4)', (t) async {
+    await pump(t);
+    codes.dispose();
+    codes = CodesService(db: db, storage: SafeStorage.none(), settings: () => const Settings(),
+        writeText: (_) async {}, readText: () async => null);
+    k.dispose();
+    k = CodesController(codes: codes, model: model, settings: () => const Settings(), pasteText: (_, _) {});
+    await t.pumpWidget(MaterialApp(theme: clippyTheme(ClippyColors.oled()), home: Scaffold(body: ManageView(controller: k))));
+    await t.pump();
+    await key(t, LogicalKeyboardKey.delete);
+    await key(t, LogicalKeyboardKey.delete);
+    expect(db.otpCount(), 3);
+    expect(find.textContaining('Codes can’t be deleted until then.'), findsOneWidget);
+  }, variant: linux);
+
   testWidgets('opened from Settings, Esc goes back to Settings (P09-37)', (t) async {
     await pump(t);
     model.openCodesScreen(PanelScreen.codesManage, fromSettings: true);

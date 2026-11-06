@@ -20,7 +20,7 @@ class CodesView extends StatefulWidget {
 }
 
 class _CodesViewState extends State<CodesView> {
-  late final Timer _tick;
+  Timer? _tick;
   final _scroll = ScrollController();
 
   CodesController get k => widget.controller;
@@ -28,12 +28,21 @@ class _CodesViewState extends State<CodesView> {
   @override
   void initState() {
     super.initState();
-    _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+    // Ticks on the second, so a code turns over with the clock, not up to
+    // a second late (final review, M4).
+    final ms = k.nowMs() % 1000;
+    _tick = Timer(Duration(milliseconds: 1000 - ms), () {
+      if (!mounted) return;
+      setState(() {});
+      _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+    });
+    // Codes opened without a key: ask the keyring again, with its dialog.
+    if (!k.codes.storage.available) unawaited(k.codes.retryKeyring());
   }
 
   @override
   void dispose() {
-    _tick.cancel();
+    _tick?.cancel();
     _scroll.dispose();
     super.dispose();
   }
@@ -79,6 +88,9 @@ class _CodesViewState extends State<CodesView> {
               child: Text('Generated on this computer · never saved to history or sent to your phone',
                   maxLines: 1, overflow: TextOverflow.ellipsis, style: ClippyText.sans(12, color: c.ink(c.t3))),
             ),
+            if (k.total > 0)
+              TextBtn('Manage', keys: 'Ctrl Shift E', height: 24,
+                  onPressed: () => k.model.openCodesScreen(PanelScreen.codesManage)),
             if (k.codes.storage.available)
               TextBtn('Import', keys: 'Ctrl Shift O', height: 24,
                   onPressed: () => k.model.openCodesScreen(PanelScreen.codesImport)),
@@ -108,6 +120,9 @@ class _CodesViewState extends State<CodesView> {
                           now: nows[e.id],
                           selected: e.id == sel,
                           masked: k.masking,
+                          brokenText: k.codes.storage.available
+                              ? 'Needs re-import'
+                              : (k.codes.storage.locked ? 'Keyring locked' : 'No keyring'),
                           status: k.statusOf(e.id),
                           onTap: () => k.select(e.id),
                           onNext: e.id == sel ? k.hotpNext : null,
@@ -127,7 +142,7 @@ class _CodesViewState extends State<CodesView> {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 24),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text(keyring ? 'No two-factor codes yet' : 'No system keyring — codes can’t be stored',
+          Text(keyring ? 'No two-factor codes yet' : k.codes.keyringProblem,
               style: ClippyText.sans(18, weight: FontWeight.w600, color: c.fg)),
           const SizedBox(height: 8),
           ConstrainedBox(
@@ -135,7 +150,9 @@ class _CodesViewState extends State<CodesView> {
             child: Text(
               keyring
                   ? 'Import them from Ente Auth, or add one with its secret or an otpauth:// link.'
-                  : 'Clippy keeps two-factor secrets encrypted with your GNOME keyring, and none is running.',
+                  : k.codes.storage.locked
+                      ? 'Clippy keeps two-factor secrets encrypted with your keyring, which is locked or waiting for your OK.'
+                      : 'Clippy keeps two-factor secrets encrypted with your GNOME keyring, and none is running.',
               textAlign: TextAlign.center,
               style: ClippyText.sans(14, height: 21, color: c.ink(c.t2)),
             ),

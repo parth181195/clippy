@@ -16,9 +16,13 @@ export 'native/openssl.dart' show SafeStorageError;
 /// key derived from a password the Secret Service holds for v0.4.2 ("clippy").
 /// Either app reads what the other wrote.
 class SafeStorage {
-  SafeStorage._(this._key, this.backend);
+  SafeStorage._(this._key, this.backend, {this.locked = false});
 
   final Uint8List? _key;
+
+  /// No key because the keyring is locked, or wants the person's OK: the
+  /// codes are fine, and opening Codes asks again (final review, M4).
+  final bool locked;
 
   /// `gnome_libsecret`, as Electron reports it, or `none`.
   final String backend;
@@ -29,7 +33,7 @@ class SafeStorage {
   factory SafeStorage.withPassword(String password) => SafeStorage._(_derive(utf8.encode(password)), 'gnome_libsecret');
 
   /// No keyring.
-  factory SafeStorage.none() => SafeStorage._(null, 'none');
+  factory SafeStorage.none({bool locked = false}) => SafeStorage._(null, 'none', locked: locked);
 
   static const _v2 = 'chrome_libsecret_os_crypt_password_v2';
   static const _v1 = 'chrome_libsecret_os_crypt_password';
@@ -47,38 +51,79 @@ class SafeStorage {
 
   /// Finds v0.4.2's key item, or creates one like it; without a Secret
   /// Service there's no keyring and codes can't be stored (P09-24, PN-14).
-  static Future<SafeStorage> open({DBusClient? bus, Duration timeout = const Duration(seconds: 5)}) async {
+  ///
+  /// Never a second key (a second key splits the codes): a locked item, a
+  /// locked default collection (KeePassXC hides items then), or a service
+  /// that wants the person's OK means [locked], and nothing is created.
+  /// [interactive] (opening Codes) runs the keyring's dialog instead; start
+  /// never does. A created item is read back before it's used.
+  static Future<SafeStorage> open(
+      {DBusClient? bus, Duration timeout = const Duration(seconds: 5), bool interactive = false}) async {
     final client = bus ?? DBusClient.session();
     final secrets = SecretServiceClient(client, timeout: timeout);
+    SafeStorage locked(String why) {
+      logLine('[codes] keyring locked: $why');
+      return SafeStorage._(null, 'none', locked: true);
+    }
+
     try {
-      var locked = 0;
-      for (final (schema, app) in [(_v2, 'clippy'), (_v2, 'Clippy'), (_v1, 'clippy'), (_v1, 'Clippy')]) {
-        final found = await secrets.search({'xdg:schema': schema, 'application': app});
-        locked += found.stillLocked;
-        for (final item in found.items) {
-          final password = await secrets.secretOf(item);
-          if (password != null && password.isNotEmpty) return SafeStorage._(_derive(password), 'gnome_libsecret');
+      Future<(SafeStorage?, int)> find() async {
+        var stillLocked = 0;
+        for (final (schema, app) in [(_v2, 'clippy'), (_v2, 'Clippy'), (_v1, 'clippy'), (_v1, 'Clippy')]) {
+          final found = await secrets.search({'xdg:schema': schema, 'application': app}, prompt: interactive);
+          stillLocked += found.stillLocked;
+          for (final item in found.items) {
+            final password = await secrets.secretOf(item);
+            if (password != null && password.isNotEmpty) {
+              return (SafeStorage._(_derive(password), 'gnome_libsecret'), stillLocked);
+            }
+          }
         }
+        return (null, stillLocked);
       }
-      // v0.4.2's key exists but stays locked: a second key would split the
-      // codes between them, so there's no keyring for now.
-      if (locked > 0) {
-        logLine('[codes] the keyring item is locked');
-        return SafeStorage._(null, 'none');
+
+      var (found, stillLocked) = await find();
+      if (found != null) return found;
+      if (stillLocked > 0) return locked('the item is locked');
+      final collection = await secrets.defaultCollection();
+      if (collection == null) throw StateError('no default collection');
+      if (await secrets.isLocked(collection)) {
+        if (!interactive) return locked('the default collection is locked');
+        await secrets.unlock([collection], prompt: true);
+        if (await secrets.isLocked(collection)) return locked('the unlock was dismissed');
+        // Unlocked now: v0.4.2's item may have been hidden while locked.
+        (found, stillLocked) = await find();
+        if (found != null) return found;
+        if (stillLocked > 0) return locked('the item is locked');
       }
       // None yet: create one as Chromium would, so v0.4.2 can read 0.5's.
       final rnd = Random.secure();
-      final password = utf8.encode(base64.encode([for (var i = 0; i < 16; i++) rnd.nextInt(256)]));
-      await secrets.create(
+      final password = Uint8List.fromList(utf8.encode(base64.encode([for (var i = 0; i < 16; i++) rnd.nextInt(256)])));
+      final item = await secrets.create(collection,
           label: 'clippy Safe Storage',
           attributes: {'xdg:schema': _v2, 'application': 'clippy'},
-          value: Uint8List.fromList(password));
+          value: password,
+          prompt: interactive);
+      // Only a key that's really stored is used: one that isn't would lose
+      // every code added with it at the next start.
+      final stored = await secrets.secretOf(item);
+      if (stored == null || !_same(stored, password)) throw StateError('the keyring didn\'t keep the item');
       logLine('[codes] created the keyring item');
       return SafeStorage._(_derive(password), 'gnome_libsecret');
+    } on PromptNeeded {
+      return locked('the keyring wants your OK');
     } catch (e) {
       logLine('[codes] no keyring: ${e.runtimeType}');
       return SafeStorage._(null, 'none');
     }
+  }
+
+  static bool _same(List<int> a, List<int> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
   }
 
   Uint8List encrypt(String plain) {

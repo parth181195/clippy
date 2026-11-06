@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:clippy_desktop/codes/add_code_view.dart';
 import 'package:clippy_desktop/codes/codes_controller.dart';
 import 'package:clippy_desktop/codes/codes_service.dart';
+import 'package:clippy_desktop/codes/otp.dart';
 import 'package:clippy_desktop/codes/safe_storage.dart';
 import 'package:clippy_desktop/data/clippy_db.dart';
 import 'package:clippy_desktop/data/settings.dart';
@@ -135,5 +136,28 @@ void main() {
     await t.tap(find.text('Add'), kind: PointerDeviceKind.mouse);
     await t.pump();
     expect(codes.list(), isEmpty);
+  }, variant: linux);
+
+  // Final review (M4), I5: in the docked column (420) the form was 892 wide
+  // and the error and Add sat off-screen.
+  testWidgets('the docked column: one column, the error and Add under the link', (t) async {
+    setUpWith(SafeStorage.withPassword('pw'));
+    codes.add(CodeInput(issuer: 'GitHub', account: 'octocat', secret: seed, kind: OtpKind.totp,
+        algorithm: OtpAlgorithm.sha1, digits: 8, period: 30));
+    t.view.physicalSize = const Size(420, 900);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    model.openCodesScreen(PanelScreen.codesAdd);
+    await t.pumpWidget(MaterialApp(theme: clippyTheme(ClippyColors.oled()), home: Scaffold(body: AddCodeView(controller: k))));
+    await t.pump();
+    await t.pump();
+    await t.enterText(field('add-link'), 'otpauth://totp/GitHub:octocat?secret=$seed&digits=8&issuer=GitHub');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.pump();
+    final error = find.text('This code is already in Clippy.');
+    expect(error, findsOneWidget);
+    expect(t.getRect(error).right, lessThanOrEqualTo(420));
+    expect(t.getRect(error).bottom, lessThan(t.getRect(find.text('Or type it in')).top)); // above the fold's form
+    expect(t.getRect(find.text('Add')).right, lessThanOrEqualTo(420));
   }, variant: linux);
 }

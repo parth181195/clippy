@@ -35,7 +35,11 @@ Color issuerColour(String issuer) {
 /// quiet tags. Selected, it takes the stage's inversion.
 class CodeCard extends StatelessWidget {
   const CodeCard({super.key, required this.entry, required this.now, this.selected = false, this.masked = false,
-      this.status, this.onTap, this.onNext});
+      this.status, this.onTap, this.onNext, this.brokenText = 'Needs re-import'});
+
+  /// What a code that can't be generated says: "Needs re-import" only when
+  /// the key is there and this secret won't decrypt (final review, M4).
+  final String brokenText;
   final CodeEntry entry;
   final CodeNow? now;
   final bool selected, masked;
@@ -52,7 +56,7 @@ class CodeCard extends StatelessWidget {
     final urgent = entry.kind != OtpKind.hotp && left > 0 && left <= 5;
     final hideCode = masked && !selected;
     final Widget code = n == null || n.broken
-        ? Text('Needs re-import', style: ClippyText.sans(15, weight: FontWeight.w500, color: c.warnt))
+        ? Text(brokenText, style: ClippyText.sans(15, weight: FontWeight.w500, color: c.warnt))
         : Text(hideCode ? groupCode('•' * entry.digits) : groupCode(n.code ?? ''),
             key: const ValueKey('code-digits'),
             maxLines: 1,

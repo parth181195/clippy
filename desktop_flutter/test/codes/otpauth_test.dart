@@ -107,6 +107,12 @@ void main() {
     for (final (uri, s) in [
       ('otpauth://totp/x?secret=SECRETVALUEXYZ&algorithm=bogus', 'SECRETVALUEXYZ'),
       ('otpauth://totp/x?secret=SECRET1VALUE', 'SECRET1VALUE'),
+      // A pasted export in a one-line field: the next secret in a parameter
+      // (final review, M4, I2).
+      ('otpauth://totp/A:alice?secret=JBSWY3DPEHPK3PXP&algorithm=SHA1otpauth://totp/B:bob?secret=GEZDGNBVGY3TQOJQ',
+          'GEZDGNBVGY3TQOJQ'),
+      ('otpauth://totp/A:alice?secret=JBSWY3DPEHPK3PXP&issuer=Aotpauth://totp/B:bob?secret=GEZDGNBVGY3TQOJQ',
+          'GEZDGNBVGY3TQOJQ'),
     ]) {
       try {
         parseOtpauth(uri);

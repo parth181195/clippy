@@ -50,6 +50,9 @@ void main() {
       ('not json', 'valid JSON'),
       (jsonEncode({...v, 'kdfParams': {...kdf, 'salt': 'AAAA'}}), 'salt'),
       (jsonEncode({...v, 'kdfParams': {...kdf, 'memLimit': 4 * 1024 * 1024 * 1024}}), 'settings'),
+      // Argon2 can't be stopped: hours of work are refused (final review, M4, I1).
+      (jsonEncode({...v, 'kdfParams': {...kdf, 'opsLimit': 4294967295}}), 'settings'),
+      (jsonEncode({...v, 'kdfParams': {...kdf, 'opsLimit': 9, 'memLimit': 1024 * 1024 * 1024}}), 'settings'),
       (jsonEncode({...v, 'encryptionNonce': 'AAAA'}), 'header'),
       (jsonEncode({...v, 'encryptedData': 'AA'}), 'truncated'),
       (jsonEncode({...v, 'version': 2}), 'version'),
@@ -64,6 +67,7 @@ void main() {
     final f = decryptInIsolate(fixture, 'correct horse', cancel: cancel.future);
     cancel.complete();
     await expectLater(f, throwsA(isA<EnteError>().having((e) => e.message, 'm', 'Cancelled.')));
+    await Future<void>.delayed(const Duration(seconds: 1)); // the cancelled one exits
     await expectLater(decryptInIsolate(fixture, 'correct horse', timeout: Duration.zero),
         throwsA(isA<EnteError>().having((e) => e.message, 'm', 'Decryption took too long.')));
   });
@@ -77,5 +81,24 @@ void main() {
       ],
     }));
     expect((r.items.single.display?.pinned, r.trashed, r.invalid), (true, 1, 1));
+  });
+
+  test('while a cancelled attempt is still deriving its key, another is refused', () async {
+    final v = jsonDecode(File('test/codes/fixtures/ente-encrypted.json').readAsStringSync()) as Map<String, Object?>;
+    final kdf = v['kdfParams'] as Map<String, Object?>;
+    await Future<void>.delayed(const Duration(seconds: 1)); // the earlier tests' isolates exit
+    // Slow but allowed: about a second of Argon2.
+    final slow = jsonEncode({...v, 'kdfParams': {...kdf, 'opsLimit': 16, 'memLimit': 128 * 1024 * 1024}});
+    final cancel = Completer<void>();
+    final first = decryptInIsolate(slow, 'x', cancel: cancel.future);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    cancel.complete();
+    await expectLater(first, throwsA(isA<EnteError>()));
+    await expectLater(decryptInIsolate(slow, 'x'),
+        throwsA(isA<EnteError>().having((e) => e.message, 'message', contains('still finishing'))));
+    // Once it exits, the next one runs (here: a wrong password).
+    await Future<void>.delayed(const Duration(seconds: 4));
+    final text = File('test/codes/fixtures/ente-encrypted.json').readAsStringSync();
+    expect(await decryptInIsolate(text, 'correct horse'), contains('otpauth://'));
   });
 }

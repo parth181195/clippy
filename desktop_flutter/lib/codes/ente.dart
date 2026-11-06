@@ -33,6 +33,11 @@ class EnteParseResult {
 /// Ente's "sensitive" Argon2id limit: a hostile file can't ask for more.
 const maxMemLimit = 1024 * 1024 * 1024;
 
+/// Argon2 can't be stopped once it runs (Isolate.kill waits for FFI code),
+/// so its cost is capped instead (final review, M4, I1): Ente's strongest
+/// preset is 4 passes over 1 GiB; twice that is the most a file may ask.
+const maxOpsLimit = 16, maxKdfWork = 8 * maxMemLimit;
+
 final _shareLink = RegExp(r'\bhttps?://(?:[a-z0-9-]+\.)*ente\.(?:io|com)/share(?:[/?#]|\s|$)', caseSensitive: false);
 final _otpLine = RegExp(r'^otpauth://', caseSensitive: false);
 final _entrySplit = RegExp(r'\r\n?|\n|,(?=\s*otpauth://)', caseSensitive: false);
@@ -164,7 +169,11 @@ String decryptEnteExport(String json, String password) {
   if (salt.length != s.saltBytes) throw const EnteError('The export’s key salt is malformed.');
   if (header.length != s.headerBytes) throw const EnteError('The export’s encryption header is malformed.');
   if (cipher.length < s.aBytes) throw const EnteError('The export’s encrypted data is truncated.');
-  if (memLimit < s.memLimitMin || memLimit > maxMemLimit || opsLimit < s.opsLimitMin) {
+  if (memLimit < s.memLimitMin ||
+      memLimit > maxMemLimit ||
+      opsLimit < s.opsLimitMin ||
+      opsLimit > maxOpsLimit ||
+      opsLimit * memLimit > maxKdfWork) {
     throw const EnteError('The export uses key-derivation settings Clippy doesn’t support.');
   }
   final key = s.pwhash(utf8.encode(password), salt, opsLimit: opsLimit, memLimit: memLimit);
@@ -183,8 +192,14 @@ String decryptEnteExport(String json, String password) {
 /// [decryptEnteExport] on its own isolate, given up on after [timeout] or
 /// when [cancel] completes (P09-29). An abandoned isolate finishes its
 /// native work and exits; its result is dropped.
+/// Isolates still deriving a key after Cancel or the timeout gave up on them.
+int _stillRunning = 0;
+
 Future<String> decryptInIsolate(String json, String password,
     {Duration timeout = const Duration(seconds: 60), Future<void>? cancel}) async {
+  // A cancelled attempt keeps its core and memory until Argon2 returns: one
+  // at a time, so retries can't pile up (final review, M4, I1).
+  if (_stillRunning > 0) throw const EnteError('The last attempt is still finishing. Try again in a moment.');
   final done = Completer<String>();
   final port = RawReceivePort();
   port.handler = (Object? msg) {
@@ -198,7 +213,15 @@ Future<String> decryptInIsolate(String json, String password,
       done.completeError(EnteError('${msg[1]}'));
     }
   };
-  final isolate = await Isolate.spawn<(SendPort, String, String)>((args) {
+  final exited = RawReceivePort();
+  _stillRunning++;
+  exited.handler = (Object? _) {
+    _stillRunning--;
+    exited.close();
+  };
+  final Isolate isolate;
+  try {
+    isolate = await Isolate.spawn<(SendPort, String, String)>(onExit: exited.sendPort, (args) {
     final (reply, json, password) = args;
     try {
       reply.send(decryptEnteExport(json, password));
@@ -210,6 +233,12 @@ Future<String> decryptInIsolate(String json, String password,
       reply.send(['error', 'Decryption failed: $e']);
     }
   }, (port.sendPort, json, password));
+  } catch (_) {
+    _stillRunning--;
+    exited.close();
+    port.close();
+    rethrow;
+  }
   unawaited(cancel?.then((_) {
     if (!done.isCompleted) done.completeError(const EnteError('Cancelled.'));
   }));

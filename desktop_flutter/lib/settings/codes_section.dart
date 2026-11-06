@@ -43,7 +43,7 @@ class CodesSection extends StatelessWidget {
             ]),
             if (!keyring) ...[
               const SizedBox(height: 6),
-              Text('No system keyring — codes can’t be stored.', style: ClippyText.sans(12, color: c.warnt)),
+              Text(codes.keyringProblem, style: ClippyText.sans(12, color: c.warnt)),
             ],
           ]),
           SettingsGroup(title: 'Copying a code', width: 420, rows: [

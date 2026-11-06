@@ -171,13 +171,30 @@ Future<void> main(List<String> argv) async {
       ? await SafeStorage.open(bus: bus, timeout: const Duration(seconds: 2))
       : SafeStorage.none();
   final codes = CodesService(
-      db: db, storage: storage, settings: () => settings.value, writeText: clipboard.writeText, readText: clipboard.readText);
+      db: db,
+      storage: storage,
+      settings: () => settings.value,
+      // A copied code is skipped by text too, not only as Clippy's own write:
+      // a clipboard keeper can take ownership (v0.4.2's ignoreText; final review, M4).
+      writeText: (text) {
+        watcher.ignoreText(text);
+        return clipboard.writeText(text);
+      },
+      readText: clipboard.readText,
+      // Opening Codes with the keyring locked asks again, with its dialog.
+      reopen: selftest == null
+          ? ({bool interactive = false}) =>
+              SafeStorage.open(bus: bus, timeout: const Duration(seconds: 2), interactive: interactive)
+          : null);
   final codesView = CodesController(
     codes: codes,
     model: model,
     settings: () => settings.value,
     screenSharing: screenSharing,
-    pasteText: (text, mode) => unawaited(paste.pasteText(text, mode: mode)),
+    pasteText: (text, mode) {
+      watcher.ignoreText(text);
+      unawaited(paste.pasteText(text, mode: mode));
+    },
     focusedAppName: () => appMark(focused.current())?.name,
   );
   handlers.complete(AppHandlers(
@@ -196,7 +213,14 @@ Future<void> main(List<String> argv) async {
     // The open-codes chord and D-Bus OpenCodes land on Codes (P09-02).
     onOpenCodes: () {
       logLine('[codes] open');
-      model.setTab(PanelTab.codes);
+      // Straight to the codes, whatever was open (final review, M4).
+      model
+        ..closeOverlay()
+        ..closeSettings()
+        ..closeCodesScreen()
+        ..closeColour()
+        ..setQuery('')
+        ..setTab(PanelTab.codes);
       unawaited(panel.show());
     },
     onQuit: () {

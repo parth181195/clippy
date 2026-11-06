@@ -14,17 +14,51 @@ Uint8List hex(String h) => Uint8List.fromList([for (var i = 0; i < h.length; i +
 class FakeSecrets {
   FakeSecrets(this.client, {this.locked = false, this.unlockWorks = true});
   final DBusClient client;
-  final bool locked;
+  bool locked;
 
   /// False: Unlock needs the desktop's prompt and leaves the item locked.
   final bool unlockWorks;
   final items = <String, ({Map<String, String> attrs, Uint8List value, String label})>{};
-  var unlockCalls = 0;
+  var unlockCalls = 0, prompts = 0;
+
+  /// KeePassXC's ways: a locked collection whose search answers nothing,
+  /// and a CreateItem that always returns a prompt.
+  bool collectionLocked = false, hideWhenLocked = false, createNeedsPrompt = false;
+
+  /// What the dialog's person does; and a store that keeps a different value.
+  bool promptAccepts = true, corruptStore = false;
+  void Function()? _pending;
+  late final _prompt = _Prompt(this);
 
   Future<void> register() async {
     await client.requestName('org.freedesktop.secrets');
     await client.registerObject(_Service(this));
     await client.registerObject(_Collection(this));
+    await client.registerObject(_prompt);
+  }
+
+  String store(Map<String, String> attrs, Uint8List value, String label) {
+    final path = '/org/freedesktop/secrets/collection/login/${items.length + 1}';
+    items[path] = (attrs: attrs, value: corruptStore ? Uint8List.fromList([...value, 1]) : value, label: label);
+    return path;
+  }
+}
+
+/// The desktop's dialog: Prompt answers at once with Completed.
+class _Prompt extends DBusObject {
+  _Prompt(this.f) : super(DBusObjectPath('/org/freedesktop/secrets/prompt/p1'));
+  final FakeSecrets f;
+  DBusValue result = DBusArray.objectPath(const []);
+
+  @override
+  Future<DBusMethodResponse> handleMethodCall(DBusMethodCall call) async {
+    if (call.name != 'Prompt') return DBusMethodErrorResponse.unknownMethod();
+    f.prompts++;
+    Future<void>.delayed(const Duration(milliseconds: 20), () async {
+      if (f.promptAccepts) f._pending?.call();
+      await emitSignal('org.freedesktop.Secret.Prompt', 'Completed', [DBusBoolean(!f.promptAccepts), DBusVariant(result)]);
+    });
+    return DBusMethodSuccessResponse();
   }
 }
 
@@ -43,6 +77,9 @@ class _Service extends DBusObject {
           for (final MapEntry(:key, :value) in f.items.entries)
             if (want.entries.every((e) => value.attrs[e.key] == e.value)) DBusObjectPath(key)
         ];
+        if (f.collectionLocked && f.hideWhenLocked) {
+          return DBusMethodSuccessResponse([DBusArray.objectPath(const []), DBusArray.objectPath(const [])]);
+        }
         final stillLocked = f.locked && (f.unlockCalls == 0 || !f.unlockWorks);
         return DBusMethodSuccessResponse([
           DBusArray.objectPath(stillLocked ? const [] : hits),
@@ -50,9 +87,16 @@ class _Service extends DBusObject {
         ]);
       case 'Unlock':
         f.unlockCalls++;
-        return f.unlockWorks
-            ? DBusMethodSuccessResponse([call.values[0], DBusObjectPath('/')])
-            : DBusMethodSuccessResponse([DBusArray.objectPath(const []), DBusObjectPath('/org/freedesktop/secrets/prompt/p1')]);
+        if (f.unlockWorks) {
+          f.collectionLocked = false;
+          return DBusMethodSuccessResponse([call.values[0], DBusObjectPath('/')]);
+        }
+        f._prompt.result = call.values[0];
+        f._pending = () {
+          f.locked = false;
+          f.collectionLocked = false;
+        };
+        return DBusMethodSuccessResponse([DBusArray.objectPath(const []), DBusObjectPath('/org/freedesktop/secrets/prompt/p1')]);
       case 'GetSecrets':
         final session = call.values[1];
         return DBusMethodSuccessResponse([
@@ -73,17 +117,25 @@ class _Collection extends DBusObject {
   final FakeSecrets f;
 
   @override
+  Future<DBusMethodResponse> getProperty(String interface, String name) async =>
+      interface == 'org.freedesktop.Secret.Collection' && name == 'Locked'
+          ? DBusGetPropertyResponse(DBusBoolean(f.collectionLocked))
+          : DBusMethodErrorResponse.unknownProperty();
+
+  @override
   Future<DBusMethodResponse> handleMethodCall(DBusMethodCall call) async {
     if (call.name != 'CreateItem') return DBusMethodErrorResponse.unknownMethod();
     final props = call.values[0].asStringVariantDict();
     final secret = call.values[1].asStruct();
-    final path = '/org/freedesktop/secrets/collection/login/${f.items.length + 1}';
-    f.items[path] = (
-      attrs: readStringDict(props['org.freedesktop.Secret.Item.Attributes']!),
-      value: Uint8List.fromList(secret[2].asByteArray().toList()),
-      label: props['org.freedesktop.Secret.Item.Label']!.asString(),
-    );
-    return DBusMethodSuccessResponse([DBusObjectPath(path), DBusObjectPath('/')]);
+    String create() => f.store(readStringDict(props['org.freedesktop.Secret.Item.Attributes']!),
+        Uint8List.fromList(secret[2].asByteArray().toList()), props['org.freedesktop.Secret.Item.Label']!.asString());
+    if (f.createNeedsPrompt) {
+      // KeePassXC: no item, a prompt; the item exists only once it's accepted.
+      f._pending = () => f._prompt.result = DBusObjectPath(create());
+      f._prompt.result = DBusObjectPath('/');
+      return DBusMethodSuccessResponse([DBusObjectPath('/'), DBusObjectPath('/org/freedesktop/secrets/prompt/p1')]);
+    }
+    return DBusMethodSuccessResponse([DBusObjectPath(create()), DBusObjectPath('/')]);
   }
 }
 
@@ -182,7 +234,53 @@ void main() {
       label: 'x',
     );
     final s = await SafeStorage.open(bus: appSide);
-    expect(s.available, false);
+    expect((s.available, s.locked), (false, true));
     expect(secrets.items, hasLength(1));
+    // Opening Codes runs the keyring's dialog (I4): unlocked, the same key.
+    final opened = await SafeStorage.open(bus: appSide, interactive: true);
+    expect((opened.available, secrets.prompts, secrets.items.length), (true, 1, 1));
+    expect(opened.decrypt(SafeStorage.withPassword('testpassword').encrypt('A')), 'A');
+  });
+
+  // Final review (M4), C1: a key that was never stored lost every code at
+  // the next start.
+  test('a service that asks before storing (KeePassXC): locked at start, stored once accepted', () async {
+    await start();
+    secrets.createNeedsPrompt = true;
+    final atStart = await SafeStorage.open(bus: appSide);
+    expect((atStart.available, atStart.locked, secrets.items.length, secrets.prompts), (false, true, 0, 0));
+    secrets.promptAccepts = false;
+    final dismissed = await SafeStorage.open(bus: appSide, interactive: true);
+    expect((dismissed.available, dismissed.locked, secrets.items.length), (false, true, 0));
+    secrets.promptAccepts = true;
+    final accepted = await SafeStorage.open(bus: appSide, interactive: true);
+    expect((accepted.available, secrets.items.length), (true, 1));
+    final blob = accepted.encrypt('JBSWY3DPEHPK3PXP');
+    expect((await SafeStorage.open(bus: appSide)).decrypt(blob), 'JBSWY3DPEHPK3PXP'); // really stored
+  });
+
+  test("a locked collection hiding v0.4.2's item (KeePassXC) is locked, never a second key", () async {
+    await start();
+    secrets.items['/org/freedesktop/secrets/collection/login/9'] = (
+      attrs: {'xdg:schema': 'chrome_libsecret_os_crypt_password_v2', 'application': 'clippy'},
+      value: Uint8List.fromList(utf8.encode('testpassword')),
+      label: 'clippy Safe Storage',
+    );
+    secrets
+      ..collectionLocked = true
+      ..hideWhenLocked = true;
+    final atStart = await SafeStorage.open(bus: appSide);
+    expect((atStart.available, atStart.locked, secrets.items.length), (false, true, 1));
+    // Opening Codes runs the unlock dialog; then the old item is found.
+    final s = await SafeStorage.open(bus: appSide, interactive: true);
+    expect((s.available, secrets.items.length), (true, 1));
+    expect(s.decrypt(SafeStorage.withPassword('testpassword').encrypt('JBSWY3DPEHPK3PXP')), 'JBSWY3DPEHPK3PXP');
+  });
+
+  test('a created key the keyring returns changed is not used', () async {
+    await start();
+    secrets.corruptStore = true;
+    final s = await SafeStorage.open(bus: appSide);
+    expect((s.available, s.locked), (false, false));
   });
 }
