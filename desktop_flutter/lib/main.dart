@@ -115,7 +115,7 @@ Future<void> main(List<String> argv) async {
   final scroll = ScrollController();
   runApp(MaterialApp(
     debugShowCheckedModeBanner: false,
-    theme: clippyTheme(),
+    theme: clippyTheme(ClippyColors.oled()),
     home: Scaffold(
       body: ValueListenableBuilder<bool>(
         valueListenable: panel.mounted,
