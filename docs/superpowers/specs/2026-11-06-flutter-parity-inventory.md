@@ -537,3 +537,104 @@ Numbers are parsed with `parseInt(v) || default`, so a stored 0 can't survive. B
 | Not covered by the 14 parts | 65 |
 | Platform notes | 28 |
 | **Total** | **334** |
+
+## M1 evidence (plan 1, 2026-11-06)
+
+Every row the roadmap assigns to M1, ticked with the test or loop that shows the Flutter app does it. Paths are under `desktop_flutter/`; loops run with `tool/it/session.sh`.
+
+- **done:** the Flutter app does what the row says.
+- **changed on purpose:** replaced as the spec or plan says (the evidence names the change).
+- **hook only:** the setting or hook exists in M1; the behaviour lands in the milestone named.
+- **holds by construction:** true now; later milestones must keep it so.
+
+| Row | Status | Evidence |
+|---|---|---|
+| P01-01 | done | test/capture/watcher_test.dart::a change emits new text once; tool/it/capture.sh: xclip text stored |
+| P01-02 | changed on purpose | Images are read only on a change event (native owner-change or ClipboardChanged), never on a timer (spec §5.5 rule 2): tool/it/dbus.sh: the text poll never reads the image; tool/it/clipboard.sh: GTK-owner 9 MB image |
+| P01-03 | done | test/capture/watcher_test.dart::an image change emits the image once (same bytes not re-emitted); PNG from native code |
+| P01-04 | changed on purpose | No poll mode to switch: ClipboardChanged always forces a read. tool/it/dbus.sh: ClipboardChanged reads the image |
+| P01-05 | hook only | ClipboardWatcher(isPaused:) — test/capture/watcher_test.dart::nothing is read while paused; incognito itself → M3 |
+| P01-06 | done | test/capture/detect_test.dart::the v0.4.2 detect.ts cases; ::edges that detect.ts also decides |
+| P01-07 | done | test/capture/detect_test.dart::the v0.4.2 detect.ts cases |
+| P01-08 | done | test/capture/detect_test.dart::the v0.4.2 detect.ts cases (and digits are not emoji) |
+| P01-09 | done | test/capture/detect_test.dart::the v0.4.2 detect.ts cases (kitty), ::edges (app ids compare lower-case) |
+| P01-10 | done | test/capture/detect_test.dart::the v0.4.2 detect.ts cases; ::edges (single-line hints are text) |
+| P01-11 | done | test/capture/detect_test.dart::edges that detect.ts also decides (whitespace-only is text) |
+| P01-12 | changed on purpose | Preview is "Image W×H" instead of "Image N bytes" (plan 1, Task 5): test/capture/pipeline_test.dart::image stores full png and the native thumbnail |
+| P01-13 | done | CapturedClip has only text and image (lib/capture/watcher.dart); detectText never returns file |
+| P01-14 | done | The watcher reads text/plain only and writes no clip_representations (lib/capture/watcher.dart, pipeline.dart) |
+| P01-15 | done | test/capture/pipeline_test.dart::text is typed, attributed and announced (source app from FocusedApp) |
+| P01-16 | done | test/capture/pipeline_test.dart::long text keeps full content, 280-char preview |
+| P01-17 | done | test/capture/pipeline_test.dart::a re-copy is not new and not announced; test/data/clippy_db_test.dart::insertClip dedupes by sha256 of content |
+| P01-20 | done | test/capture/pipeline_test.dart::a failed insert skips that copy and capture keeps running (P01-20) |
+| P02-13 | done | test/data/clippy_db_test.dart::prune keeps favourites |
+| P02-15 | done | test/data/clippy_db_test.dart::pins do not protect from pruning (v0.4.2 P02-15) |
+| P02-17 | done | test/capture/pipeline_test.dart::history is pruned after each new clip |
+| P02-18 | holds by construction | Only CapturePipeline prunes; phone clips, merges, edits and colour picks arrive in M2/M3/M5 and must keep not pruning |
+| P03-01 | done | The existing GNOME shortcut calls io.clippy.App.TogglePanel: tool/it/placement.sh: TogglePanel hides the focused panel / shows it again; default chord in test/data/settings_test.dart; installing bindings → M2 (PX-10) |
+| P03-02 | done | tool/it/placement.sh: TogglePanel hides the focused panel; TogglePanel shows it again. Remembering the last app: FocusedApp.lastExternal (test/shell/focused_app_test.dart::clippy ids are not the last external app) |
+| P03-03 | done | tool/it/placement.sh: shell / old-shell / no-shell cases; test/panel/geometry_test.dart pickDisplay group |
+| P03-04 | done | test/panel/geometry_test.dart panelBounds group; tool/it/placement.sh exact geometries |
+| P03-05 | done | Re-measured on every show: tool/it/placement.sh: switch: one 1920 monitor. A live position change from Settings → M2 |
+| P03-06 | done | Runner: undecorated, not resizable, never auto-shown; PanelWindow.init: frameless. tool/it/placement.sh: starts hidden with --hidden, and exact geometries (no frame) |
+| P03-07 | done | tool/it/placement.sh: blur hides the panel. The dialog exception (PanelWindow.dialogsOpen) is used by the import chooser in M4 |
+| P03-32 | done | tool/it/placement.sh: cold start without --hidden opens the panel (shell timeout 1 s in main.dart) |
+| P04-01 | done | test/panel/strip_test.dart::Enter pastes the selected clip; test/paste/paste_service_test.dart::pasting hides the panel, writes the clip, then presses the chord |
+| P04-04 | done | test/paste/paste_service_test.dart::terminals force the shifted chord, ::a terminal gets Ctrl+Shift+V; tool/it/paste.sh: a terminal gets Ctrl+Shift+V |
+| P04-05 | done | test/paste/paste_service_test.dart::images go on the clipboard as their PNG bytes; tool/it/paste.sh: the newest clip is on the clipboard, paste last asks for Ctrl+V |
+| P04-06 | done | test/paste/paste_service_test.dart::file clips paste as their bytes decoded as UTF-8 text (v0.4.2 P04-06) |
+| P04-07 | done | test/paste/paste_service_test.dart::paste last pastes the newest clip by capture time; test/data/clippy_db_test.dart::newestClipId ignores pins and favourites |
+| P04-08 | done | tool/it/paste.sh: paste last asks for Ctrl+V (D-Bus PasteLast; the top-bar menu calls the same method) |
+| P06-06 | done | test/capture/pipeline_test.dart::excluded app copies are skipped (excludedApps re-read per capture) |
+| P06-09 | done | test/data/clippy_db_test.dart::opens a 0.3.1 database and applies v0.4.2 migrations (first-run and authenticator exclusions) |
+| P06-10 | done | test/shell/focused_app_test.dart::shell push wins for 5 s, then falls back |
+| P06-11 | done | test/capture/watcher_test.dart::sensitive copies are skipped, ::a sensitive copy stays skipped after the setting flips; tool/it/capture.sh: password-manager copy not stored |
+| P13-04 | done | test/shell/app_service_test.dart::calls reach their handlers (SetFocusedApp); test/shell/focused_app_test.dart. The extension side is unchanged |
+| P13-05 | done | tool/it/dbus.sh: ClipboardChanged reads the image |
+| P13-07 | done | ShellClient.pasteChord → tool/it/paste.sh (fake io.clippy.Shell logs PasteChord false/true). The extension itself is unchanged |
+| P13-08 | done | test/shell/app_service_test.dart::exports exactly the v0.4.2 io.clippy.App methods; tool/it/dbus.sh: exports the v0.4.2 methods |
+| PX-01 | done | tool/it/dbus.sh: second instance exits 0, asked the first to show, says why it left |
+| PX-02 | done | tool/it/dbus.sh: Quit exits; test/shell/app_service_test.dart::Quit replies before it quits. The frameless panel has no close button; Esc hides |
+| PX-28 | done | tool/it/capture.sh reads $CLIPPY_DB = $XDG_CONFIG_HOME/clippy/clippy/clippy.db, where the app wrote; WAL and foreign keys from schemaV1 |
+| PX-29 | done | lib/data/schema.dart is v0.4.2 SCHEMA_V1 verbatim; test/data/clippy_db_test.dart::opens a 0.3.1 database… |
+| PX-30 | done | clips_fts and its triggers come with schemaV1 (the bundled SQLite has FTS5: every DB test opens it); search → M2 |
+| PX-31 | done | test/data/clippy_db_test.dart::thumbnails and content round-trip; test/panel/strip_test.dart::strip decodes a 2560×1440 legacy thumbnail at card width |
+| PX-33 | done | test/data/settings_test.dart (Electron key names); excluded_apps seeded (P06-09) |
+| PX-34 | done | test/data/clippy_db_test.dart::opens a 0.3.1 database… (paired_devices migrations); sync → M5 |
+| PX-35 | done | Tables come with schemaV1; identity and outbox are used in M5 |
+| PX-36 | done | otp_codes is created for 0.3.1 databases (clippy_db_test); codes → M4 |
+| PX-37 | hook only | settings_test round-trips the key; themes → M2 |
+| PX-38 | hook only | settings_test round-trips the key; layouts → M2 |
+| PX-39 | hook only | settings_test round-trips the key; density → M2 |
+| PX-40 | hook only | settings_test round-trips the key; accent → M2, phone push → M5 |
+| PX-41 | done | settings_test::settings round-trip (panel_position); PanelWindow reads it on every show. Live re-anchor on change → M2 |
+| PX-42 | hook only | settings_test (default Ctrl+Alt+Shift+V); applying chords → M2 |
+| PX-43 | hook only | settings_test round-trips the key; applying chords → M2 |
+| PX-44 | hook only | settings_test round-trips the key; applying chords → M2 |
+| PX-45 | hook only | settings_test round-trips the key; applying chords → M2 |
+| PX-46 | hook only | settings_test round-trips the key; applying chords → M2 |
+| PX-47 | done | settings_test::settings round-trip (history_size), ::bad numbers fall back; the pipeline prunes to it |
+| PX-48 | done | settings_test::bad numbers fall back (polling_ms); read once at startup as the watcher text poll |
+| PX-49 | hook only | settings_test round-trips the key; sound → M3 |
+| PX-50 | hook only | settings_test round-trips the key; notifications → M3 |
+| PX-51 | hook only | settings_test round-trips the key; link previews → M3 |
+| PX-52 | hook only | settings_test round-trips the key; sync → M5 |
+| PX-53 | hook only | settings_test round-trips the key; sync → M5 |
+| PX-54 | hook only | settings_test round-trips the key; incognito → M3 |
+| PX-55 | hook only | settings_test round-trips the key; autostart → M7 |
+| PX-56 | hook only | settings_test round-trips the key; translucency → M2 |
+| PX-57 | changed on purpose | test/data/settings_test.dart::the crash-report choice is read back (P14-07): read back now, unlike v0.4.2; crash reports → M7 |
+| PX-58 | hook only | settings_test round-trips the key; codes → M4 |
+| PX-59 | hook only | settings_test round-trips the key; codes → M4 |
+| PX-60 | hook only | settings_test round-trips the key; codes → M4 |
+| PX-61 | done | test/capture/watcher_test.dart::a sensitive copy stays skipped after the setting flips (read on every read) |
+| PX-62 | hook only | settings_test round-trips the key; update check → M7 |
+| PX-63 | holds by construction | update_info rows are left untouched; the update check → M7 |
+| PX-64 | done | test/data/clippy_db_test.dart::opens a 0.3.1 database… (the migration sets the marker); ::opening twice is idempotent |
+| PN-01 | done | test/paste/paste_service_test.dart::paste falls back to wtype, then xdotool, then ydotool |
+| PN-02 | done | test/shell/focused_app_test.dart::shell push wins for 5 s, then falls back (xdotool, 200 ms timeout) |
+| PN-03 | changed on purpose | No timed re-check: images come from native owner-change events (spec §5.5 rule 2). tool/it/clipboard.sh: GTK-owner 9 MB image; tool/it/dbus.sh: the text poll never reads the image |
+| PN-04 | done | tool/it/placement.sh: old-shell and no-shell: the cursor decides; test/panel/geometry_test.dart::falls back to the primary with no hints |
+| PN-12 | done | linux/runner/main.cc gdk_set_allowed_backends("x11"); every loop finds the panel with X11 tools (tool/it/placement.sh) |
+
+Counts: 58 done, 5 changed on purpose, 22 hook only, 2 holds by construction (87 rows).
