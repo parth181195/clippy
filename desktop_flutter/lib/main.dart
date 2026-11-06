@@ -122,8 +122,8 @@ Future<void> main(List<String> argv) async {
   ));
   logLine('ready');
   // 5. The UI. Ctrl+O's copies of images and files are emptied at start.
-  final runtimeDir = Platform.environment['XDG_RUNTIME_DIR'] ?? Directory.systemTemp.path;
-  emptyOpenDir(runtimeDir);
+  final runtimeDir = Platform.environment['XDG_RUNTIME_DIR'];
+  if (runtimeDir != null) emptyOpenDir(runtimeDir);
   final actions = runAction();
   final scroll = ScrollController();
   runApp(MaterialApp(
@@ -146,7 +146,12 @@ Future<void> main(List<String> argv) async {
                   copyOnly: (id) => unawaited(paste.copyOnly(id)),
                   open: (id) async {
                     final c = db.summaryOf(id);
-                    if (c != null && await openClip(db, c, runtimeDir: runtimeDir)) unawaited(panel.hide());
+                    if (c == null) return;
+                    if (await openClip(db, c, runtimeDir: runtimeDir)) {
+                      unawaited(panel.hide());
+                    } else {
+                      model.showToast("Couldn't open it", tone: ToastTone.warn);
+                    }
                   },
                   runAction: (id, a) async {
                     final c = db.contentFor(id);

@@ -123,7 +123,15 @@ final Map<ShortcutActivator, Intent> panelShortcuts = {
 /// Puts [panelShortcuts] over [child] and routes them to [model] and [on].
 class PanelKeys extends StatefulWidget {
   const PanelKeys({super.key, required this.model, required this.on, required this.menu, required this.child,
-      this.enabled = true});
+      this.enabled = true, this.searchFocused, this.caretAtEnd});
+
+  /// Enter pastes only from the search field; on a Tab-focused button it
+  /// presses the button (plan 2a deferred minor). Null in tests means yes.
+  final bool Function()? searchFocused;
+
+  /// Del deletes the clip only with the caret at the query's end; inside a
+  /// query it deletes the next character.
+  final bool Function()? caretAtEnd;
 
   /// Off while editing: the editor's keys are its own (P03-23 ~).
   final bool enabled;
@@ -187,8 +195,12 @@ class _PanelKeysState extends State<PanelKeys> {
     run(c);
   }
 
+  /// While the type menu is open only its own keys act; the rest fall
+  /// through to the search field (plan 2a deferred minor).
+  static const _menuKeys = {MoveIntent, PasteIntent, EscapeIntent, TypeMenuIntent};
+
   Action<T> _act<T extends Intent>(void Function(T intent) run, {bool Function(T intent)? enabled}) =>
-      _PanelAction<T>(run, enabled ?? (_) => true);
+      _PanelAction<T>(run, (i) => (m.overlay is! TypeMenu || _menuKeys.contains(T)) && (enabled?.call(i) ?? true));
 
   @override
   Widget build(BuildContext context) {
@@ -202,25 +214,25 @@ class _PanelKeysState extends State<PanelKeys> {
             (i) {
               if (_menu != null) return _menu!.choose();
               if (m.multi) {
-                // Paste all, in the order shown (P04-12).
-                final text = m.chosenText();
-                m.clearChosen();
-                if (text != null) on.pasteText?.call(text, i.mode);
+                // Paste all, in the order chosen (P04-12 ~).
+                if (m.takePasteAll() case final text?) on.pasteText?.call(text, i.mode);
                 return;
               }
               final sel = _sel;
               if (sel == null || (i.mode == PasteMode.plainText && !sel.isTextShaped)) return;
               on.paste(sel.id, i.mode);
             },
-            // Always handled, even with nothing to paste: an unhandled Enter
-            // makes the Linux text input finish editing and drop focus (I1).
+            // Always handled from the search field, even with nothing to paste:
+            // an unhandled Enter makes the Linux text input finish editing
+            // and drop focus (I1). Elsewhere Enter presses what has focus.
+            enabled: (_) => _menu != null || (widget.searchFocused?.call() ?? true),
           ),
           CopyOnlyIntent: _act<CopyOnlyIntent>((_) {
             final c = _target;
             if (c == null || on.copyOnly == null) return;
             on.copyOnly!(c.id);
             m.showToast('Copied');
-          }),
+          }, enabled: (_) => widget.searchFocused?.call() ?? true),
           PickIntent: _act<PickIntent>((i) => on.paste(m.clips[i.n - 1].id, PasteMode.normal),
               enabled: (i) => i.n <= m.clips.length),
           FavouriteIntent: _act<FavouriteIntent>((_) => _onTarget((c) => m.toggleFavourite(c.id)),
@@ -231,7 +243,7 @@ class _PanelKeysState extends State<PanelKeys> {
               (i) => m.multi && m.overlay is! ContextMenu
                   ? m.deleteChosen()
                   : _onTarget((c) => m.delete(c.id, force: i.force)),
-              enabled: (_) => _target != null || m.multi),
+              enabled: (_) => (_target != null || m.multi) && (widget.caretAtEnd?.call() ?? true)),
           OpenIntent: _act<OpenIntent>((_) => _onTarget((c) => on.open!(c.id)),
               enabled: (_) =>
                   on.open != null &&

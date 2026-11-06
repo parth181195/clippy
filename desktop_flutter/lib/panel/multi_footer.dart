@@ -43,9 +43,7 @@ class MultiFooter extends StatelessWidget {
         action('Clear', 'Esc', model.clearChosen),
         const SizedBox(width: 16),
         PrimaryBtn('Paste all in order', keys: '↵', height: 26, onPressed: () {
-          final text = model.chosenText();
-          model.clearChosen();
-          if (text != null) on.pasteText?.call(text, PasteMode.normal);
+          if (model.takePasteAll() case final text?) on.pasteText?.call(text, PasteMode.normal);
         }),
       ]),
     );

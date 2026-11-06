@@ -86,7 +86,9 @@ class _EditViewState extends State<EditView> {
 
   void _save({required bool paste}) {
     if (!_loaded) return;
-    final r = widget.db.saveEdited(_id, _text.text, nowMs: m.now().millisecondsSinceEpoch);
+    final c = _clip;
+    final r = widget.db.saveEdited(_id, _text.text,
+        nowMs: m.now().millisecondsSinceEpoch, fallback: c == null ? null : (type: c.type, mime: c.mime));
     m.endEdit();
     m.refresh();
     m.select(r.id);

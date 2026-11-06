@@ -224,8 +224,8 @@ class PanelModel extends ChangeNotifier {
     refresh();
   }
 
-  /// Paste all (P04-12): the chosen text-shaped clips in list order, joined
-  /// by newlines; images and files are skipped. Null if none are text.
+  /// Paste all (P04-12): the chosen text-shaped clips in the order chosen,
+  /// joined by newlines; images and files are skipped. Null if none are text.
   String? chosenText() {
     final parts = <String>[];
     for (final id in chosen) {
@@ -234,9 +234,23 @@ class PanelModel extends ChangeNotifier {
     return parts.isEmpty ? null : parts.join('\n');
   }
 
+  /// Enter or "Paste all in order": the text to paste, and the selection
+  /// cleared; with only images or files chosen, a toast says why and the
+  /// selection stays (plan 2a deferred minor).
+  String? takePasteAll() {
+    final text = chosenText();
+    if (text == null) {
+      showToast("Nothing to paste: images and files can't be joined", tone: ToastTone.warn);
+      return null;
+    }
+    clearChosen();
+    return text;
+  }
+
   /// Ctrl+M (P04-13): the chosen text clips become one new clip, selected.
   void mergeChosen() {
     final ids = chosen;
+    final texts = ids.where((id) => _byId(id)?.isTextShaped ?? false).length;
     final r = db.merge(ids, nowMs: now().millisecondsSinceEpoch);
     if (r == null) {
       showToast('Merge needs two or more text clips', tone: ToastTone.warn);
@@ -245,7 +259,7 @@ class PanelModel extends ChangeNotifier {
     _chosen.clear();
     refresh();
     select(r.id);
-    showToast('Merged ${ids.length} clips into one');
+    showToast('Merged $texts clips into one');
   }
 
   /// Del with a multi-selection (P04-14): pinned and favourite clips stay.

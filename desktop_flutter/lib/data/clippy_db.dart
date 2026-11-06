@@ -277,9 +277,17 @@ class ClippyDb {
 
   /// An edited copy (v0.4.2 `clip:save-edited`, P05-04): the original's type
   /// and mime, source "Clippy (edited)". Existing content dedupes to its clip.
-  InsertResult saveEdited(int originalId, String text, {required int nowMs}) {
+  ///
+  /// If the original was pruned while it was being edited, [fallback] (the
+  /// type and mime the editor opened with) keeps the copy right.
+  InsertResult saveEdited(int originalId, String text,
+      {required int nowMs, ({ContentType type, String mime})? fallback}) {
     final rows = _db.select('SELECT content_type, mime FROM clips WHERE id = ?', [originalId]);
-    if (rows.isEmpty) throw StateError('clip $originalId not found');
+    if (rows.isEmpty) {
+      if (fallback == null) throw StateError('clip $originalId not found');
+      return insertClip(type: fallback.type, content: utf8.encode(text), mime: fallback.mime,
+          preview: _preview(text), sourceApp: 'Clippy (edited)', nowMs: nowMs);
+    }
     final type = ContentType.fromDb(rows.first['content_type'] as String);
     if (!_editable.contains(type)) throw StateError('${type.name} clips are not editable');
     return insertClip(type: type, content: utf8.encode(text), mime: rows.first['mime'] as String,

@@ -51,4 +51,11 @@ void main() {
         const ClipAction(id: 3, label: 'x', kind: 'run_command'), 'c');
     expect((r as ActionFailed).message, 'unsupported action');
   }, skip: !Platform.isLinux);
+
+  // Plan 2a deferred minor: non-UTF-8 stderr must still say why it failed.
+  test('a failure with non-UTF-8 stderr still reports a message', () async {
+    final r = await runCommand('sh', ['-c', r"printf '\377 bad\n' >&2; exit 3"], const Duration(seconds: 2));
+    expect(r, isNotNull);
+    expect(r, contains('bad'));
+  });
 }

@@ -15,6 +15,7 @@ class ToastView extends StatelessWidget {
     final c = ClippyColors.of(context);
     final warn = toast.tone == ToastTone.warn;
     return Container(
+      constraints: const BoxConstraints(maxWidth: 640),
       height: 36,
       padding: const EdgeInsets.only(left: 12, right: 6),
       decoration: BoxDecoration(color: c.pop, borderRadius: BorderRadius.circular(4), boxShadow: [
@@ -24,7 +25,10 @@ class ToastView extends StatelessWidget {
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         StateDot(warn ? DotState.warn : DotState.ok),
         const SizedBox(width: 10),
-        Text(toast.text, style: ClippyText.sans(13, color: warn ? c.warnt : c.fg)),
+        Flexible(
+          child: Text(toast.text,
+              maxLines: 1, overflow: TextOverflow.ellipsis, style: ClippyText.sans(13, color: warn ? c.warnt : c.fg)),
+        ),
         if (toast.action != null) ...[
           const SizedBox(width: 10),
           TextBtn(toast.action!, height: 26, onPressed: toast.onAction),

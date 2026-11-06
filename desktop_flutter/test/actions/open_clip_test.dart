@@ -64,4 +64,29 @@ void main() {
     emptyOpenDir(tmp.path);
     expect(Directory('${tmp.path}/clippy/open').listSync(), isEmpty);
   });
+
+  // Plan 2a deferred minor: never a shared /tmp, never through a symlink.
+  test('images and files need the runtime directory; links do not', () async {
+    final img = add(ContentType.image, [1, 2], 'image/png', 'Image');
+    expect(await openClip(db, img, runtimeDir: null, run: run), isFalse);
+    final link = add(ContentType.link, utf8.encode('https://a.dev'), 'text/plain', 'https://a.dev');
+    expect(await openClip(db, link, runtimeDir: null, run: run), isTrue);
+  });
+
+  test('a symlink planted at the path is replaced, not followed', () async {
+    final c = add(ContentType.image, [9, 9, 9], 'image/png', 'Image');
+    final victim = File('${tmp.path}/victim')..writeAsStringSync('keep me');
+    Directory('${tmp.path}/clippy/open').createSync(recursive: true);
+    Link('${tmp.path}/clippy/open/${c.id}.png').createSync(victim.path);
+    expect(await openClip(db, c, runtimeDir: tmp.path, run: run), isTrue);
+    expect(victim.readAsStringSync(), 'keep me');
+    expect(FileSystemEntity.isLinkSync('${tmp.path}/clippy/open/${c.id}.png'), isFalse);
+  });
+
+  test('a write that fails returns false instead of throwing', () async {
+    final c = add(ContentType.image, [1], 'image/png', 'Image');
+    Directory('${tmp.path}/clippy/open/${c.id}.png').createSync(recursive: true); // a directory where the file goes
+    expect(await openClip(db, c, runtimeDir: tmp.path, run: run), isFalse);
+    expect(opened, isEmpty);
+  });
 }

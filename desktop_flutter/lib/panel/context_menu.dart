@@ -85,7 +85,11 @@ class ContextMenuState extends State<ContextMenuView> implements MenuNav {
   }
 
   @override
-  void choose() => _run(_items[_index]);
+  void choose() {
+    final items = _items;
+    if (items.isEmpty) return widget.model.closeOverlay(); // its clip is gone
+    _run(items[_index.clamp(0, items.length - 1)]);
+  }
 
   void _run(ClipMenuItem item) {
     widget.model.closeOverlay();

@@ -11,7 +11,8 @@ typedef CommandRunner = Future<String?> Function(String command, List<String> ar
 Future<String?> runCommand(String command, List<String> args, Duration timeout) async {
   try {
     final p = await Process.start(command, args);
-    final err = p.stderr.transform(utf8.decoder).join();
+    // Lenient: a tool's non-UTF-8 stderr must still explain the failure.
+    final err = p.stderr.transform(const Utf8Decoder(allowMalformed: true)).join();
     unawaited(p.stdout.drain<void>());
     final code = await p.exitCode.timeout(timeout, onTimeout: () {
       p.kill();

@@ -93,8 +93,9 @@ class PanelViewState extends State<PanelView> {
   /// The model can clear the query (Esc); the field follows, caret at the end.
   /// Leaving the editor gives the search field its focus back.
   void _syncSearch() {
-    // Closing the palette (or leaving the editor, below) hands focus back.
-    if (_overlay is Palette && m.overlay is! Palette) {
+    // Closing the palette or the sheet (or leaving the editor, below) hands
+    // focus back.
+    if ((_overlay is Palette && m.overlay is! Palette) || (_overlay is Sheet && m.overlay is! Sheet)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) searchFocus.requestFocus();
       });
@@ -125,6 +126,8 @@ class PanelViewState extends State<PanelView> {
                 model: m,
                 on: widget.on,
                 menu: _openMenu,
+                searchFocused: () => searchFocus.hasPrimaryFocus,
+                caretAtEnd: () => search.selection.baseOffset < 0 || search.selection.baseOffset >= search.text.length,
                 enabled: !editing && overlay is! Palette,
                 child: Stack(children: [
               Column(children: [
@@ -147,8 +150,10 @@ class PanelViewState extends State<PanelView> {
                 else
                   Footer(model: m, stageShowing: stageShowing, actionsOff: editing),
               ]),
-              if (overlay is TypeMenu)
+              if (overlay is TypeMenu) ...[
+                Positioned.fill(child: GestureDetector(onTap: m.closeOverlay, behavior: HitTestBehavior.opaque)),
                 Positioned(left: 44, top: 52, child: TypeMenuView(key: typeMenuKey, model: m)),
+              ],
               if (overlay is ContextMenu) ...[
                 Positioned.fill(child: GestureDetector(onTap: m.closeOverlay, behavior: HitTestBehavior.opaque)),
                 CustomSingleChildLayout(

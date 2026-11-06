@@ -19,7 +19,12 @@ void emptyOpenDir(String runtimeDir) {
 
 /// Ctrl+O (Call 15): a link opens its URL; an image or file opens in its app
 /// from a copy in the runtime directory. Anything else does nothing.
-Future<bool> openClip(ClippyDb db, ClipSummary c, {required String runtimeDir, CommandRunner? run}) async {
+///
+/// Images and files need the user's runtime directory: without it there is
+/// no private place for the copy, and it doesn't open (no shared /tmp). A
+/// symlink planted at the path is replaced, never followed; a failed write
+/// returns false.
+Future<bool> openClip(ClippyDb db, ClipSummary c, {required String? runtimeDir, CommandRunner? run}) async {
   final r = run ?? runCommand;
   const timeout = Duration(seconds: 5);
   switch (c.type) {
@@ -28,12 +33,25 @@ Future<bool> openClip(ClippyDb db, ClipSummary c, {required String runtimeDir, C
       if (content == null) return false;
       return await r('xdg-open', [utf8.decode(content.content, allowMalformed: true).trim()], timeout) == null;
     case ContentType.image || ContentType.file:
+      if (runtimeDir == null) return false;
       final content = db.contentFor(c.id);
       if (content == null) return false;
-      final dir = Directory(openDir(runtimeDir))..createSync(recursive: true);
-      await Process.run('chmod', ['700', dir.path]);
-      final path = '${dir.path}/${c.id}.${_ext(c)}';
-      File(path).writeAsBytesSync(content.content, flush: true);
+      final String path;
+      try {
+        final dir = Directory(openDir(runtimeDir))..createSync(recursive: true);
+        final chmod = await Process.run('chmod', ['700', dir.path]);
+        if (chmod.exitCode != 0) return false;
+        path = '${dir.path}/${c.id}.${_ext(c)}';
+        final link = Link(path);
+        if (link.existsSync() || FileSystemEntity.typeSync(path, followLinks: false) != FileSystemEntityType.notFound) {
+          // Removes a file, or a link itself, never what a link points at.
+          File(path).existsSync() && !FileSystemEntity.isLinkSync(path) ? File(path).deleteSync() : link.deleteSync();
+        }
+        final f = File(path)..createSync(exclusive: true);
+        await f.writeAsBytes(content.content, flush: true);
+      } on FileSystemException {
+        return false;
+      }
       return await r('xdg-open', [path], timeout) == null;
     default:
       return false;
