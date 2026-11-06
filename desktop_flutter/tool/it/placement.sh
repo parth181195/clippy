@@ -48,6 +48,17 @@ call Show;                                 expect_panel "$SIDE" shell 'shell: po
 call TogglePanel; sleep 1; g=$(geom)
 [ "${g##* }" != IsViewable ] && ok 'TogglePanel hides the focused panel' || bad "TogglePanel hides the focused panel (got [$g])"
 call TogglePanel;                          expect_panel "$SIDE" shell 'TogglePanel shows it again'
+# Minimising the open panel (Super+H) must not wedge it (final review, Important 1).
+xdotool search --name '^Clippy$' windowminimize >/dev/null 2>&1
+sleep 1.5
+call Show;                                 expect_panel "$SIDE" shell 'shows again after being minimised'
+# Toggle hides only a focused panel; after a restore the WM may not focus it,
+# and then toggle re-shows (P03-02). Either way it must answer, not hang.
+N=$(grep -c '\[reanchor\]' "$T/app.log")
+call TogglePanel; sleep 1.5; g=$(geom)
+{ [ "${g##* }" != IsViewable ] || [ "$(grep -c '\[reanchor\]' "$T/app.log")" -gt "$N" ]; } \
+  && ok 'TogglePanel still answers after a minimise' || bad "TogglePanel still answers after a minimise (got [$g])"
+call Show;                                 expect_panel "$SIDE" shell 'and shows again'
 echo "0 0 2560 1440" >"$T/answer"; reopen; expect_panel "$BIG" shell 'shell: pointer back on the primary'
 
 stop_fake; start_fake --old;  reopen;      expect_panel logged cursor 'old-shell (no PointerMonitor): the cursor decides'

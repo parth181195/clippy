@@ -44,8 +44,10 @@ class PanelWindow with WindowListener {
     windowManager.addListener(this);
   }
 
-  /// Show/hide run one at a time, in order.
-  Future<void> _serial(Future<void> Function() f) => _busy = _busy.then((_) => f()).catchError((Object e) {
+  /// Show/hide run one at a time, in order. A step that hangs is abandoned
+  /// after 5 s, so nothing queues behind it for good.
+  Future<void> _serial(Future<void> Function() f) =>
+      _busy = _busy.then((_) => f().timeout(const Duration(seconds: 5))).catchError((Object e) {
         logLine('panel: $e');
       });
 
@@ -57,6 +59,7 @@ class PanelWindow with WindowListener {
         final b = panelBounds(_position(), pick.display.bounds);
         // Placed before mapping, so it never flashes on the old monitor.
         await _memory.restore(b.size);
+        if (await windowManager.isMinimized()) await windowManager.restore();
         await windowManager.setBounds(b);
         await windowManager.show();
         await windowManager.focus();
