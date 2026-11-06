@@ -22,6 +22,15 @@ python3 -c "from PIL import Image; Image.effect_noise((2560, 1440), 60).convert(
 # A GTK owner, as real apps are (xclip's large transfers fail when read at once).
 GDK_BACKEND=x11 "$IT/clip_offer" 10 --file image/png "$T/big.png" >/dev/null 2>&1 &
 expect '^\[probe\] image 2560x1440 thumb=320x180$' 'GTK-owner 9 MB image, native thumbnail'
+# A second big image, then the native heap must come back down (free, then trim).
+python3 -c "from PIL import Image; Image.effect_noise((2560, 1440), 70).convert('RGB').save('$T/big2.png')"
+GDK_BACKEND=x11 "$IT/clip_offer" 10 --file image/png "$T/big2.png" >/dev/null 2>&1 &
+expect '^\[probe\] heap after image=' 'heap measured after the images'
+sleep 4
+START=$(sed -nE 's/^\[probe\] heap at start=([0-9]+) MB/\1/p' "$OUT" | head -1)
+AFTER=$(sed -nE 's/^\[probe\] heap after image=([0-9]+) MB/\1/p' "$OUT" | tail -1)
+echo "     heap: start ${START} MB, after two 2560x1440 images ${AFTER} MB"
+[ -n "$AFTER" ] && [ $((AFTER - START)) -le 8 ] && echo "OK   decode memory handed back (<= 8 MB kept)" || { echo "FAIL decode memory handed back (kept $((AFTER - START)) MB)"; fail=1; }
 if timeout 3 wl-copy wl-hello >/dev/null 2>&1; then
   expect '^\[probe\] text=wl-hello$' 'wl-copy text (a Wayland client)'
 else

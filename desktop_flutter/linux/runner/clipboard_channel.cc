@@ -48,6 +48,14 @@ void owner_changed(GtkClipboard* cb, GdkEvent*, gpointer) {
 
 // ── Reads ──
 
+// Runs once the read callback has returned, so GTK has already freed the
+// pixbuf and the selection data, and our response map is gone: only then does
+// malloc_trim have the freed pages to hand back (final review, Important 3).
+gboolean trim_when_idle(gpointer) {
+  malloc_trim(0);
+  return G_SOURCE_REMOVE;
+}
+
 void text_received(GtkClipboard*, const gchar* text, gpointer data) {
   g_autoptr(FlMethodCall) call = FL_METHOD_CALL(data);
   g_autoptr(FlValue) value = text ? fl_value_new_string(text) : fl_value_new_null();
@@ -83,7 +91,7 @@ void image_received(GtkClipboard*, GdkPixbuf* pixbuf, gpointer data) {
       if (small) fl_value_unref(small);
       g_autoptr(FlValue) none = fl_value_new_null();
       respond(call, none);
-      malloc_trim(0);
+      g_idle_add(trim_when_idle, nullptr);
       return;
     }
     fl_value_set_string_take(result, "png", full);
@@ -92,8 +100,9 @@ void image_received(GtkClipboard*, GdkPixbuf* pixbuf, gpointer data) {
     fl_value_set_string_take(result, "height", fl_value_new_int(h));
   }
   respond(call, result);
-  // The decoded pixbufs are gone; hand the pages back (spec §5.5 rule 4).
-  malloc_trim(0);
+  // Hand the decode's pages back once everything holding them is freed
+  // (spec §5.5 rule 4).
+  g_idle_add(trim_when_idle, nullptr);
 }
 
 void targets_for_has(GtkClipboard*, GdkAtom* atoms, gint n, gpointer data) {
