@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dbus/dbus.dart';
@@ -6,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import 'package:window_manager/window_manager.dart';
 
+import 'actions/open_clip.dart';
+import 'actions/run_action.dart';
 import 'app/args.dart';
 import 'app/clipboard_probe.dart';
 import 'app/mem.dart';
@@ -117,7 +120,10 @@ Future<void> main(List<String> argv) async {
     },
   ));
   logLine('ready');
-  // 5. The UI.
+  // 5. The UI. Ctrl+O's copies of images and files are emptied at start.
+  final runtimeDir = Platform.environment['XDG_RUNTIME_DIR'] ?? Directory.systemTemp.path;
+  emptyOpenDir(runtimeDir);
+  final actions = runAction();
   final scroll = ScrollController();
   runApp(MaterialApp(
     debugShowCheckedModeBanner: false,
@@ -134,6 +140,15 @@ Future<void> main(List<String> argv) async {
                 on: PanelCallbacks(
                   paste: (id, mode) => unawaited(paste.pasteClip(id, mode: mode)),
                   copyOnly: (id) => unawaited(paste.copyOnly(id)),
+                  open: (id) async {
+                    final c = db.summaryOf(id);
+                    if (c != null && await openClip(db, c, runtimeDir: runtimeDir)) unawaited(panel.hide());
+                  },
+                  runAction: (id, a) async {
+                    final c = db.contentFor(id);
+                    if (c == null) return const ActionFailed('clip not found');
+                    return actions(a, utf8.decode(c.content, allowMalformed: true));
+                  },
                   hide: () => unawaited(panel.hide()),
                 ),
               )

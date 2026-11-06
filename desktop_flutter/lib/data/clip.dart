@@ -66,8 +66,12 @@ class ClipQuery {
 /// A custom action from `clip_actions` (PX-32): `open_url`, or `run_command`
 /// with `params_json` `{command, args}`.
 class ClipAction {
-  const ClipAction({required this.id, required this.label, required this.kind, this.command, this.args = const []});
+  const ClipAction(
+      {required this.id, required this.label, required this.kind, this.command, this.args = const [], this.isDefault = false});
   final int id;
+
+  /// The type's default action (the seeded "Open in browser"): Ctrl+O runs it.
+  final bool isDefault;
   final String label;
   final String kind;
   final String? command;

@@ -269,7 +269,8 @@ class ClippyDb {
   /// The custom actions for a type, in order (PX-32).
   List<ClipAction> actionsFor(ContentType type) => [
         for (final r in _db.select(
-            'SELECT id, label, kind, params_json FROM clip_actions WHERE content_type = ? ORDER BY sort_order, id',
+            'SELECT id, label, kind, params_json, is_default FROM clip_actions WHERE content_type = ? '
+            'ORDER BY sort_order, id',
             [type.dbName]))
           _action(r),
       ];
@@ -282,7 +283,20 @@ class ClippyDb {
       kind: r['kind'] as String,
       command: params['command'] as String?,
       args: [for (final a in (params['args'] as List?) ?? const []) '$a'],
+      isDefault: r['is_default'] == 1,
     );
+  }
+
+  /// Adds a custom action at the end of its type's list (Settings → Actions,
+  /// M2b), stored the way v0.4.2 stores them (PX-32).
+  int insertAction({required ContentType type, required String label, String kind = 'run_command', String? command,
+      List<String> args = const []}) {
+    final next = _db.select('SELECT coalesce(max(sort_order), -1) + 1 AS n FROM clip_actions WHERE content_type = ?',
+        [type.dbName]).first['n'] as int;
+    _db.execute(
+        'INSERT INTO clip_actions(content_type, label, kind, params_json, is_default, sort_order) VALUES (?, ?, ?, ?, 0, ?)',
+        [type.dbName, label, kind, jsonEncode({'command': ?command, 'args': args}), next]);
+    return _db.lastInsertRowId;
   }
 
   /// An image clip's real size, from its content's PNG header; null for

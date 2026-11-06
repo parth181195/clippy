@@ -161,6 +161,7 @@ void main() {
     await chord(LogicalKeyboardKey.keyK);
     expect(model.overlay, isA<Palette>());
     model.closeOverlay();
+    await t.pump(); // the search field takes focus back on the next frame
     await chord(LogicalKeyboardKey.keyP);
     expect(model.overlay, isA<TypeMenu>());
     model.closeOverlay();

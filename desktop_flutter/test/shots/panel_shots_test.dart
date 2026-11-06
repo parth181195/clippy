@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:clippy_desktop/actions/run_action.dart';
 import 'package:clippy_desktop/data/clip.dart';
 import 'package:clippy_desktop/data/clippy_db.dart';
 import 'package:clippy_desktop/panel/panel_model.dart';
@@ -48,7 +49,8 @@ void main() {
             controller: ScrollController(),
             panelChord: 'Ctrl+Alt+Shift+V',
             on: PanelCallbacks(paste: (_, _) {}, hide: () {}, open: (_) {}, copyOnly: (_) {}, incognito: () {},
-                settings: () {}, send: (_) {}, sendLabel: 'Send to Pixel 8'),
+                settings: () {}, send: (_) {}, sendLabel: 'Send to Pixel 8',
+                runAction: (_, _) async => const ActionOk()),
           ),
         ),
       );
@@ -85,5 +87,21 @@ void main() {
       await t.pump(const Duration(milliseconds: 5));
       await decode(t);
     });
+  }, skip: shotsSkip != null);
+
+  testWidgets('panel-s2: the right-click menu', (t) async {
+    seedShotHistory(db);
+    db.insertAction(type: ContentType.link, label: 'Open in Firefox', command: 'firefox');
+    model.refresh();
+    model.openOverlay(ContextMenu(clipId: model.clips.first.id, at: const Offset(196, 96)));
+    await shoot(t, panel(), const Size(1920, 380), 'panel-s2', settle: () => decode(t));
+  }, skip: shotsSkip != null);
+
+  testWidgets('panel-s3: the Ctrl K palette', (t) async {
+    seedShotHistory(db);
+    db.insertAction(type: ContentType.link, label: 'Open in Firefox', command: 'firefox');
+    model.refresh();
+    model.openOverlay(const Palette());
+    await shoot(t, panel(), const Size(1920, 380), 'panel-s3', settle: () => decode(t));
   }, skip: shotsSkip != null);
 }

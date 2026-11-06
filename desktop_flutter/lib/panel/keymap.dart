@@ -5,7 +5,7 @@ import '../data/clip.dart';
 import '../paste/paste_service.dart';
 import 'panel_callbacks.dart';
 import 'panel_model.dart';
-import 'type_menu.dart';
+import 'menu_parts.dart';
 
 /// Panel v2's keys (design extract §5, plan 2a Calls 5–8). Typing always
 /// searches: the search field keeps focus, and these shortcuts sit between it
@@ -122,7 +122,7 @@ final Map<ShortcutActivator, Intent> panelShortcuts = {
 
 /// Puts [panelShortcuts] over [child] and routes them to [model] and [on].
 class PanelKeys extends StatefulWidget {
-  const PanelKeys({super.key, required this.model, required this.on, required this.typeMenu, required this.child,
+  const PanelKeys({super.key, required this.model, required this.on, required this.menu, required this.child,
       this.onMerge, this.enabled = true});
 
   /// Off while editing: the editor's keys are its own (P03-23 ~).
@@ -130,7 +130,9 @@ class PanelKeys extends StatefulWidget {
 
   final PanelModel model;
   final PanelCallbacks on;
-  final GlobalKey<TypeMenuState> typeMenu;
+  /// The list overlay that's open (type menu, context menu), if any: arrows
+  /// and Enter drive it.
+  final MenuNav? Function() menu;
   final Widget child;
 
   /// Ctrl+M with a multi-selection (plan 2a Task 11).
@@ -145,7 +147,7 @@ class _PanelKeysState extends State<PanelKeys> {
 
   PanelModel get m => widget.model;
   PanelCallbacks get on => widget.on;
-  TypeMenuState? get _menu => m.overlay is TypeMenu ? widget.typeMenu.currentState : null;
+  MenuNav? get _menu => widget.menu();
 
   @override
   void initState() {

@@ -4,6 +4,7 @@ import '../data/clip.dart';
 import '../ui/primitives.dart';
 import '../ui/tokens.dart';
 import 'header.dart';
+import 'menu_parts.dart';
 import 'panel_model.dart';
 
 /// Ctrl+P's type menu (P02-05 changed on purpose): the seven types with
@@ -16,13 +17,15 @@ class TypeMenuView extends StatefulWidget {
   State<TypeMenuView> createState() => TypeMenuState();
 }
 
-class TypeMenuState extends State<TypeMenuView> {
+class TypeMenuState extends State<TypeMenuView> implements MenuNav {
   int index = 0;
 
   static const types = ContentType.values;
 
-  void move(int d) => setState(() => index = (index + d) % types.length);
+  @override
+  void move(int delta) => setState(() => index = (index + delta) % types.length);
 
+  @override
   void choose([int? i]) {
     widget.model.setType(types[i ?? index]);
     widget.model.closeOverlay();

@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import '../actions/run_action.dart';
+import '../data/clip.dart';
 import '../paste/paste_service.dart';
 
 /// What the panel asks of the rest of the app. A null callback hides its
@@ -15,7 +17,11 @@ class PanelCallbacks {
     this.sendLabel,
     this.incognito,
     this.settings,
+    this.runAction,
   });
+
+  /// Runs a custom action on a clip (PX-15).
+  final Future<ActionOutcome> Function(int clipId, ClipAction action)? runAction;
 
   final void Function(int id, PasteMode mode) paste;
   final VoidCallback hide;

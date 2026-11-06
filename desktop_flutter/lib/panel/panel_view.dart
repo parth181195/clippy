@@ -9,6 +9,9 @@ import 'keymap.dart';
 import 'panel_callbacks.dart';
 import 'panel_model.dart';
 import 'strip.dart';
+import 'context_menu.dart';
+import 'menu_parts.dart';
+import 'palette.dart';
 import 'type_menu.dart';
 
 export 'footer.dart' show footerActionsFor;
@@ -42,6 +45,15 @@ class PanelViewState extends State<PanelView> {
   late final TextEditingController search = TextEditingController(text: widget.model.query);
   final searchFocus = FocusNode(debugLabel: 'search');
   final typeMenuKey = GlobalKey<TypeMenuState>();
+  final contextMenuKey = GlobalKey<ContextMenuState>();
+
+  MenuNav? _openMenu() => switch (m.overlay) {
+        TypeMenu() => typeMenuKey.currentState,
+        ContextMenu() => contextMenuKey.currentState,
+        _ => null,
+      };
+
+  PanelOverlay? _overlay;
 
   PanelModel get m => widget.model;
 
@@ -64,6 +76,13 @@ class PanelViewState extends State<PanelView> {
   /// The model can clear the query (Esc); the field follows, caret at the end.
   /// Leaving the editor gives the search field its focus back.
   void _syncSearch() {
+    // Closing the palette (or leaving the editor, below) hands focus back.
+    if (_overlay is Palette && m.overlay is! Palette) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) searchFocus.requestFocus();
+      });
+    }
+    _overlay = m.overlay;
     if (m.view != _screen) {
       _screen = m.view;
       if (_screen == PanelScreen.list) {
@@ -84,7 +103,13 @@ class PanelViewState extends State<PanelView> {
           builder: (context, _) {
             final editing = m.view == PanelScreen.edit;
             final stageShowing = !editing && !m.multi && m.selected != null;
-            return PanelKeys(model: m, on: widget.on, typeMenu: typeMenuKey, enabled: !editing, child: Stack(children: [
+            final overlay = m.overlay;
+            return PanelKeys(
+                model: m,
+                on: widget.on,
+                menu: _openMenu,
+                enabled: !editing && overlay is! Palette,
+                child: Stack(children: [
               Column(children: [
                 Header(model: m, on: widget.on, search: search, focus: searchFocus, readOnly: editing),
                 Expanded(
@@ -100,8 +125,17 @@ class PanelViewState extends State<PanelView> {
                 ),
                 Footer(model: m, stageShowing: stageShowing, actionsOff: editing),
               ]),
-              if (m.overlay is TypeMenu)
+              if (overlay is TypeMenu)
                 Positioned(left: 44, top: 52, child: TypeMenuView(key: typeMenuKey, model: m)),
+              if (overlay is ContextMenu) ...[
+                Positioned.fill(child: GestureDetector(onTap: m.closeOverlay, behavior: HitTestBehavior.opaque)),
+                CustomSingleChildLayout(
+                  delegate: AnchoredLayout(overlay.at),
+                  child: ContextMenuView(
+                      key: contextMenuKey, model: m, db: widget.db, clipId: overlay.clipId, on: widget.on),
+                ),
+              ],
+              if (overlay is Palette) Positioned.fill(child: PaletteView(model: m, db: widget.db, on: widget.on)),
             ]));
           },
         ),
