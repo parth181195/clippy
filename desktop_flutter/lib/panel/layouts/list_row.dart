@@ -1,0 +1,216 @@
+import 'package:characters/characters.dart';
+import 'package:flutter/material.dart';
+
+import '../../data/clip.dart';
+import '../../data/clippy_db.dart';
+import '../../ui/glyphs.dart';
+import '../../ui/tokens.dart';
+import '../cards/card_body.dart' show splitLines;
+import '../cards/clip_card.dart' show AppTile;
+import '../cards/highlight.dart';
+import '../clip_image.dart';
+import '../clip_meta.dart';
+import '../header.dart' show typeName;
+import 'layout.dart';
+
+/// `mid(s, n)` from the design (X§3.3): the first ⌈(n−1)/2⌉ graphemes, "…",
+/// then the last ones, so a URL keeps its domain and its last segment.
+/// Graphemes, so an emoji sequence or a combined letter never splits.
+String middleTruncate(String s, int n) {
+  final g = s.characters;
+  if (g.length <= n || n < 3) return s;
+  final lead = ((n - 1) / 2).ceil();
+  final trail = n - 1 - lead;
+  return '${g.take(lead)}…${g.skip(g.length - trail)}';
+}
+
+/// A clip as one row (X§3.3 "List rows"): the leading slot, the label, the
+/// star, the source and the time. Sectioned, Spotlight and Vertical share it.
+class ListRow extends StatelessWidget {
+  const ListRow({
+    super.key,
+    required this.db,
+    required this.clip,
+    required this.query,
+    required this.now,
+    required this.onTap,
+    this.onSecondaryTap,
+    this.selected = false,
+    this.order,
+    this.capsule = false,
+    this.labelBudget,
+    this.density = Density.comfortable,
+  });
+
+  final ClippyDb db;
+  final ClipSummary clip;
+  final String query;
+  final DateTime now;
+  final VoidCallback onTap;
+  final void Function(Offset at)? onSecondaryTap;
+
+  /// Inverted, like the stage.
+  final bool selected;
+
+  /// Its number in the multi-selection.
+  final int? order;
+
+  /// The Vertical column's line under the selected row (X§3.12).
+  final bool capsule;
+
+  /// Middle-truncate the label to this many characters (Vertical: 40);
+  /// otherwise it ends in an ellipsis where it runs out of room.
+  final int? labelBudget;
+  final Density density;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = ClippyColors.of(context);
+    final ink = selected ? c.stagefg : c.fg;
+    final soft = selected ? c.stagefg.withValues(alpha: 0.7) : c.ink(c.t3);
+    final phone = clip.sourceDeviceName;
+    final mark = phone == null ? appMark(clip.sourceApp) : null;
+    final label = _label();
+    final mono = clip.type == ContentType.code || clip.type == ContentType.color;
+    final base = mono
+        ? ClippyText.mono(13, color: selected ? ink : c.ink(c.t2))
+        : ClippyText.sans(14, color: selected ? ink : c.ink(c.t2));
+    final match = base.merge(TextStyle(background: Paint()..color = ink.withValues(alpha: 0.18), color: ink));
+    final line = Row(children: [
+      SizedBox.square(dimension: 20, child: Center(child: _leading(context, c, ink))),
+      const SizedBox(width: 10),
+      Expanded(
+        child: Text.rich(TextSpan(children: highlight(label, query, base, match)),
+            maxLines: 1, overflow: TextOverflow.ellipsis),
+      ),
+      if (clip.isFavorite) ...[const SizedBox(width: 8), GlyphIcon(Glyph.star, size: 12, color: ink, filled: true)],
+      if (order != null) ...[
+        const SizedBox(width: 8),
+        Container(
+          width: 18,
+          height: 18,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: c.ring, borderRadius: BorderRadius.circular(4)),
+          child: Text('$order', style: ClippyText.sans(11, weight: FontWeight.w600, tabular: true, color: c.bg)),
+        ),
+      ],
+      const SizedBox(width: 10),
+      SizedBox(
+        width: 16,
+        child: Center(
+          child: mark != null
+              ? AppTile(mark: mark, size: 14)
+              : phone != null
+                  ? GlyphIcon(Glyph.phone, size: 12, color: ink.withValues(alpha: 0.62))
+                  : null,
+        ),
+      ),
+      SizedBox(
+        width: 72,
+        child: Text(relativeTime(clip.createdAt, now),
+            textAlign: TextAlign.right, maxLines: 1, style: ClippyText.sans(12, tabular: true, color: soft)),
+      ),
+    ]);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      onSecondaryTapUp: onSecondaryTap == null ? null : (d) => onSecondaryTap!(d.globalPosition),
+      child: Container(
+        key: const ValueKey('list-row'),
+        constraints: BoxConstraints(minHeight: listRowHeight(density)),
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        decoration: BoxDecoration(
+          color: selected ? c.stage : null,
+          borderRadius: BorderRadius.circular(6),
+          border: order != null && !selected ? Border.all(color: c.ring, width: 1.5) : null,
+        ),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          SizedBox(height: listRowHeight(density) - 2, child: line),
+          if (capsule && selected)
+            Padding(
+              padding: const EdgeInsets.only(left: 30, bottom: 10),
+              child: Row(children: [
+                if (mark != null) ...[AppTile(mark: mark, size: 14), const SizedBox(width: 6)],
+                Flexible(
+                  child: Text(_capsule(mark?.name ?? phone),
+                      maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: ClippyText.sans(12, tabular: true, color: ink.withValues(alpha: 0.7))),
+                ),
+              ]),
+            ),
+        ]),
+      ),
+    );
+  }
+
+  String _label() {
+    final raw = switch (clip.type) {
+      ContentType.code => splitLines(clip.preview).firstWhere((l) => l.trim().isNotEmpty, orElse: () => ''),
+      ContentType.link => switch (splitUrl(clip.preview)) {
+          final u? => '${u.domain}${u.path}',
+          null => clip.preview,
+        },
+      _ => clip.preview.replaceAll(RegExp(r'\s+'), ' ').trim(),
+    };
+    final b = labelBudget;
+    return b == null ? raw : middleTruncate(raw, b);
+  }
+
+  /// Source, type and size; copy counts aren't stored (spec §6.1).
+  String _capsule(String? source) {
+    final size = switch (clip.type) {
+      ContentType.image || ContentType.file => fileLabel(clip.byteSize, clip.mime, clip.preview).split(' · ').first,
+      _ => '${clip.preview.characters.length} characters',
+    };
+    return [?source, typeName(clip.type), size].join(' · ');
+  }
+
+  Widget _leading(BuildContext context, ClippyColors c, Color ink) {
+    final soft = ink.withValues(alpha: 0.62);
+    switch (clip.type) {
+      case ContentType.link:
+        final domain = splitUrl(clip.preview)?.domain ?? clip.preview;
+        return Container(
+          width: 18,
+          height: 18,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected ? c.stagefg.withValues(alpha: 0.14) : c.ink(0.12),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Text(domain.isEmpty ? '?' : domain.characters.first.toUpperCase(),
+              style: ClippyText.sans(11, weight: FontWeight.w600, color: ink.withValues(alpha: 0.85))),
+        );
+      case ContentType.image:
+        if (!clip.hasThumbnail) {
+          return Container(width: 10, height: 20, color: c.ink(0.06));
+        }
+        final dpr = MediaQuery.devicePixelRatioOf(context);
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(2),
+          child: ColoredBox(
+            color: c.ink(0.06),
+            child: Image(image: clipThumbnail(db, clip.id, 20, 20, dpr), width: 20, height: 20, fit: BoxFit.contain),
+          ),
+        );
+      case ContentType.color:
+        return Container(
+          key: const ValueKey('colour-dot'),
+          width: 12,
+          height: 12,
+          decoration: BoxDecoration(shape: BoxShape.circle, color: parseCssColor(clip.preview) ?? c.ink(0.3)),
+        );
+      case ContentType.emoji:
+        return Text(clip.preview.trim().characters.take(1).toString(),
+            style: const TextStyle(fontSize: 15, height: 1, fontFamilyFallback: ['Noto Color Emoji']));
+      case ContentType.file:
+        return GlyphIcon(Glyph.file, size: 14, color: soft);
+      case ContentType.code:
+        final first = clip.preview.trimLeft();
+        return Text(first.startsWith('{') || first.startsWith('[') ? '{}' : '>_',
+            style: ClippyText.mono(11, color: soft));
+      case ContentType.text:
+        return Text('Aa', style: ClippyText.mono(11, color: soft));
+    }
+  }
+}
