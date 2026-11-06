@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import { IPC, type AppInfo, type ClipActionDto, type ClipCounts, type SyncDeviceDto, type UpdateInfo, type CodeDto, type CodeInput, type CodeNow, type CodePasteResult, type CodesStorage, type ImportParseResult, type ClipDto, type ConnStatus, type IncognitoState, type ListClipsArgs, type PairingResult, type Settings, type TransferProgressEvent } from './ipc-types';
+import { IPC, type AppInfo, type ClipActionDto, type ClipCounts, type SyncDeviceDto, type UpdateInfo, type CodeDto, type CodeInput, type CodeNow, type CodePasteResult, type CodesStorage, type ChosenImportFile, type ImportParseResult, type ClipDto, type ConnStatus, type IncognitoState, type ListClipsArgs, type PairingResult, type Settings, type TransferProgressEvent } from './ipc-types';
 
 const api = {
   listClips: (args?: ListClipsArgs) => ipcRenderer.invoke(IPC.listClips, args ?? {}) as Promise<ClipDto[]>,
@@ -82,6 +82,7 @@ const api = {
     ipcRenderer.invoke(IPC.codesUpdate, id, patch) as Promise<void>,
   codesDelete: (id: number) => ipcRenderer.invoke(IPC.codesDelete, id) as Promise<void>,
   codesReorder: (ids: number[]) => ipcRenderer.invoke(IPC.codesReorder, ids) as Promise<void>,
+  codesChooseFile: () => ipcRenderer.invoke(IPC.codesChooseFile) as Promise<ChosenImportFile | null>,
   codesImportParse: (req: { name: string; content: string; password?: string; path?: string | null }) =>
     ipcRenderer.invoke(IPC.codesImportParse, req) as Promise<ImportParseResult>,
   codesImportCommit: (token: string, keys: string[]) =>

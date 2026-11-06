@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, globalShortcut, Tray, Menu, nativeImage } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, Tray, Menu, nativeImage } from 'electron';
 import { join } from 'node:path';
 import { appendFileSync, existsSync } from 'node:fs';
 import { Db } from './db';
@@ -15,6 +15,7 @@ import { purgeStale as purgeOutboxStale } from './sync/outbox';
 import { LinkPreviews } from './link-preview';
 import { PAIRING_QR_TTL_MS } from './sync/pairing';
 import { CodesService, registerCodesIpc } from './codes';
+import { panelDialogOpen, readImportFile, whilePanelDialog } from './panel-dialogs';
 import { registerExtrasIpc } from './settings-extras';
 import type { CodePasteResult } from './ipc-types';
 import { getPlatformAdapter, type SoundPlayer } from './platform';
@@ -188,8 +189,10 @@ function createWindow() {
   // Pano-style click-outside-to-close: when the window loses focus, hide it.
   // (Implemented via blur event because Electron has no "click outside window"
   // event for a frameless top-level window.)
+  // Not while the panel has a native dialog open: the dialog took the focus,
+  // and hiding would orphan it (see panel-dialogs.ts).
   mainWindow.on('blur', () => {
-    if (mainWindow && mainWindow.isVisible()) mainWindow.hide();
+    if (mainWindow && mainWindow.isVisible() && !panelDialogOpen()) mainWindow.hide();
   });
 
   mainWindow.on('closed', () => {
@@ -207,6 +210,23 @@ function toggleWindow() {
 }
 
 // ── Two-factor codes: paste/copy without ever becoming a clip ──
+
+/** The Ente import file chooser, owned by main so the panel knows it's open. */
+async function chooseImportFile() {
+  if (!mainWindow || panelDialogOpen()) return null;
+  const win = mainWindow;
+  return whilePanelDialog(async () => {
+    const r = await dialog.showOpenDialog(win, {
+      title: 'Choose your Ente Auth export',
+      properties: ['openFile'],
+      filters: [
+        { name: 'Ente Auth export', extensions: ['json', 'txt'] },
+        { name: 'All files', extensions: ['*'] },
+      ],
+    });
+    return r.canceled || !r.filePaths[0] ? null : readImportFile(r.filePaths[0]);
+  });
+}
 
 /** Wipe the clipboard 30 s from now if it still holds `code` (setting-gated). */
 function scheduleCodeClear(code: string): number | null {
@@ -377,6 +397,7 @@ app.whenReady().then(() => {
   registerCodesIpc(codes, {
     paste: pasteCode,
     copy: copyCode,
+    chooseFile: chooseImportFile,
     onChanged: () => mainWindow?.webContents.send(IPC.EVT_CODES_CHANGED),
     screenSharing: () => screenSharing,
   });

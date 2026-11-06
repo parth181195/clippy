@@ -143,6 +143,7 @@ export const IPC = {
   codesUpdate: 'codes:update',
   codesDelete: 'codes:delete',
   codesReorder: 'codes:reorder',
+  codesChooseFile: 'codes:choose-file',
   codesImportParse: 'codes:import-parse',
   codesImportCommit: 'codes:import-commit',
   codesImportCancel: 'codes:import-cancel',
@@ -292,6 +293,11 @@ export interface ImportPreviewItem {
   /** Same secret + issuer + account already stored. */
   duplicate: boolean;
 }
+
+/** A file picked in the import file chooser (main reads it, so the dialog stays main's). */
+export type ChosenImportFile =
+  | { name: string; size: number; content: string; path: string }
+  | { name: string; size: number; tooLarge: true; path: string };
 
 export type ImportParseResult =
   | { ok: true; token: string; encrypted: boolean; items: ImportPreviewItem[]; trashedSkipped: number; invalidSkipped: number }

@@ -25,7 +25,6 @@ export function ImportFlow({ onOpenCodes, onCancel }: { onOpenCodes: () => void;
   const [password, setPassword] = useState('');
   const [deleted, setDeleted] = useState(false);
   const [tick, setTick] = useState(0);
-  const fileRef = useRef<HTMLInputElement>(null);
   const pwRef = useRef<HTMLInputElement>(null);
   const job = useRef(0); // ignore results of a cancelled decrypt
 
@@ -69,6 +68,17 @@ export function ImportFlow({ onOpenCodes, onCancel }: { onOpenCodes: () => void;
     await parse({ name: f.name, size: f.size, content: await f.text(), path: window.clippy.pathForFile(f) });
   }
 
+  /** Main owns the chooser, so the panel stays up while it's open (and it can't be orphaned). */
+  async function browse() {
+    const f = await window.clippy.codesChooseFile();
+    if (!f) return;
+    if ('tooLarge' in f) {
+      setStep({ s: 'choose', error: 'unrecognised', message: 'That file is too large to be an Ente Auth export.', file: { name: f.name, size: f.size, content: '', path: f.path } });
+      return;
+    }
+    await parse(f);
+  }
+
   function onDrop(e: DragEvent) {
     e.preventDefault();
     const f = e.dataTransfer.files[0];
@@ -98,7 +108,7 @@ export function ImportFlow({ onOpenCodes, onCancel }: { onOpenCodes: () => void;
         else onCancel();
       } else if ((e.key === 'o' || e.key === 'O') && step.s === 'choose' && !(e.target instanceof HTMLInputElement)) {
         e.preventDefault();
-        fileRef.current?.click();
+        void browse();
       } else if (e.key === 'Enter' && step.s === 'review') {
         e.preventDefault();
         void commit();
@@ -138,11 +148,11 @@ export function ImportFlow({ onOpenCodes, onCancel }: { onOpenCodes: () => void;
                 ? <>This doesn’t look like an Ente Auth export. Expected a <code>.json</code> with an <code>encryptedData</code> field, or a <code>.txt</code> of otpauth:// lines.</>
                 : step.message}
             </Warn>
-            <Btn sm icon={Upload} onClick={() => fileRef.current?.click()}>Choose another file</Btn>
+            <Btn sm icon={Upload} onClick={() => void browse()}>Choose another file</Btn>
           </div>
         ) : (
           <div className="choose">
-            <div className="drop" onDragOver={(e) => e.preventDefault()} onDrop={onDrop} onClick={() => fileRef.current?.click()}>
+            <div className="drop" onDragOver={(e) => e.preventDefault()} onDrop={onDrop} onClick={() => void browse()}>
               <Upload size={22} strokeWidth={1.6} />
               <span className="big">Drop <code>ente-auth-codes.json</code> or <em>browse</em></span>
               <span className="small">Accepts .json (encrypted) and .txt (plain) · or paste a link <Kbd>O</Kbd></span>
@@ -153,8 +163,6 @@ export function ImportFlow({ onOpenCodes, onCancel }: { onOpenCodes: () => void;
             </div>
           </div>
         )}
-        <input ref={fileRef} type="file" accept=".json,.txt,application/json,text/plain" hidden
-          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void pick(f); }} />
       </>
     );
   } else if (step.s === 'password' || step.s === 'decrypting') {

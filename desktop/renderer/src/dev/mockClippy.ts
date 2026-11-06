@@ -220,6 +220,19 @@ const mock: ClippyApi = {
   codesUpdate: async (id, patch) => { codes = codes.map((c) => (c.id === id ? { ...c, ...patch } : c)); },
   codesDelete: async (id) => { codes = codes.filter((c) => c.id !== id); },
   codesReorder: async (ids) => { codes = ids.map((id) => codes.find((c) => c.id === id)!).filter(Boolean); },
+  // No native dialog in the browser mock: a throwaway file input stands in.
+  codesChooseFile: () => new Promise((resolve) => {
+    const input = Object.assign(document.createElement('input'), { type: 'file', accept: '.json,.txt' });
+    input.addEventListener('cancel', () => resolve(null));
+    input.addEventListener('change', async () => {
+      const f = input.files?.[0];
+      if (!f) return resolve(null);
+      resolve(f.size > 4 * 1024 * 1024
+        ? { name: f.name, size: f.size, tooLarge: true, path: f.name }
+        : { name: f.name, size: f.size, content: await f.text(), path: f.name });
+    });
+    input.click();
+  }),
   codesImportParse: async ({ content, password }): Promise<ImportParseResult> => {
     if (/auth\.ente\.(io|com)\/share/.test(content)) return { ok: false, error: 'share-link', message: 'Share links carry only temporary codes.' };
     const encrypted = content.includes('encryptedData');

@@ -9,6 +9,7 @@ import {
   type CodeNow,
   type CodePasteResult,
   type CodesStorage,
+  type ChosenImportFile,
   type ImportParseResult,
   type OtpKind,
 } from './ipc-types';
@@ -253,6 +254,7 @@ export function registerCodesIpc(
   deps: {
     paste: (id: number, shift: boolean) => Promise<CodePasteResult>;
     copy: (id: number) => CodePasteResult;
+    chooseFile: () => Promise<ChosenImportFile | null>;
     onChanged: () => void;
     screenSharing: () => boolean;
   },
@@ -273,6 +275,7 @@ export function registerCodesIpc(
   ipcMain.handle(IPC.codesUpdate, (_e, id: number, patch: { issuer?: string; account?: string; pinned?: boolean }) => changed(svc.update(id, patch)));
   ipcMain.handle(IPC.codesDelete, (_e, id: number) => changed(svc.delete(id)));
   ipcMain.handle(IPC.codesReorder, (_e, ids: number[]) => changed(svc.reorder(ids)));
+  ipcMain.handle(IPC.codesChooseFile, () => deps.chooseFile());
   ipcMain.handle(IPC.codesImportParse, (_e, req: { name: string; content: string; password?: string; path?: string | null }) => svc.importParse(req));
   ipcMain.handle(IPC.codesImportCommit, (_e, token: string, keys: string[]) => {
     const r = svc.importCommit(token, keys);
