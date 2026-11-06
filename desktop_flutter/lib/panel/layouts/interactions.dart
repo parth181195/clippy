@@ -57,6 +57,7 @@ StageActions stageActions(PanelModel m, PanelCallbacks on, ClipSummary c) {
     StageSecondaryKind.edit => () => m.startEdit(c.id),
     StageSecondaryKind.open when on.open != null => () => on.open!(c.id),
     StageSecondaryKind.copyOnly when on.copyOnly != null => () => on.copyOnly!(c.id),
+    StageSecondaryKind.detail => () => m.openColour(c.id),
     _ => null,
   };
   return StageActions(

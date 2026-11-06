@@ -75,6 +75,15 @@ class SheetIntent extends Intent {
   const SheetIntent();
 }
 
+/// Space with an empty query, or Ctrl+Space: preview. Only colour detail is
+/// designed (S4), so it acts on a colour clip; elsewhere Space types.
+class PreviewIntent extends Intent {
+  const PreviewIntent({this.always = false});
+
+  /// Ctrl+Space works with a query too.
+  final bool always;
+}
+
 /// Ctrl U: reveal a masked secret, or mask it again (plan 3 Call 4).
 class RevealIntent extends Intent {
   const RevealIntent();
@@ -134,6 +143,8 @@ final Map<ShortcutActivator, Intent> panelShortcuts = {
   const CharacterActivator('?', includeRepeats: false): const SheetIntent(),
   const SingleActivator(LogicalKeyboardKey.comma, control: true, includeRepeats: false): const SettingsIntent(),
   const SingleActivator(LogicalKeyboardKey.keyU, control: true, includeRepeats: false): const RevealIntent(),
+  const SingleActivator(LogicalKeyboardKey.space, includeRepeats: false): const PreviewIntent(),
+  const SingleActivator(LogicalKeyboardKey.space, control: true, includeRepeats: false): const PreviewIntent(always: true),
   const SingleActivator(LogicalKeyboardKey.keyI, control: true, shift: true, includeRepeats: false):
       const IncognitoIntent(),
   const SingleActivator(LogicalKeyboardKey.escape, includeRepeats: false): const EscapeIntent(),
@@ -274,6 +285,11 @@ class _PanelKeysState extends State<PanelKeys> {
           SheetIntent: _act<SheetIntent>((_) => m.overlay is Sheet ? m.closeOverlay() : m.openOverlay(const Sheet()),
               enabled: (_) => m.overlay is Sheet || (m.query.isEmpty && m.typeToken == null)),
           SettingsIntent: _act<SettingsIntent>((_) => on.settings!(), enabled: (_) => on.settings != null),
+          PreviewIntent: _act<PreviewIntent>((_) => m.openColour(_sel!.id),
+              enabled: (i) =>
+                  _sel?.type == ContentType.color &&
+                  !m.multi &&
+                  (i.always || (m.query.isEmpty && m.typeToken == null && (widget.searchFocused?.call() ?? true)))),
           RevealIntent: _act<RevealIntent>((_) => _onTarget((c) => m.toggleReveal(c.id)),
               enabled: (_) => _target != null && isMaskedClip(_target!)),
           IncognitoIntent: _act<IncognitoIntent>((_) => on.incognito!(), enabled: (_) => on.incognito != null),

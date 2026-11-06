@@ -112,6 +112,10 @@ class PasteService {
         : clipboard.writeText(utf8.decode(clip.content, allowMalformed: true)));
   }
 
+  /// Text onto the clipboard as Clippy's own write (colour detail's formats):
+  /// never captured as a new clip (plan 3 Call 6, P07-03).
+  Future<void> copyText(String text) => clipboard.writeText(text);
+
   /// The newest clip by capture time, without opening the panel (P04-07).
   Future<void> pasteLast() async {
     final id = db.newestClipId();

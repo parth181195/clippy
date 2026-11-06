@@ -186,6 +186,7 @@ Future<void> main(List<String> argv) async {
                   paste: (id, mode) => unawaited(paste.pasteClip(id, mode: mode)),
                   pasteText: (text, mode) => unawaited(paste.pasteText(text, mode: mode)),
                   copyOnly: (id) => unawaited(paste.copyOnly(id)),
+                  copyText: paste.copyText,
                   open: (id) async {
                     final c = db.summaryOf(id);
                     if (c == null) return;

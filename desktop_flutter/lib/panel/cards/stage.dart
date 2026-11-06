@@ -15,14 +15,16 @@ import 'hover_bar.dart';
 import 'highlight.dart' as hl;
 
 /// The stage's type-specific secondary action (X§3.2.2, plan 2a Calls 2–5).
-enum StageSecondaryKind { open, edit, copyOnly }
+enum StageSecondaryKind { open, edit, copyOnly, detail }
 
 ({String label, String keys, StageSecondaryKind kind})? stageSecondaryFor(ContentType t) => switch (t) {
       ContentType.link => (label: 'Open link', keys: 'Ctrl O', kind: StageSecondaryKind.open),
       ContentType.text || ContentType.code => (label: 'Edit', keys: 'Ctrl E', kind: StageSecondaryKind.edit),
       ContentType.image || ContentType.file => (label: 'Open', keys: 'Ctrl O', kind: StageSecondaryKind.open),
-      // Colour gets Copy HEX and the 1–4 keys with colour detail (M3).
-      ContentType.color || ContentType.emoji => (label: 'Copy only', keys: 'Ctrl ↵', kind: StageSecondaryKind.copyOnly),
+      // Colour detail (S4) holds Copy HEX and the 1–4 keys; in the list a
+      // digit types into the search, so the stage offers the detail itself.
+      ContentType.color => (label: 'Details', keys: 'Space', kind: StageSecondaryKind.detail),
+      ContentType.emoji => (label: 'Copy only', keys: 'Ctrl ↵', kind: StageSecondaryKind.copyOnly),
     };
 
 class StageActions {

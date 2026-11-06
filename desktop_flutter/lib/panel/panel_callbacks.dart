@@ -20,7 +20,16 @@ class PanelCallbacks {
     this.settings,
     this.runAction,
     this.pair,
+    this.copyText,
+    this.pickColour,
   });
+
+  /// Writes text to the clipboard as Clippy's own write, so it isn't captured
+  /// as a new clip (colour detail; plan 3 Call 6, P07-03).
+  final Future<void> Function(String text)? copyText;
+
+  /// The screen colour picker, from the panel (plan 3 Task 6).
+  final VoidCallback? pickColour;
 
   /// "Pair a phone" (M5).
   final VoidCallback? pair;

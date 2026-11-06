@@ -183,7 +183,7 @@ void main() {
       'Open', // image
       'Open link', // link
       'Edit', // code
-      'Copy only', // colour (Call 5, until M3)
+      'Details', // colour: opens colour detail, Space (plan 3)
       'Copy only', // emoji
       'Open', // file
     ]);

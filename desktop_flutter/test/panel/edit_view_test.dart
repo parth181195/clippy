@@ -84,8 +84,9 @@ void main() {
     }
   });
 
-  testWidgets("image, file and colour say edit isn't available (P05-09)", (t) async {
-    for (final (type, name) in [(ContentType.image, 'image'), (ContentType.file, 'file'), (ContentType.color, 'colour')]) {
+  // A colour opens colour detail instead (plan 3, test/panel/colour_detail_test.dart).
+  testWidgets("image and file say edit isn't available (P05-09)", (t) async {
+    for (final (type, name) in [(ContentType.image, 'image'), (ContentType.file, 'file')]) {
       final id = add('x$name', type: type, mime: type == ContentType.color ? 'text/plain' : 'application/octet-stream');
       await pump(t);
       model.select(id);

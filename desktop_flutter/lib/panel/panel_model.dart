@@ -7,10 +7,11 @@ import '../app/mem.dart' show logLine;
 import '../capture/secret.dart';
 import '../data/clip.dart';
 import '../data/clippy_db.dart';
+import 'clip_meta.dart' show parseCssColor;
 
 enum PanelTab { all, favourites }
 
-enum PanelScreen { list, edit, settings }
+enum PanelScreen { list, edit, settings, colour }
 
 /// What floats over the panel. All of these close when it hides (plan 2a,
 /// Call 17).
@@ -350,6 +351,10 @@ class PanelModel extends ChangeNotifier {
       closeSettings();
       return EscapeResult.leftView;
     }
+    if (_view == PanelScreen.colour) {
+      closeColour();
+      return EscapeResult.leftView;
+    }
     if (_chosen.isNotEmpty) {
       clearChosen();
       return EscapeResult.cleared;
@@ -397,14 +402,42 @@ class PanelModel extends ChangeNotifier {
     _changed();
   }
 
+  int? _colourId;
+
+  /// The colour clip shown in colour detail.
+  int? get colourId => _colourId;
+
+  /// Colour detail (S4; P07-01): Space, Ctrl+Space, Ctrl E or Edit on a
+  /// colour. One Clippy can't read says so.
+  void openColour(int id) {
+    final c = _byId(id) ?? db.summaryOf(id);
+    if (c == null || c.type != ContentType.color) return;
+    if (parseCssColor(c.preview) == null) {
+      showToast('That isn’t a colour Clippy can read', tone: ToastTone.warn);
+      return;
+    }
+    _overlay = null;
+    _colourId = id;
+    _view = PanelScreen.colour;
+    _changed();
+  }
+
+  void closeColour() {
+    if (_view != PanelScreen.colour) return;
+    _view = PanelScreen.list;
+    _colourId = null;
+    _changed();
+  }
+
   void toggleSettings() => _view == PanelScreen.settings ? closeSettings() : openSettings();
 
-  /// Ctrl+E, the hover bar, the menu (P05-01). Images, files and colours
-  /// can't be edited here; colours get colour detail in M3 (P05-09).
+  /// Ctrl+E, the hover bar, the menu (P05-01). A colour opens colour detail,
+  /// as v0.4.2's E did; images and files can't be edited (P05-09).
   void startEdit(int id) {
     final c = _byId(id) ?? db.summaryOf(id);
     if (c == null) return;
-    const names = {ContentType.image: 'image', ContentType.file: 'file', ContentType.color: 'colour'};
+    if (c.type == ContentType.color) return openColour(id);
+    const names = {ContentType.image: 'image', ContentType.file: 'file'};
     if (names[c.type] case final name?) {
       showToast("Edit isn't available for $name clips", tone: ToastTone.warn);
       return;

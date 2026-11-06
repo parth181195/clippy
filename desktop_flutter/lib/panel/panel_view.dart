@@ -26,6 +26,7 @@ import 'panel_callbacks.dart';
 import 'panel_model.dart';
 import 'strip.dart';
 import 'toast_view.dart';
+import 'colour_detail.dart';
 import 'context_menu.dart';
 import 'menu_parts.dart';
 import 'multi_footer.dart';
@@ -139,7 +140,8 @@ class PanelViewState extends State<PanelView> {
     // focus back.
     if ((_overlay is Palette && m.overlay is! Palette) || (_overlay is Sheet && m.overlay is! Sheet)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) searchFocus.requestFocus();
+        // Colour detail takes its own keys back.
+        if (mounted && m.view == PanelScreen.list) searchFocus.requestFocus();
       });
     }
     _overlay = m.overlay;
@@ -216,6 +218,8 @@ class PanelViewState extends State<PanelView> {
               ]);
             }
             final editing = m.view == PanelScreen.edit;
+            final colour = m.view == PanelScreen.colour;
+            final colourClip = colour ? widget.db.summaryOf(m.colourId ?? -1) : null;
             final vertical = _layout(s) == PanelLayout.vertical;
             // Only Cards has the stage; elsewhere the footer carries the actions.
             final stageShowing =
@@ -227,7 +231,7 @@ class PanelViewState extends State<PanelView> {
                 menu: _openMenu,
                 searchFocused: () => searchFocus.hasPrimaryFocus,
                 caretAtEnd: () => search.selection.baseOffset < 0 || search.selection.baseOffset >= search.text.length,
-                enabled: !editing && overlay is! Palette,
+                enabled: !editing && !colour && overlay is! Palette,
                 child: Stack(children: [
               Column(children: [
                 Header(
@@ -235,7 +239,7 @@ class PanelViewState extends State<PanelView> {
                     on: widget.on,
                     search: search,
                     focus: searchFocus,
-                    readOnly: editing,
+                    readOnly: editing || colour,
                     vertical: vertical,
                     incognito: _paused),
                 if (_paused && !editing) IncognitoBanner(incognito: widget.incognito!),
@@ -247,9 +251,11 @@ class PanelViewState extends State<PanelView> {
                           db: widget.db,
                           pasteNew: (id) => widget.on.paste(id, PasteMode.normal),
                         )
-                      : m.clips.isEmpty
-                          ? EmptyState(model: m, on: widget.on, panelChord: widget.panelChord)
-                          : _body(box, s),
+                      : colourClip != null
+                          ? ColourDetail(key: ValueKey(colourClip.id), model: m, clip: colourClip, on: widget.on)
+                          : m.clips.isEmpty
+                              ? EmptyState(model: m, on: widget.on, panelChord: widget.panelChord)
+                              : _body(box, s),
                 ),
                 if (m.multi && !editing)
                   MultiFooter(model: m, on: widget.on)
@@ -258,6 +264,7 @@ class PanelViewState extends State<PanelView> {
                       model: m,
                       stageShowing: stageShowing,
                       actionsOff: editing,
+                      colourView: colour,
                       vertical: vertical,
                       caption: _paused ? const PausedCaption() : null),
               ]),

@@ -25,7 +25,10 @@ List<FooterAction> footerActionsFor(ContentType t, {bool secret = false}) => [
 /// carries the actions and the footer reads "Actions Ctrl K · Shortcuts ?".
 class Footer extends StatelessWidget {
   const Footer({super.key, required this.model, required this.stageShowing, this.caption, this.actionsOff = false,
-      this.vertical = false});
+      this.vertical = false, this.colourView = false});
+
+  /// Colour detail's actions (X§3.8): Paste, Copy HEX 1, Actions.
+  final bool colourView;
 
   /// The column's footer: 64 h, the caption over the actions (X§3.12).
   final bool vertical;
@@ -45,6 +48,8 @@ class Footer extends StatelessWidget {
     final sel = model.selected;
     final List<FooterAction> actions = actionsOff
         ? const []
+        : colourView
+        ? const [(label: 'Paste', keys: '↵'), (label: 'Copy HEX', keys: '1'), (label: 'Actions', keys: 'Ctrl K')]
         : stageShowing
         ? const [(label: 'Actions', keys: 'Ctrl K'), (label: 'Shortcuts', keys: '?')]
         : sel == null
@@ -53,7 +58,7 @@ class Footer extends StatelessWidget {
     final hints = [
       for (final (i, a) in actions.indexed) ...[
         if (i > 0) SizedBox(width: vertical ? 18 : 20),
-        KeyHint(a.label, a.keys, primary: !stageShowing && i == 0),
+        KeyHint(a.label, a.keys, primary: (!stageShowing || colourView) && i == 0),
       ],
     ];
     if (vertical) {
