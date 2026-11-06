@@ -59,7 +59,11 @@ static void my_application_activate(GApplication* application) {
   gtk_window_set_title(window, "Clippy");
   gtk_window_set_decorated(window, FALSE);
   gtk_window_set_resizable(window, FALSE);
-  gtk_window_set_default_size(window, 1280, 380);
+  // Dart sizes the window before every show. A non-resizable GTK window keeps
+  // its default size as a minimum, so the default is the smallest there is:
+  // at 1280 the 420-wide column stayed 1280 wide, and the hidden window never
+  // shrank below 1280 × 380 (plan 2b final checks).
+  gtk_window_set_default_size(window, 1, 1);
 
   const gboolean rgba = wants_translucency() && use_rgba_visual(window);
   if (rgba) {

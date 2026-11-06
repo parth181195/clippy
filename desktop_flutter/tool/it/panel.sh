@@ -87,6 +87,33 @@ SELS=$(grep -oP '\[panel\] state .* sel=\K[0-9]*' "$T/app.log" | sort -u | tr '\
 [ "$SELS" = "$SEL " ] && ok "the selection survives hide and show (#$SEL)" || bad "the selection survives hide and show ($SELS)"
 
 call Quit; wait "$APP_PID" 2>/dev/null
+
+# Plan 2b: docked right, the panel is the 420-wide column at the right edge,
+# whatever the layout setting (P03-09), placed when it shows (P03-19).
+python3 -c "import sqlite3,sys; d=sqlite3.connect(sys.argv[1]); d.executemany('INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)', [('panel_position','right'),('layout','mosaic')]); d.commit()" "$CLIPPY_DB"
+"$APP" --hidden >"$T/right.log" 2>&1 &
+APP_PID=$!
+waitfor 'grep -q "\[clippy\] ready" "$T/right.log"' 60 || bad 'docked right: ready'
+call Show
+waitfor 'grep -q "\[reanchor\]" "$T/right.log"' 20
+# The real window, not the logged request: a non-resizable GTK window once
+# stayed at its 1280 default width.
+geom() {
+  local id; id=$(xdotool search --name '^Clippy$' 2>/dev/null | head -1)
+  [ -n "$id" ] && xwininfo -id "$id" | awk '/Absolute upper-left X/{x=$4} /Absolute upper-left Y/{y=$4}
+    /^ +Width/{w=$2} /^ +Height/{h=$2} END{printf "%sx%s+%s+%s", w, h, x, y}'
+}
+waitfor '[ "$(geom)" = "420x1080+1500+0" ]' 24 && ok 'docked right: a 420 column at the right edge' \
+  || bad "docked right: window $(geom), asked $(grep -oP '\[reanchor\] bounds \K\S+' "$T/right.log" | tail -1)"
+sleep 1.5
+WID=$(xdotool search --name '^Clippy$' 2>/dev/null | head -1)
+if [ -n "$WID" ] && xwd -id "$WID" -silent -out "$T/right.xwd" 2>/dev/null; then
+  python3 "$IT/xwd2png.py" "$T/right.xwd" "$SHOTS/panel-right-real.png" >/dev/null && ok 'docked right: screenshot saved' \
+    || bad 'docked right: screenshot converts'
+else
+  bad "docked right: screenshot (window '$WID')"
+fi
+call Quit; wait "$APP_PID" 2>/dev/null
 kill "$FAKE" 2>/dev/null
 echo "panel.sh: $([ "$fail" = 0 ] && echo PASS || echo FAIL)"
 exit "$fail"
