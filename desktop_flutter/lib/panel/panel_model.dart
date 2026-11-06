@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 
 import '../app/mem.dart' show logLine;
+import '../capture/secret.dart';
 import '../data/clip.dart';
 import '../data/clippy_db.dart';
 
@@ -62,8 +63,34 @@ typedef Counts = ({int total, int favourites, Map<ContentType, int> byType});
 /// every hide (spec §5.5), so the search, token, tab, selection,
 /// multi-selection and edit draft survive between opens (P03-08).
 class PanelModel extends ChangeNotifier {
-  PanelModel({required this.db, DateTime Function()? now, this.toastFor = const Duration(milliseconds: 2400)})
+  PanelModel(
+      {required this.db, DateTime Function()? now, this.toastFor = const Duration(milliseconds: 2400), this.screenSharing})
       : now = now ?? DateTime.now;
+
+  /// The extension's SetScreenSharing: no revealing while it's true.
+  final ValueListenable<bool>? screenSharing;
+
+  /// Secrets revealed with Ctrl U, until the panel hides (plan 3 Call 4).
+  final _revealed = <int>{};
+
+  /// Drawn masked: a secret-looking clip that isn't revealed.
+  bool isMasked(ClipSummary c) => isMaskedClip(c) && !_revealed.contains(c.id);
+  bool isRevealed(int id) => _revealed.contains(id);
+
+  /// Ctrl U (X§3.2.2 "Reveal"): shows a masked clip, or masks it again.
+  /// Refused while the screen is shared.
+  void toggleReveal(int id) {
+    if (_revealed.remove(id)) {
+      _changed();
+      return;
+    }
+    if (screenSharing?.value ?? false) {
+      showToast('Can’t reveal while your screen is shared', tone: ToastTone.warn);
+      return;
+    }
+    _revealed.add(id);
+    _changed();
+  }
 
   final ClippyDb db;
   final DateTime Function() now;
@@ -349,6 +376,8 @@ class PanelModel extends ChangeNotifier {
   /// The panel hid: overlays close; everything else stays (Call 17).
   void onHidden() {
     _overlay = null;
+    _revealed.clear(); // secrets mask again
+
     logLine('[panel] state q=$_query tok=${_type?.name ?? ''} sel=${_selected ?? ''}');
     _changed();
   }

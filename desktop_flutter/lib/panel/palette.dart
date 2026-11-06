@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../capture/secret.dart';
 import '../data/clip.dart';
 import '../data/clippy_db.dart';
 import '../paste/paste_service.dart';
@@ -94,7 +95,7 @@ class _PaletteViewState extends State<PaletteView> {
               m.showToast('Copied');
             }, keys: 'Ctrl ↵'),
           ClipMenuItem('Paste with Ctrl+Shift+V', () => on.paste(c.id, PasteMode.shiftedChord)),
-          if (on.send case final send?)
+          if (on.send case final send? when !isMaskedClip(c))
             ClipMenuItem(on.sendLabel ?? 'Send to phone', () => send(c.id), keys: 'Ctrl Shift S'),
           ...clipStateItems(m, c, edit: 'Edit before pasting'),
           ClipMenuItem('Delete', () => m.delete(c.id), keys: 'Del'),

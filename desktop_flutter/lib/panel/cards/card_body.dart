@@ -12,7 +12,10 @@ import 'highlight.dart';
 /// is the body's height (224 in Cards).
 class CardBody extends StatelessWidget {
   const CardBody({super.key, required this.db, required this.clip, required this.query, required this.width,
-      required this.height, this.emojiSize = 72});
+      required this.height, this.emojiSize = 72, this.masked = false});
+
+  /// A secret: dots and the caption, never the content (X§3.2.1).
+  final bool masked;
 
   /// 72 in Cards, 44 in Mosaic (X§3.3).
   final double emojiSize;
@@ -26,6 +29,7 @@ class CardBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = ClippyColors.of(context);
     final match = TextStyle(background: Paint()..color = c.ink(0.22), color: c.fg);
+    if (masked) return _padded(MaskedSecret(colours: c));
     return switch (clip.type) {
       ContentType.image => _image(context, c),
       ContentType.color => _colour(c),
@@ -162,3 +166,24 @@ Widget codeLine(String line, TextStyle style, Color head, Color rest) {
 
 /// Source lines, whatever the line ends: LF, CRLF, CR, U+2028, U+2029.
 List<String> splitLines(String text) => text.split(RegExp('\r\n|[\n\r\u2028\u2029]'));
+
+/// A masked secret's body (X§3.2.1): ten dots, then why and what it means.
+class MaskedSecret extends StatelessWidget {
+  const MaskedSecret({super.key, required this.colours, this.ink});
+  final ClippyColors colours;
+
+  /// The stage's ink when drawn there.
+  final Color? ink;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = colours;
+    final soft = ink?.withValues(alpha: 0.62) ?? c.ink(c.t3);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      Text('••••••••••', style: ClippyText.mono(18, color: ink ?? c.ink(c.t2)).copyWith(letterSpacing: 2)),
+      const SizedBox(height: 10),
+      Text('Hidden · Ctrl U to reveal', style: ClippyText.sans(12, height: 18, color: soft)),
+      Text('Never syncs to your phone', style: ClippyText.sans(12, height: 18, color: soft)),
+    ]);
+  }
+}

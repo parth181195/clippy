@@ -60,7 +60,11 @@ class ListRow extends StatelessWidget {
     this.showSource = true,
     this.rowHeight,
     this.density = Density.comfortable,
+    this.masked = false,
   });
+
+  /// A secret not revealed: `••` and the caption (X§3.2.1).
+  final bool masked;
 
   /// The 16 px source column; the Vertical column has none (X§3.12).
   final bool showSource;
@@ -100,17 +104,22 @@ class ListRow extends StatelessWidget {
     final soft = selected ? c.stagefg.withValues(alpha: 0.7) : c.ink(c.t3);
     final phone = clip.sourceDeviceName;
     final mark = phone == null ? appMark(clip.sourceApp) : null;
-    final label = _label();
-    final mono = clip.type == ContentType.code || clip.type == ContentType.color;
-    final base = mono
+    final label = masked ? 'Hidden · Ctrl U to reveal' : _label();
+    final mono = !masked && (clip.type == ContentType.code || clip.type == ContentType.color);
+    final base = masked
+        ? ClippyText.sans(14, color: selected ? soft : c.ink(c.t3))
+        : mono
         ? ClippyText.mono(13, color: selected ? ink : c.ink(c.t2))
         : ClippyText.sans(14, color: selected ? ink : c.ink(c.t2));
     final match = base.merge(TextStyle(background: Paint()..color = ink.withValues(alpha: 0.18), color: ink));
     final line = Row(children: [
-      SizedBox.square(dimension: 20, child: Center(child: _leading(context, c, ink))),
+      SizedBox.square(
+          dimension: 20,
+          child: Center(
+              child: masked ? Text('••', style: ClippyText.mono(11, color: soft)) : _leading(context, c, ink))),
       const SizedBox(width: 10),
       Expanded(
-        child: Text.rich(TextSpan(children: highlight(label, query, base, match)),
+        child: Text.rich(TextSpan(children: masked ? [TextSpan(text: label, style: base)] : highlight(label, query, base, match)),
             maxLines: 1, overflow: TextOverflow.ellipsis),
       ),
       if (clip.isFavorite) ...[const SizedBox(width: 8), GlyphIcon(Glyph.star, size: 12, color: ink, filled: true)],

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../actions/run_action.dart';
+import '../capture/secret.dart';
 import '../data/clip.dart';
 import '../data/clippy_db.dart';
 import '../ui/primitives.dart';
@@ -69,7 +70,8 @@ class ContextMenuState extends State<ContextMenuView> implements MenuNav {
     return [
       typeActionItems(m, widget.on, widget.db, c),
       [
-        if (send != null) ClipMenuItem(widget.on.sendLabel ?? 'Send to phone', () => send(c.id), keys: 'Ctrl Shift S'),
+        if (send != null && !isMaskedClip(c))
+          ClipMenuItem(widget.on.sendLabel ?? 'Send to phone', () => send(c.id), keys: 'Ctrl Shift S'),
         ...clipStateItems(m, c),
       ],
       [ClipMenuItem('Delete', () => m.delete(c.id), keys: 'Del')],

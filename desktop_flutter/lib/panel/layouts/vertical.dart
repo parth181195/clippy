@@ -142,6 +142,7 @@ class _VerticalState extends State<Vertical> {
             showSource: false,
             rowHeight: rowH,
             density: widget.density,
+            masked: m.isMasked(clip),
             onTap: () => clickClip(m, clip.id),
             onSecondaryTap: (at) => openClipMenu(m, clip.id, at),
           );

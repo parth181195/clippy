@@ -132,6 +132,7 @@ class _StripState extends State<Strip> {
                     actions: _stageActions(clip),
                     bar: _actions(clip),
                     height: widget.itemHeight,
+                    masked: m.isMasked(clip),
                   )
                 : ClipCard(
                     db: widget.db,
@@ -145,6 +146,7 @@ class _StripState extends State<Strip> {
                     actions: _actions(clip),
                     now: now,
                     height: widget.itemHeight,
+                    masked: m.isMasked(clip),
                   );
             return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               GestureDetector(

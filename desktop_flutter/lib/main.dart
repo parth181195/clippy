@@ -88,7 +88,7 @@ Future<void> main(List<String> argv) async {
     }
   };
   // The panel's state outlives its widget tree, which hides unmount (P03-08).
-  final model = PanelModel(db: db)..refresh();
+  final model = PanelModel(db: db, screenSharing: screenSharing)..refresh();
   // 3. Capture.
   // Incognito (P06-01–P06-04): in memory only, so every launch starts off.
   final incognito = Incognito(autoOff: () => Duration(seconds: settings.value.incognitoAutoDisableSecs));
@@ -146,7 +146,10 @@ Future<void> main(List<String> argv) async {
     onSetFocusedApp: focused.pushFromShell,
     onPickColor: () => logLine('not yet: PickColor (roadmap M3)'),
     onClipboardChanged: watcher.markChanged,
-    onScreenSharing: (on) => screenSharing = on,
+    onScreenSharing: (on) {
+      screenSharing.value = on;
+      logLine('[screen] sharing $on');
+    },
     onOpenCodes: () => logLine('not yet: OpenCodes (roadmap M4)'),
     onQuit: () {
       watcher.dispose();

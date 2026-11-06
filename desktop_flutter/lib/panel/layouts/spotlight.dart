@@ -5,7 +5,7 @@ import '../../data/clippy_db.dart';
 import '../../ui/glyphs.dart';
 import '../../ui/primitives.dart';
 import '../../ui/tokens.dart';
-import '../cards/card_body.dart' show codeLine, splitLines;
+import '../cards/card_body.dart' show MaskedSecret, codeLine, splitLines;
 import '../cards/highlight.dart';
 import '../clip_image.dart';
 import '../clip_meta.dart';
@@ -117,6 +117,7 @@ class _SpotlightState extends State<Spotlight> {
               selected: !m.multi && clip.id == m.selectedId,
               order: order >= 0 ? order + 1 : null,
               density: widget.density,
+              masked: m.isMasked(clip),
               onTap: () => clickClip(m, clip.id),
               onSecondaryTap: (at) => openClipMenu(m, clip.id, at),
             );
@@ -138,7 +139,9 @@ class _SpotlightState extends State<Spotlight> {
                     alignment: Alignment.topLeft,
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 880),
-                      child: _Detail(db: widget.db, clip: selected, query: m.query),
+                      child: m.isMasked(selected)
+                          ? MaskedSecret(colours: c, ink: c.stagefg)
+                          : _Detail(db: widget.db, clip: selected, query: m.query),
                     ),
                   ),
                 ),

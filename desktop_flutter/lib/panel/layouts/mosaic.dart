@@ -115,6 +115,7 @@ class _MosaicState extends State<Mosaic> {
           multi: m.multi,
           density: widget.density,
           actions: cardActions(m, widget.on, clip),
+          masked: m.isMasked(clip),
           now: now,
         ),
       );

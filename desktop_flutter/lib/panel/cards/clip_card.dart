@@ -37,7 +37,11 @@ class ClipCard extends StatefulWidget {
     this.bandHeight = 48,
     this.width,
     this.selected = false,
+    this.masked = false,
   });
+
+  /// A secret not revealed: the body shows dots (plan 3 Call 4).
+  final bool masked;
 
   final Density density;
 
@@ -110,7 +114,9 @@ class _ClipCardState extends State<ClipCard> {
                 ),
                 Expanded(
                   child: CardBody(db: widget.db, clip: clip, query: widget.query, width: width,
-                      height: widget.height - widget.bandHeight, emojiSize: widget.bandHeight < 48 ? 44 : 72),
+                      height: widget.height - widget.bandHeight,
+                      emojiSize: widget.bandHeight < 48 ? 44 : 72,
+                      masked: widget.masked),
                 ),
               ]),
             ),

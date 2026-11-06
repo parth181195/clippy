@@ -146,6 +146,7 @@ class _SectionedState extends State<Sectioned> {
                   order: order >= 0 ? order + 1 : null,
                   labelBudget: budget,
                   density: widget.density,
+                  masked: m.isMasked(clip),
                   onTap: () => clickClip(m, clip.id),
                   onSecondaryTap: (at) => openClipMenu(m, clip.id, at),
                 );

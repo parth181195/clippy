@@ -9,7 +9,7 @@ import '../../ui/primitives.dart';
 import '../../ui/tokens.dart';
 import '../clip_image.dart';
 import '../clip_meta.dart';
-import 'card_body.dart' show codeLine, splitLines;
+import 'card_body.dart' show MaskedSecret, codeLine, splitLines;
 import 'clip_card.dart';
 import 'hover_bar.dart';
 import 'highlight.dart' as hl;
@@ -50,7 +50,11 @@ class Stage extends StatefulWidget {
     this.hovered = false,
     this.now,
     this.height = stageHeight,
+    this.masked = false,
   });
+
+  /// A secret not revealed (plan 3 Call 4).
+  final bool masked;
 
   final ClippyDb db;
   final ClipSummary clip;
@@ -147,6 +151,7 @@ class _StageState extends State<Stage> {
   }
 
   Widget _content(ClippyColors c, Color ink) {
+    if (widget.masked) return MaskedSecret(colours: c, ink: ink);
     final clip = widget.clip;
     final match = TextStyle(background: Paint()..color = ink.withValues(alpha: 0.15), color: ink);
     final soft = ink.withValues(alpha: 0.68);
