@@ -64,13 +64,26 @@ class PasteService {
     if (clip == null) return;
     // Plain text has nothing to give for an image (plan 2a Call 16).
     if (mode == PasteMode.plainText && !clip.mime.startsWith('text/')) return;
+    await _deliver(
+      () => clip.mime.startsWith('image/')
+          ? clipboard.writeImage(clip.content)
+          // Text, and (a v0.4.2 quirk, P04-06) file bytes as UTF-8 text.
+          : clipboard.writeText(utf8.decode(clip.content, allowMalformed: true)),
+      mode,
+    );
+  }
+
+  /// Paste all (v0.4.2 `clip:paste-many`, P04-12): text the panel joined.
+  Future<void> pasteText(String text, {PasteMode mode = PasteMode.normal}) =>
+      _deliver(() => clipboard.writeText(text), mode);
+
+  /// Hide, write while focus returns, then one chord: the extension's, else
+  /// whichever tool exists.
+  Future<void> _deliver(Future<void> Function() write, PasteMode mode) async {
     // Hide so the chord lands in the previously focused app.
     await hidePanel();
     // Write while focus returns, so a slow write doesn't delay the chord.
-    final written = clip.mime.startsWith('image/')
-        ? clipboard.writeImage(clip.content)
-        // Text, and (a v0.4.2 quirk, P04-06) file bytes as UTF-8 text.
-        : clipboard.writeText(utf8.decode(clip.content, allowMalformed: true));
+    final written = write();
     await _sleep(const Duration(milliseconds: 50));
     final shifted = mode == PasteMode.shiftedChord || isTerminalApp(focusedApp());
     // Give focus a beat to return before pressing.
@@ -78,7 +91,6 @@ class PasteService {
     await written;
     await _sleep(const Duration(milliseconds: 60));
     if (await pasteChord(shifted)) return;
-    // Without the extension: one chord from whichever tool exists.
     if (await _run('wtype', shifted
         ? ['-M', 'ctrl', '-M', 'shift', 'v', '-m', 'shift', '-m', 'ctrl']
         : ['-M', 'ctrl', 'v', '-m', 'ctrl'])) {

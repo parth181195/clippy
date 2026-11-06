@@ -11,6 +11,7 @@ class PanelCallbacks {
   const PanelCallbacks({
     required this.paste,
     required this.hide,
+    this.pasteText,
     this.copyOnly,
     this.open,
     this.send,
@@ -24,6 +25,9 @@ class PanelCallbacks {
   final Future<ActionOutcome> Function(int clipId, ClipAction action)? runAction;
 
   final void Function(int id, PasteMode mode) paste;
+
+  /// Paste all (P04-12): text the panel joined from the multi-selection.
+  final void Function(String text, PasteMode mode)? pasteText;
   final VoidCallback hide;
 
   /// Ctrl+Enter: the clipboard only, the panel stays (Call 14).

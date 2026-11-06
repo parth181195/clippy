@@ -123,7 +123,7 @@ final Map<ShortcutActivator, Intent> panelShortcuts = {
 /// Puts [panelShortcuts] over [child] and routes them to [model] and [on].
 class PanelKeys extends StatefulWidget {
   const PanelKeys({super.key, required this.model, required this.on, required this.menu, required this.child,
-      this.onMerge, this.enabled = true});
+      this.enabled = true});
 
   /// Off while editing: the editor's keys are its own (P03-23 ~).
   final bool enabled;
@@ -134,9 +134,6 @@ class PanelKeys extends StatefulWidget {
   /// and Enter drive it.
   final MenuNav? Function() menu;
   final Widget child;
-
-  /// Ctrl+M with a multi-selection (plan 2a Task 11).
-  final VoidCallback? onMerge;
 
   @override
   State<PanelKeys> createState() => _PanelKeysState();
@@ -189,10 +186,18 @@ class _PanelKeysState extends State<PanelKeys> {
           PasteIntent: _act<PasteIntent>(
             (i) {
               if (_menu != null) return _menu!.choose();
+              if (m.multi) {
+                // Paste all, in the order shown (P04-12).
+                final text = m.chosenText();
+                m.clearChosen();
+                if (text != null) on.pasteText?.call(text, i.mode);
+                return;
+              }
               on.paste(_sel!.id, i.mode);
             },
             enabled: (i) =>
                 _menu != null ||
+                m.multi ||
                 (_sel != null && (i.mode != PasteMode.plainText || _sel!.isTextShaped)),
           ),
           CopyOnlyIntent: _act<CopyOnlyIntent>((_) {
@@ -204,12 +209,13 @@ class _PanelKeysState extends State<PanelKeys> {
           FavouriteIntent: _act<FavouriteIntent>((_) => m.toggleFavourite(_sel!.id), enabled: (_) => _sel != null),
           PinIntent: _act<PinIntent>((_) => m.togglePin(_sel!.id), enabled: (_) => _sel != null),
           EditIntent: _act<EditIntent>((_) => m.startEdit(_sel!.id), enabled: (_) => _sel != null),
-          DeleteIntent: _act<DeleteIntent>((i) => m.delete(_sel!.id, force: i.force), enabled: (_) => _sel != null),
+          DeleteIntent: _act<DeleteIntent>((i) => m.multi ? m.deleteChosen() : m.delete(_sel!.id, force: i.force),
+              enabled: (_) => _sel != null || m.multi),
           OpenIntent: _act<OpenIntent>((_) => on.open!(_sel!.id),
               enabled: (_) =>
                   on.open != null &&
                   const {ContentType.link, ContentType.image, ContentType.file}.contains(_sel?.type)),
-          MergeIntent: _act<MergeIntent>((_) => widget.onMerge!(), enabled: (_) => widget.onMerge != null && m.multi),
+          MergeIntent: _act<MergeIntent>((_) => m.mergeChosen(), enabled: (_) => m.multi),
           PaletteIntent: _act<PaletteIntent>((_) => m.openOverlay(const Palette())),
           TypeMenuIntent: _act<TypeMenuIntent>((_) => m.openOverlay(const TypeMenu())),
           SheetIntent: _act<SheetIntent>((_) => m.openOverlay(const Sheet()),

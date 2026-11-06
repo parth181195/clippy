@@ -161,6 +161,13 @@ void main() {
     expect(clipboard.writes, ['kept']);
     expect(events, isEmpty); // no hide, no chord
   });
+
+  // P04-12: Paste all writes the joined text once and presses one chord.
+  test('pasteText hides, writes the text and presses the chord', () async {
+    await service().pasteText('a\nb');
+    expect(clipboard.writes, ['a\nb']);
+    expect(events, ['hide', 'chord false']);
+  });
 }
 
 class _ClockedClipboard extends FakeClipboard {

@@ -1,0 +1,53 @@
+import 'package:flutter/material.dart';
+
+import '../paste/paste_service.dart';
+import '../ui/primitives.dart';
+import '../ui/tokens.dart';
+import 'panel_callbacks.dart';
+import 'panel_model.dart';
+
+/// The footer while clips are multi-selected (design extract §3.4, S6):
+/// the count, then merge, send (M5), delete and clear, then the one primary,
+/// "Paste all in order".
+class MultiFooter extends StatelessWidget {
+  const MultiFooter({super.key, required this.model, required this.on});
+  final PanelModel model;
+  final PanelCallbacks on;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = ClippyColors.of(context);
+    final n = model.chosen.length;
+    Widget action(String label, String keys, VoidCallback onTap, {String? note}) => Pressable(
+          onPressed: onTap,
+          builder: (context, hover) => Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic, children: [
+            Text(label, style: ClippyText.sans(12, color: hover ? c.fg : c.ink(c.t2))),
+            const SizedBox(width: 6),
+            Text(note == null ? keys : '$keys $note', style: ClippyText.sans(12, color: c.ink(c.t3))),
+          ]),
+        );
+    return Container(
+      height: 36,
+      padding: const EdgeInsets.only(left: 16, right: 6),
+      decoration: BoxDecoration(color: c.ink(0.04), border: Border(top: BorderSide(color: c.ink(c.hl)))),
+      child: Row(children: [
+        Text('$n selected', style: ClippyText.sans(13, weight: FontWeight.w500, tabular: true, color: c.fg)),
+        const SizedBox(width: 16),
+        Text('Pasted in the order shown', style: ClippyText.sans(12, color: c.ink(c.t3))),
+        const Spacer(),
+        action('Merge into a new clip', 'Ctrl M', model.mergeChosen),
+        const SizedBox(width: 16),
+        action('Delete', 'Del', model.deleteChosen, note: '· keeps pinned and favourites'),
+        const SizedBox(width: 16),
+        action('Clear', 'Esc', model.clearChosen),
+        const SizedBox(width: 16),
+        PrimaryBtn('Paste all in order', keys: '↵', height: 26, onPressed: () {
+          final text = model.chosenText();
+          model.clearChosen();
+          if (text != null) on.pasteText?.call(text, PasteMode.normal);
+        }),
+      ]),
+    );
+  }
+}

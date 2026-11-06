@@ -71,7 +71,7 @@ void main() {
     m.toggleChosen(a);
     m.toggleChosen(b);
     m.onNewClip(add('c'));
-    expect(m.chosen, [b, a]);
+    expect(m.chosen, [a, b]); // the order chosen (S6)
   });
 
   test('a new clip during edit leaves the editing id and draft alone (Review Focus 4)', () {

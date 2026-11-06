@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
@@ -90,8 +91,13 @@ class PanelModel extends ChangeNotifier {
   ClipSummary? get selected => _byId(_selected);
   int get selectedIndex => _clips.indexWhere((c) => c.id == _selected);
 
-  /// The multi-selection, in list order (the paste order, P04-12).
-  List<int> get chosen => [for (final c in _clips) if (_chosen.contains(c.id)) c.id];
+  /// The multi-selection in the order it was chosen: the numbers on the cards
+  /// and the paste order (Panel v2 S6; v0.4.2 used list order, P04-12).
+  /// A Shift range joins in list order. Clips not listed now are left out.
+  List<int> get chosen {
+    final listed = {for (final c in _clips) c.id};
+    return [for (final id in _chosen) if (listed.contains(id)) id];
+  }
   bool get multi => chosen.isNotEmpty;
   PanelScreen get view => _view;
   int? get editingId => _editing;
@@ -213,6 +219,43 @@ class PanelModel extends ChangeNotifier {
     }
     _chosen.remove(id);
     refresh();
+  }
+
+  /// Paste all (P04-12): the chosen text-shaped clips in list order, joined
+  /// by newlines; images and files are skipped. Null if none are text.
+  String? chosenText() {
+    final parts = <String>[];
+    for (final id in chosen) {
+      final c = db.contentFor(id);
+      if (c != null && c.mime.startsWith('text/')) parts.add(utf8.decode(c.content, allowMalformed: true));
+    }
+    return parts.isEmpty ? null : parts.join('\n');
+  }
+
+  /// Ctrl+M (P04-13): the chosen text clips become one new clip, selected.
+  void mergeChosen() {
+    final ids = chosen;
+    final r = db.merge(ids, nowMs: now().millisecondsSinceEpoch);
+    if (r == null) {
+      showToast('Merge needs two or more text clips', tone: ToastTone.warn);
+      return;
+    }
+    _chosen.clear();
+    refresh();
+    select(r.id);
+    showToast('Merged ${ids.length} clips into one');
+  }
+
+  /// Del with a multi-selection (P04-14): pinned and favourite clips stay.
+  void deleteChosen() {
+    final r = db.deleteMany(chosen);
+    _chosen.clear();
+    refresh();
+    if (r.kept > 0) {
+      showToast('Deleted ${r.deleted} · kept ${r.kept} pinned or favourite', tone: ToastTone.warn);
+    } else {
+      showToast('Deleted ${r.deleted} ${r.deleted == 1 ? 'clip' : 'clips'}');
+    }
   }
 
   /// A clip was captured: list again and select it, shown or hidden (P01-19).

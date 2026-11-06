@@ -64,6 +64,7 @@ Some rows carry a macOS or Windows part as well as Linux, e.g. P03-01's default 
 | P03-23 | Sub-views swap the header for Back and a breadcrumb | Edit keeps the search header (S5) | Panel v2 (owner) |
 | P03-30 | Built-in icons for known apps | A letter tile in the app's colour, which also tints the card's band | Panel v2 (owner) |
 | P03-33 | Eight views | M2a has list and edit; settings (M2b), colour (M3), pair (M5) and the codes views (M4) arrive with their milestones | Roadmap order |
+| P04-12, P04-13 | Paste all and merge join the chosen clips in list order | In the order they were chosen: the numbers on the cards are the paste order (S6). A Shift range joins in list order | Panel v2 (owner) |
 | P04-10, P04-11 | Check circles on every card; a floating "N selected" bar | Order badges on the chosen cards; the footer becomes the multi-select bar | Panel v2 (owner) |
 | P05-03 | Badge, source, "copied X ago", counts, "Saving adds an edited copy…" | "13 min ago · you're editing a copy, and the original stays in history"; "2 lines · 184 characters" | Panel v2 (owner) |
 | P05-07 | Spell-check on for text | No spell-check: Flutter on Linux has no spell-check service **[my call]** | Platform |

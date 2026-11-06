@@ -11,6 +11,7 @@ import 'panel_model.dart';
 import 'strip.dart';
 import 'context_menu.dart';
 import 'menu_parts.dart';
+import 'multi_footer.dart';
 import 'palette.dart';
 import 'type_menu.dart';
 
@@ -123,7 +124,10 @@ class PanelViewState extends State<PanelView> {
                       : Strip(model: m, db: widget.db, controller: widget.controller, on: widget.on,
                           panelWidth: box.maxWidth),
                 ),
-                Footer(model: m, stageShowing: stageShowing, actionsOff: editing),
+                if (m.multi && !editing)
+                  MultiFooter(model: m, on: widget.on)
+                else
+                  Footer(model: m, stageShowing: stageShowing, actionsOff: editing),
               ]),
               if (overlay is TypeMenu)
                 Positioned(left: 44, top: 52, child: TypeMenuView(key: typeMenuKey, model: m)),

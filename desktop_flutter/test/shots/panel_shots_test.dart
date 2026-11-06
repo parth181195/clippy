@@ -104,4 +104,13 @@ void main() {
     model.openOverlay(const Palette());
     await shoot(t, panel(), const Size(1920, 380), 'panel-s3', settle: () => decode(t));
   }, skip: shotsSkip != null);
+
+  testWidgets('panel-s6: multi-select', (t) async {
+    seedShotHistory(db);
+    model.refresh();
+    for (final i in [2, 5, 6]) {
+      model.toggleChosen(model.clips[i].id);
+    }
+    await shoot(t, panel(), const Size(1920, 380), 'panel-s6', settle: () => decode(t));
+  }, skip: shotsSkip != null);
 }
