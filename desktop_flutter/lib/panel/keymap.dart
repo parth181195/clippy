@@ -172,6 +172,21 @@ class _PanelKeysState extends State<PanelKeys> {
 
   ClipSummary? get _sel => m.selected;
 
+  /// What a clip key acts on: the right-clicked clip while its menu is open,
+  /// else the selection (final review C2).
+  ClipSummary? get _target => switch (m.overlay) {
+        ContextMenu(:final clipId) => m.db.summaryOf(clipId),
+        _ => _sel,
+      };
+
+  /// A clip key acts on [_target], taken before the menu (if open) closes.
+  void _onTarget(void Function(ClipSummary c) run) {
+    final c = _target;
+    if (c == null) return;
+    if (m.overlay is ContextMenu) m.closeOverlay();
+    run(c);
+  }
+
   Action<T> _act<T extends Intent>(void Function(T intent) run, {bool Function(T intent)? enabled}) =>
       _PanelAction<T>(run, enabled ?? (_) => true);
 
@@ -193,30 +208,36 @@ class _PanelKeysState extends State<PanelKeys> {
                 if (text != null) on.pasteText?.call(text, i.mode);
                 return;
               }
-              on.paste(_sel!.id, i.mode);
+              final sel = _sel;
+              if (sel == null || (i.mode == PasteMode.plainText && !sel.isTextShaped)) return;
+              on.paste(sel.id, i.mode);
             },
-            enabled: (i) =>
-                _menu != null ||
-                m.multi ||
-                (_sel != null && (i.mode != PasteMode.plainText || _sel!.isTextShaped)),
+            // Always handled, even with nothing to paste: an unhandled Enter
+            // makes the Linux text input finish editing and drop focus (I1).
           ),
           CopyOnlyIntent: _act<CopyOnlyIntent>((_) {
-            on.copyOnly!(_sel!.id);
+            final c = _target;
+            if (c == null || on.copyOnly == null) return;
+            on.copyOnly!(c.id);
             m.showToast('Copied');
-          }, enabled: (_) => _sel != null && on.copyOnly != null),
+          }),
           PickIntent: _act<PickIntent>((i) => on.paste(m.clips[i.n - 1].id, PasteMode.normal),
               enabled: (i) => i.n <= m.clips.length),
-          FavouriteIntent: _act<FavouriteIntent>((_) => m.toggleFavourite(_sel!.id), enabled: (_) => _sel != null),
-          PinIntent: _act<PinIntent>((_) => m.togglePin(_sel!.id), enabled: (_) => _sel != null),
-          EditIntent: _act<EditIntent>((_) => m.startEdit(_sel!.id), enabled: (_) => _sel != null),
-          DeleteIntent: _act<DeleteIntent>((i) => m.multi ? m.deleteChosen() : m.delete(_sel!.id, force: i.force),
-              enabled: (_) => _sel != null || m.multi),
-          OpenIntent: _act<OpenIntent>((_) => on.open!(_sel!.id),
+          FavouriteIntent: _act<FavouriteIntent>((_) => _onTarget((c) => m.toggleFavourite(c.id)),
+              enabled: (_) => _target != null),
+          PinIntent: _act<PinIntent>((_) => _onTarget((c) => m.togglePin(c.id)), enabled: (_) => _target != null),
+          EditIntent: _act<EditIntent>((_) => _onTarget((c) => m.startEdit(c.id)), enabled: (_) => _target != null),
+          DeleteIntent: _act<DeleteIntent>(
+              (i) => m.multi && m.overlay is! ContextMenu
+                  ? m.deleteChosen()
+                  : _onTarget((c) => m.delete(c.id, force: i.force)),
+              enabled: (_) => _target != null || m.multi),
+          OpenIntent: _act<OpenIntent>((_) => _onTarget((c) => on.open!(c.id)),
               enabled: (_) =>
                   on.open != null &&
-                  const {ContentType.link, ContentType.image, ContentType.file}.contains(_sel?.type)),
+                  const {ContentType.link, ContentType.image, ContentType.file}.contains(_target?.type)),
           MergeIntent: _act<MergeIntent>((_) => m.mergeChosen(), enabled: (_) => m.multi),
-          PaletteIntent: _act<PaletteIntent>((_) => m.openOverlay(const Palette())),
+          PaletteIntent: _act<PaletteIntent>((_) => m.openOverlay(Palette(clipId: m.selectedId))),
           TypeMenuIntent: _act<TypeMenuIntent>((_) => m.openOverlay(const TypeMenu())),
           SheetIntent: _act<SheetIntent>((_) => m.overlay is Sheet ? m.closeOverlay() : m.openOverlay(const Sheet()),
               enabled: (_) => m.overlay is Sheet || (m.query.isEmpty && m.typeToken == null)),

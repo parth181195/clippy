@@ -30,11 +30,12 @@ class _CloseIntent extends Intent {
 /// clip's actions, its type's custom actions, and Clippy's own. Rows of later
 /// milestones (send, pair, pick colour, screenshot) appear with them.
 class PaletteView extends StatefulWidget {
-  const PaletteView({super.key, required this.model, required this.db, required this.on});
+  const PaletteView({super.key, required this.model, required this.db, required this.on, this.clipId});
 
   final PanelModel model;
   final ClippyDb db;
   final PanelCallbacks on;
+  final int? clipId;
 
   @override
   State<PaletteView> createState() => _PaletteViewState();
@@ -54,6 +55,8 @@ class _PaletteViewState extends State<PaletteView> {
 
   PanelModel get m => widget.model;
   PanelCallbacks get on => widget.on;
+  ClipSummary? get _clip => widget.clipId == null ? null : widget.db.summaryOf(widget.clipId!);
+  final _selectedKey = GlobalKey();
 
   @override
   void initState() {
@@ -73,7 +76,7 @@ class _PaletteViewState extends State<PaletteView> {
   }
 
   List<(String, List<ClipMenuItem>)> get _groups {
-    final c = m.selected;
+    final c = _clip;
     final groups = <(String, List<ClipMenuItem>)>[];
     if (c != null) {
       final copy = on.copyOnly;
@@ -114,7 +117,14 @@ class _PaletteViewState extends State<PaletteView> {
 
   void _move(int d) {
     final n = _items.length;
-    if (n > 0) setState(() => _index = (_index + d) % n);
+    if (n == 0) return;
+    setState(() => _index = (_index + d) % n);
+    // Keyboard-first: the selected row stays in view (final review M8).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _selectedKey.currentContext;
+      if (ctx != null) Scrollable.ensureVisible(ctx, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+      if (ctx != null) Scrollable.ensureVisible(ctx, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart);
+    });
   }
 
   void _run([ClipMenuItem? item]) {
@@ -128,15 +138,15 @@ class _PaletteViewState extends State<PaletteView> {
   @override
   Widget build(BuildContext context) {
     final c = ClippyColors.of(context);
-    final sel = m.selected;
+    final sel = _clip;
     final rows = <Widget>[];
     var i = 0;
     for (final (head, items) in _groups) {
       rows.add(MenuGroupHead(head));
       for (final item in items) {
         final here = i++;
-        rows.add(MenuRow(label: item.label, keys: item.keys, note: item.note, enabled: item.enabled,
-            selected: here == _index, outlined: true, onTap: () => _run(item)));
+        rows.add(MenuRow(key: here == _index ? _selectedKey : null, label: item.label, keys: item.keys,
+            note: item.note, enabled: item.enabled, selected: here == _index, outlined: true, onTap: () => _run(item)));
       }
     }
     return Stack(children: [
@@ -154,6 +164,8 @@ class _PaletteViewState extends State<PaletteView> {
               SingleActivator(LogicalKeyboardKey.arrowDown): _MoveIntent(1),
               SingleActivator(LogicalKeyboardKey.arrowUp): _MoveIntent(-1),
               SingleActivator(LogicalKeyboardKey.enter, includeRepeats: false): _RunIntent(),
+              SingleActivator(LogicalKeyboardKey.enter, shift: true, includeRepeats: false): _RunIntent(),
+              SingleActivator(LogicalKeyboardKey.enter, control: true, includeRepeats: false): _RunIntent(),
               SingleActivator(LogicalKeyboardKey.escape, includeRepeats: false): _CloseIntent(),
             },
             child: Actions(
@@ -178,6 +190,8 @@ class _PaletteViewState extends State<PaletteView> {
                           style: ClippyText.sans(14, color: c.fg),
                           cursorColor: c.ring,
                           onChanged: (_) => setState(() => _index = 0),
+                          onTapOutside: (_) {},
+                          onEditingComplete: () {},
                           decoration: const InputDecoration.collapsed(hintText: null).copyWith(
                             hint: Padding(
                               padding: const EdgeInsets.only(left: 4),

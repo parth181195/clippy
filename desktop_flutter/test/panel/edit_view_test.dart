@@ -131,7 +131,10 @@ void main() {
     await t.pump();
     await t.pump(const Duration(milliseconds: 1)); // the content loads
     final e = t.widget<EditableText>(find.descendant(of: find.byType(EditView), matching: find.byType(EditableText)));
-    expect((e.style.fontFamily, e.maxLines), ('Ubuntu Sans Mono', 1));
+    // One line to start, but Enter still adds a line (final review I2).
+    expect((e.style.fontFamily, e.minLines, e.maxLines), ('Ubuntu Sans Mono', 1, null));
+    expect(t.getSize(find.descendant(of: find.byType(EditView), matching: find.byType(EditableText))).height,
+        lessThan(30));
     model.endEdit();
     final long = add('line one\nline two');
     model.startEdit(long);

@@ -6,8 +6,10 @@ import 'package:clippy_desktop/data/clip.dart';
 import 'package:clippy_desktop/data/clippy_db.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:sqlite3/sqlite3.dart';
 
 Uint8List png(int w, int h) => Uint8List.fromList(img.encodePng(img.Image(width: w, height: h)));
+String hex(List<int> b) => [for (final x in b) x.toRadixString(16).padLeft(2, '0')].join();
 
 void main() {
   late Directory tmp;
@@ -20,6 +22,16 @@ void main() {
     db.close();
     tmp.deleteSync(recursive: true);
   });
+
+  /// Writes as another program (Electron) would: a second connection.
+  void raw(String sql) {
+    final r = sqlite3.open('${tmp.path}/c.db');
+    try {
+      r.execute(sql);
+    } finally {
+      r.close();
+    }
+  }
 
   int add(String s, int at, {ContentType type = ContentType.text, String mime = 'text/plain'}) => db
       .insertClip(type: type, content: utf8.encode(s), mime: mime, preview: s.length > 280 ? s.substring(0, 280) : s,
@@ -68,12 +80,33 @@ void main() {
     expect(previews(const ClipQuery(text: 'say "')), ['say "hi" (now)']);
   });
 
-  test('summaries carry the mime, size and thumbnail size', () {
+  // Final review I4 / the M2a memory gate: the list never reads a blob. The
+  // aspect comes from the preview the Flutter pipeline writes ("Image W×H"),
+  // else from thumbnail sizes learnt once (the start-up backfill reads them).
+  test('summaries carry the mime and size, and the image size from its preview', () {
     final id = db.insertClip(type: ContentType.image, content: png(1280, 400), mime: 'image/png', preview: 'Image 1280×400',
         nowMs: 1).id;
     db.setThumbnail(id, png(320, 100));
     final c = db.queryClips(const ClipQuery()).single;
-    expect((c.mime, c.byteSize > 0, c.thumbWidth, c.thumbHeight), ('image/png', true, 320, 100));
+    expect((c.mime, c.byteSize > 0, c.thumbWidth, c.thumbHeight, c.hasThumbnail), ('image/png', true, 1280, 400, true));
+  });
+
+  test("an Electron image's aspect is learnt from its thumbnail once, not on every query", () {
+    final id = db.insertClip(type: ContentType.image, content: png(1080, 2400), mime: 'image/png',
+        preview: 'Image 51234 bytes', nowMs: 1).id;
+    raw("INSERT INTO clip_thumbnails(clip_id, png_bytes) VALUES ($id, x'00')"); // as Electron left it
+    expect(db.queryClips(const ClipQuery()).single.thumbWidth, isNull);
+    db.setThumbnail(id, png(144, 320)); // the backfill re-cuts it; its size is now known
+    expect((db.queryClips(const ClipQuery()).single.thumbWidth, db.queryClips(const ClipQuery()).single.thumbHeight),
+        (144, 320));
+  });
+
+  test('thumbnailSizes teaches the list the sizes it read', () {
+    final id = db.insertClip(type: ContentType.image, content: png(4, 2), mime: 'image/png', preview: 'Image 9 bytes', nowMs: 1).id;
+    raw("INSERT INTO clip_thumbnails(clip_id, png_bytes) VALUES ($id, x'${hex(png(200, 100))}')");
+    expect(db.queryClips(const ClipQuery()).single.thumbWidth, isNull);
+    db.thumbnailSizes();
+    expect(db.queryClips(const ClipQuery()).single.thumbWidth, 200);
   });
 
   test('counts give the total, favourites and each type', () {
@@ -154,10 +187,27 @@ void main() {
     expect(db.actionsFor(ContentType.emoji), isEmpty);
   });
 
+  test("imageSize uses the preview's size, else reads the content once and remembers it", () {
+    final a = db.insertClip(type: ContentType.image, content: png(8, 8), mime: 'image/png', preview: 'Image 1280×400', nowMs: 1).id;
+    expect(db.imageSize(a), (width: 1280, height: 400));
+    final b = db.insertClip(type: ContentType.image, content: png(1080, 2400), mime: 'image/png',
+        preview: 'Image 999 bytes', nowMs: 2).id;
+    expect(db.imageSize(b), (width: 1080, height: 2400));
+    raw("UPDATE clips SET content = x'00' WHERE id = $b"); // not read again
+    expect(db.imageSize(b), (width: 1080, height: 2400));
+  });
+
   test('imageSize reads the content PNG header', () {
     final id = db.insertClip(type: ContentType.image, content: png(1080, 2400), mime: 'image/png', preview: 'Image',
         nowMs: 1).id;
     expect(db.imageSize(id), (width: 1080, height: 2400));
     expect(db.imageSize(add('text', 2)), isNull);
+  });
+
+  // Final review I4: paste all and merge read text clips only, never an image.
+  test('textOf gives a text clip\'s text and nothing for an image', () {
+    final t = add('words', 1);
+    final i = db.insertClip(type: ContentType.image, content: png(4, 4), mime: 'image/png', preview: 'Image 4×4', nowMs: 2).id;
+    expect((db.textOf(t), db.textOf(i)), ('words', null));
   });
 }

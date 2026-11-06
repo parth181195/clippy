@@ -100,7 +100,6 @@ class _EditViewState extends State<EditView> {
     final mono = clip?.type == ContentType.code || clip?.type == ContentType.link;
     final value = _text.text;
     final lines = '\n'.allMatches(value).length + 1;
-    final short = lines == 1 && value.length <= 120;
     final style = mono ? ClippyText.mono(14, height: 22, color: c.fg) : ClippyText.sans(14, height: 22, color: c.fg);
     final mark = clip?.sourceDeviceName == null ? appMark(clip?.sourceApp) : null;
     final editor = Container(
@@ -117,8 +116,12 @@ class _EditViewState extends State<EditView> {
         autofocus: true,
         style: style,
         cursorColor: c.ring,
-        // Sized to the content (S5); it scrolls once it outgrows the panel.
-        maxLines: short ? 1 : null,
+        // Sized to the content (S5): one line to start, and Enter always adds
+        // a line (final review I2); it scrolls once it outgrows the panel.
+        minLines: 1,
+        maxLines: null,
+        keyboardType: TextInputType.multiline,
+        onTapOutside: (_) {},
         decoration: const InputDecoration.collapsed(hintText: null),
         onChanged: m.setDraft,
       ),

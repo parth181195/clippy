@@ -111,8 +111,13 @@ class ClippyDb {
   void addRepresentation(int clipId, String mime, Uint8List content) => _db.execute(
       'INSERT OR REPLACE INTO clip_representations(clip_id, mime, content) VALUES (?, ?, ?)', [clipId, mime, content]);
 
-  void setThumbnail(int clipId, Uint8List png) =>
-      _db.execute('INSERT OR REPLACE INTO clip_thumbnails(clip_id, png_bytes) VALUES (?, ?)', [clipId, png]);
+  void setThumbnail(int clipId, Uint8List png) {
+    _db.execute('INSERT OR REPLACE INTO clip_thumbnails(clip_id, png_bytes) VALUES (?, ?)', [clipId, png]);
+    if (png.length >= 24) {
+      final t = _sized(clipId, Uint8List.sublistView(png, 16, 24));
+      _learnThumb(clipId, (width: t.width, height: t.height));
+    }
+  }
 
   Uint8List? thumbnailFor(int clipId) {
     final rows = _db.select('SELECT png_bytes FROM clip_thumbnails WHERE clip_id = ?', [clipId]);
@@ -129,10 +134,19 @@ class ClippyDb {
 
   /// Each thumbnail's size from its PNG header (bytes 17–24), without
   /// loading the image. Rows that aren't PNG come back as 0×0.
-  List<({int id, int width, int height})> thumbnailSizes() => [
-        for (final r in _db.select('SELECT clip_id, substr(png_bytes, 17, 8) AS ihdr FROM clip_thumbnails ORDER BY clip_id'))
-          _sized(r['clip_id'] as int, r['ihdr']),
-      ];
+  ///
+  /// It reads every thumbnail once (the start-up backfill calls it), and the
+  /// list learns their sizes from it.
+  List<({int id, int width, int height})> thumbnailSizes() {
+    final sizes = [
+      for (final r in _db.select('SELECT clip_id, substr(png_bytes, 17, 8) AS ihdr FROM clip_thumbnails ORDER BY clip_id'))
+        _sized(r['clip_id'] as int, r['ihdr']),
+    ];
+    for (final t in sizes) {
+      _learnThumb(t.id, (width: t.width, height: t.height));
+    }
+    return sizes;
+  }
 
   static ({int id, int width, int height}) _sized(int id, Object? ihdr) {
     if (ihdr is! Uint8List || ihdr.length < 8) return (id: id, width: 0, height: 0);
@@ -140,24 +154,49 @@ class ClippyDb {
     return (id: id, width: d.getUint32(0), height: d.getUint32(4));
   }
 
+  // No blob is read here: `substr()` on a BLOB makes SQLite load all of it,
+  // which cost ~20 MB at rest in the M2a memory gate. `length()` doesn't.
   static const _summaryColumns =
       'SELECT c.id, c.content_type, c.preview, c.source_app, c.is_favorite, c.is_pinned, c.created_at, '
-      'c.source_device_name, c.mime, length(c.content) AS byte_size, substr(t.png_bytes, 17, 8) AS ihdr '
-      'FROM clips c LEFT JOIN clip_thumbnails t ON t.clip_id = c.id';
+      'c.source_device_name, c.mime, length(c.content) AS byte_size, '
+      'EXISTS (SELECT 1 FROM clip_thumbnails t WHERE t.clip_id = c.id) AS has_thumb '
+      'FROM clips c';
   static const _panelOrder = ' ORDER BY c.is_pinned DESC, c.is_favorite DESC, c.created_at DESC';
 
-  static ClipSummary _summary(Row r) {
-    final thumb = r['ihdr'] == null ? null : _sized(0, r['ihdr']);
+  /// Image sizes learnt without a query reading blobs: from thumbnails this
+  /// process wrote or measured ([setThumbnail], [thumbnailSizes]).
+  final _thumbSize = <int, ({int width, int height})>{};
+
+  /// Content sizes read once each (the stage's W × H, [imageSize]).
+  final _contentSize = <int, ({int width, int height})?>{};
+
+  static final _sizePreview = RegExp(r'^Image (\d+)×(\d+)$');
+
+  /// "Image 1280×400", as the Flutter pipeline writes it. Electron wrote
+  /// "Image N bytes", which says nothing about the size.
+  static ({int width, int height})? _previewSize(String? preview) {
+    final m = _sizePreview.firstMatch(preview ?? '');
+    return m == null ? null : (width: int.parse(m[1]!), height: int.parse(m[2]!));
+  }
+
+  void _learnThumb(int id, ({int width, int height}) size) {
+    if (size.width > 0 && size.height > 0) _thumbSize[id] = size;
+  }
+
+  ClipSummary _summary(Row r) {
+    final id = r['id'] as int;
+    final type = ContentType.fromDb(r['content_type'] as String);
+    final thumb = type == ContentType.image ? _previewSize(r['preview'] as String?) ?? _thumbSize[id] : null;
     return ClipSummary(
-      id: r['id'] as int,
-      type: ContentType.fromDb(r['content_type'] as String),
+      id: id,
+      type: type,
       preview: (r['preview'] as String?) ?? '',
       sourceApp: r['source_app'] as String?,
       isFavorite: r['is_favorite'] == 1,
       isPinned: r['is_pinned'] == 1,
       createdAt: r['created_at'] as int,
       sourceDeviceName: r['source_device_name'] as String?,
-      hasThumbnail: thumb != null,
+      hasThumbnail: r['has_thumb'] == 1,
       mime: r['mime'] as String,
       byteSize: r['byte_size'] as int,
       thumbWidth: thumb?.width,
@@ -255,8 +294,7 @@ class ClippyDb {
   InsertResult? merge(List<int> ids, {required int nowMs}) {
     final parts = <String>[];
     for (final id in ids) {
-      final c = contentFor(id);
-      if (c != null && c.mime.startsWith('text/')) parts.add(utf8.decode(c.content, allowMalformed: true));
+      if (textOf(id) case final t?) parts.add(t);
     }
     if (parts.length < 2) return null;
     final text = parts.join('\n');
@@ -299,9 +337,18 @@ class ClippyDb {
     return _db.lastInsertRowId;
   }
 
-  /// An image clip's real size, from its content's PNG header; null for
-  /// anything that isn't a PNG.
+  /// An image clip's real size: from its preview when the Flutter pipeline
+  /// wrote one, else from its content's PNG header, read once and remembered
+  /// (a clip's content never changes). Null for anything that isn't a PNG.
   ({int width, int height})? imageSize(int id) {
+    if (_contentSize.containsKey(id)) return _contentSize[id];
+    final p = _db.select('SELECT preview FROM clips WHERE id = ?', [id]);
+    if (p.isEmpty) return null;
+    final fromPreview = _previewSize(p.first['preview'] as String?);
+    return _contentSize[id] = fromPreview ?? _readImageSize(id);
+  }
+
+  ({int width, int height})? _readImageSize(int id) {
     final rows = _db.select("SELECT substr(content, 1, 8) = x'89504E470D0A1A0A' AS png, substr(content, 17, 8) AS ihdr "
         'FROM clips WHERE id = ?', [id]);
     if (rows.isEmpty || rows.first['png'] != 1) return null;
@@ -313,6 +360,13 @@ class ClippyDb {
   int? newestClipId() {
     final rows = _db.select('SELECT id FROM clips ORDER BY created_at DESC, id DESC LIMIT 1');
     return rows.isEmpty ? null : rows.first['id'] as int;
+  }
+
+  /// A text-shaped clip's text; null for anything else, whose content isn't
+  /// read at all (final review I4: paste all and merge).
+  String? textOf(int id) {
+    final rows = _db.select("SELECT content FROM clips WHERE id = ? AND mime LIKE 'text/%'", [id]);
+    return rows.isEmpty ? null : utf8.decode(rows.first['content'] as Uint8List, allowMalformed: true);
   }
 
   ({Uint8List content, String mime})? contentFor(int id) {

@@ -49,7 +49,7 @@ class CardBody extends StatelessWidget {
       child: Align(alignment: Alignment.topLeft, child: child));
 
   Widget _code(ClippyColors c) {
-    final lines = clip.preview.split('\n');
+    final lines = splitLines(clip.preview);
     final n = ((height - 24) / 21).floor();
     return Column(key: const ValueKey('code-body'), crossAxisAlignment: CrossAxisAlignment.start, children: [
       for (final line in lines.take(n)) codeLine(line, ClippyText.mono(13, height: 21), c.fg, c.ink(c.t2)),
@@ -137,7 +137,9 @@ class CardBody extends StatelessWidget {
 /// One source line: the head word at weight 500 in [head], the rest in
 /// [rest], never wrapped (X§4, code).
 Widget codeLine(String line, TextStyle style, Color head, Color rest) {
-  final m = RegExp(r'^(\s*\S*)(.*)$').firstMatch(line)!;
+  // [\s\S] rather than `.`: a CR or U+2028 left in a line must not stop the
+  // match (final review I3).
+  final m = RegExp(r'^(\s*\S*)([\s\S]*)$').firstMatch(line)!;
   return RichText(
     maxLines: 1,
     softWrap: false,
@@ -149,3 +151,6 @@ Widget codeLine(String line, TextStyle style, Color head, Color rest) {
     ]),
   );
 }
+
+/// Source lines, whatever the line ends: LF, CRLF, CR, U+2028, U+2029.
+List<String> splitLines(String text) => text.split(RegExp('\r\n|[\n\r\u2028\u2029]'));

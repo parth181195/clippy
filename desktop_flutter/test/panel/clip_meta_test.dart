@@ -88,4 +88,11 @@ void main() {
     expect(friendlyApp('שלום עולם'), 'שלום עולם');
     expect(appMark('ש')!.initial, 'ש');
   });
+
+  // Re-graded from the final review: devtools prints rgb(NaN, NaN, NaN).
+  test('parseCssColor turns away NaN and Infinity instead of throwing', () {
+    expect(parseCssColor('rgb(NaN, NaN, NaN)'), isNull);
+    expect(parseCssColor('hsl(Infinity, 50%, 50%)'), isNull);
+    expect(parseCssColor('rgb(233 86 120)'), const Color(0xFFE95678));
+  });
 }

@@ -77,6 +77,11 @@ class Header extends StatelessWidget {
             autofocus: true,
             readOnly: readOnly,
             onChanged: model.setQuery,
+            // On Linux a mouse-down anywhere else unfocuses a field, and an
+            // unhandled Enter "completes" it; the search field must keep
+            // focus through both, or the keys stop (final review C1, I1).
+            onTapOutside: (_) {},
+            onEditingComplete: () {},
             style: ClippyText.sans(20, color: c.fg),
             cursorColor: c.ring,
             cursorWidth: 2,

@@ -157,7 +157,8 @@ class PanelViewState extends State<PanelView> {
                       key: contextMenuKey, model: m, db: widget.db, clipId: overlay.clipId, on: widget.on),
                 ),
               ],
-              if (overlay is Palette) Positioned.fill(child: PaletteView(model: m, db: widget.db, on: widget.on)),
+              if (overlay is Palette)
+                Positioned.fill(child: PaletteView(model: m, db: widget.db, on: widget.on, clipId: overlay.clipId)),
               if (overlay is Tip) Positioned(left: 12, top: 58, child: OnboardingTip(model: m, step: overlay.step)),
               if (overlay is Sheet)
                 Positioned.fill(

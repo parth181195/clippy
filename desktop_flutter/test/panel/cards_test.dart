@@ -253,4 +253,15 @@ void main() {
     await pump(t, stage(tall));
     expect(t.takeException(), isNull);
   });
+
+  // Final review I3: VS Code on a CRLF file; the line-end used to throw.
+  testWidgets('code with Windows line ends and Unicode line separators renders', (t) async {
+    await pump(t, card(clip('one\r\ntwo\u2028three\r\n', type: ContentType.code)));
+    expect(t.takeException(), isNull);
+    final lines = t.widgetList<RichText>(
+        find.descendant(of: find.byKey(const ValueKey('code-body')), matching: find.byType(RichText)));
+    expect(lines.first.text.toPlainText(), 'one');
+    await pump(t, stage(clip('a\r\nb', type: ContentType.code)));
+    expect(t.takeException(), isNull);
+  });
 }

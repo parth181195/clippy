@@ -9,7 +9,7 @@ import '../../ui/primitives.dart';
 import '../../ui/tokens.dart';
 import '../clip_image.dart';
 import '../clip_meta.dart';
-import 'card_body.dart' show codeLine;
+import 'card_body.dart' show codeLine, splitLines;
 import 'clip_card.dart';
 import 'hover_bar.dart';
 import 'highlight.dart' as hl;
@@ -173,7 +173,7 @@ class _StageState extends State<Stage> {
             maxLines: 6, overflow: TextOverflow.ellipsis);
       case ContentType.code:
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          for (final line in clip.preview.split('\n').take(7)) codeLine(line, ClippyText.mono(15, height: 24), ink, soft),
+          for (final line in splitLines(clip.preview).take(7)) codeLine(line, ClippyText.mono(15, height: 24), ink, soft),
         ]);
       case ContentType.image:
         final size = widget.db.imageSize(clip.id);

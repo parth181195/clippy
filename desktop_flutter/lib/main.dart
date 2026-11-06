@@ -165,6 +165,7 @@ Future<void> main(List<String> argv) async {
   Timer(const Duration(seconds: 3), () async {
     final n = await backfillThumbnails(db, clipboard.thumbnail);
     if (n > 0) logLine('re-cut $n legacy thumbnails');
+    model.refresh(); // the backfill learnt every thumbnail's size: cards get their widths
   });
   if (selftest != null) return runMemSelftest(panel: panel, scroll: scroll);
   // A cold start without --hidden opens the panel; the main thread is busy

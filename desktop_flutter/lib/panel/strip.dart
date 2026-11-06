@@ -181,7 +181,10 @@ class _StripState extends State<Strip> {
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () => _click(clip.id),
-                onSecondaryTapUp: (d) => m.openOverlay(ContextMenu(clipId: clip.id, at: d.globalPosition)),
+                onSecondaryTapUp: (d) {
+                  if (!m.multi) m.select(clip.id);
+                  m.openOverlay(ContextMenu(clipId: clip.id, at: d.globalPosition));
+                },
                 child: item,
               ),
               if (i < clips.length - 1) const SizedBox(width: cardGap),

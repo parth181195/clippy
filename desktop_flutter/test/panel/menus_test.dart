@@ -206,4 +206,23 @@ void main() {
     await palette(t);
     expect(find.textContaining('This '), findsNothing);
   });
+
+  // Re-graded from the final review: Ctrl+K is keyboard-first; the selected
+  // row must stay in view as the arrows move it.
+  testWidgets('the palette scrolls to keep the selected row in view', (t) async {
+    db.insertAction(type: ContentType.link, label: 'Open in Firefox', command: 'firefox');
+    add('https://react.dev', type: ContentType.link);
+    await pump(t);
+    await palette(t);
+    for (var i = 0; i < 10; i++) { // the last of 11 rows
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await t.pump();
+    }
+    await t.pump(); // the scroll lands on the next frame
+    final selected = t.widgetList<MenuRow>(find.byType(MenuRow, skipOffstage: false)).firstWhere((r) => r.selected);
+    final row = t.getRect(find.byWidget(selected));
+    final list = t.getRect(find.descendant(of: find.byType(PaletteView), matching: find.byType(ListView)));
+    expect(row.top, greaterThanOrEqualTo(list.top - 0.5));
+    expect(row.bottom, lessThanOrEqualTo(list.bottom + 0.5));
+  });
 }

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
@@ -29,7 +28,11 @@ class ContextMenu extends PanelOverlay {
 }
 
 class Palette extends PanelOverlay {
-  const Palette();
+  const Palette({this.clipId});
+
+  /// The clip it acts on, fixed when it opens: a clip arriving meanwhile
+  /// doesn't take its actions (final review M4).
+  final int? clipId;
 }
 
 class Sheet extends PanelOverlay {
@@ -226,8 +229,7 @@ class PanelModel extends ChangeNotifier {
   String? chosenText() {
     final parts = <String>[];
     for (final id in chosen) {
-      final c = db.contentFor(id);
-      if (c != null && c.mime.startsWith('text/')) parts.add(utf8.decode(c.content, allowMalformed: true));
+      if (db.textOf(id) case final t?) parts.add(t);
     }
     return parts.isEmpty ? null : parts.join('\n');
   }
