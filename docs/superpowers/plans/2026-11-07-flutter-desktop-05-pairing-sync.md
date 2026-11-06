@@ -369,7 +369,7 @@ Plan 3's Global Constraints apply unchanged, plus:
   - `tool/it/electron_host.cjs`;
   - `tool/it/seed_sync_db.dart`;
   - `tool/it/sync.sh`;
-  - `tool/it/fixtures/sync-electron-v0.4.2.log`.
+  - `tool/it/fixtures/sync-electron-v0.4.2.txt`.
 - Modify: `tool/it/session.sh` (`--net` runs the session through `netns.sh`)
 
 **Interfaces:**

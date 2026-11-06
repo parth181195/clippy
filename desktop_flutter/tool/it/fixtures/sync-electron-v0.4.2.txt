@@ -1,0 +1,36 @@
+OK   1 pair: QR fields in order, types {'v': 'int', 'device_id': 'str', 'name': 'str', 'host': 'str', 'port': 'int', 'psk': 'str', 'pubkey': 'str', 'ts': 'int', 'qr_id': 'str'}
+OK   1 pair: ACK {ref_id} for the HELLO
+OK   1 pair: backfill ['alpha', 'beta', 'ghp_aB3dE5fG', 'https://exam']
+OK   1 pair: each CLIP_NEW inlined, hash = sha256 of the content
+     1 pair: paired row os=None app=None pubkey=32
+OK   2 clip in: stored, from phone-1 / Pixel 8 (('phone-1', 'Pixel 8'))
+OK   3 clip out: a capture goes as CLIP_NEW
+OK   3 clip out: the secret is sent
+OK   4 send: a 5000-byte text arrives in full
+OK   4 send: the PNG: OFFER, ACCEPT, 10 CHUNKs, DONE, size and sha256 checked
+OK   5 file in: a 300 KB PNG becomes an image clip
+OK   5 file in: an 11 MiB offer gets FILE_CANCEL too_large
+OK   5 file in: a wrong-hash file makes no clip
+     5 file in: the phone was told: ['FILE_ACCEPT']
+OK   6 reconnect: phone 0.4.0's HELLO → ACK
+OK   6 reconnect: device_os 'Android 15'
+OK   6 reconnect: phone 0.3.1's HELLO → ACK
+OK   6 reconnect: 0.3.1 keeps device_os ('Android 15')
+     6 reconnect: badsig: ACK=False closed_by_desktop=False
+OK   6 reconnect: badsig → no ACK
+     6 reconnect: skew: ACK=False closed_by_desktop=False
+OK   6 reconnect: skew → no ACK
+     6 reconnect: nosig: ACK=True closed_by_desktop=False
+OK   7 outbox: a send while the phone is away leaves an outbox row (1)
+OK   7 outbox: after reconnect: ['ACK', 'CLIP_NEW', 'CLIP_NEW', 'CLIP_NEW', 'CLIP_NEW', 'CLIP_NEW', 'CLIP_NEW', 'CLIP_NEW']
+OK   7 outbox: emptied
+OK   8 code reuse: a second phone with the used QR → no ACK
+     8 code reuse: paired rows after it: ['phone-2'] (v0.4.2 "heals" a keyed row to the stranger's id)
+     8 code reuse: a paired phone reconnecting while a code waits: ACK=True psk_kept=False
+OK   8 code reuse: and again afterwards: ACK=True
+OK   8 code reuse: the code at 61 s → no ACK
+OK   9 theme: THEME {'mode': 'dark', 'accent': '#FF6B6B'}
+     10 mdns: [sync] mdns publish {"name":"clippy-desktop","type":"clippy","protocol":"tcp","port":43117,"txt":{"device_id":"clippy-desktop","version":"0.4.2"}}
+OK   10 mdns: _clippy._tcp on 43117 with device_id and version
+OK   11 unpair: UNPAIR from the phone deletes its row
+sync (electron): PASS

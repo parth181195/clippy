@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Run a command inside an isolated, headless GNOME (mutter) session.
 #
-#   tool/it/session.sh [--mesa] [--dconf] [--monitors WxH[,WxH]] -- <command…>
+#   tool/it/session.sh [--mesa] [--dconf] [--net] [--monitors WxH[,WxH]] -- <command…>
+#
+# --net runs the whole session in tool/it/netns.sh: a private network (only
+# lo) and a private system bus, for anything that binds 43117 or calls Avahi.
 #
 # Isolation (spec §8): its own HOME, XDG_CONFIG/DATA/CACHE_HOME, XDG_RUNTIME_DIR
 # (mode 700) and session bus; GSETTINGS_BACKEND=memory unless --dconf. Never
@@ -21,14 +24,15 @@
 set -u
 IT=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$IT/../.." && pwd)
-MESA=; DCONF=; MONITORS=2560x1440
+MESA=; DCONF=; NET=; MONITORS=2560x1440
 while [ $# -gt 0 ]; do
   case "$1" in
     --mesa) MESA=1; shift ;;
     --dconf) DCONF=1; shift ;;
+    --net) NET=1; shift ;;
     --monitors) MONITORS=$2; shift 2 ;;
     --) shift; break ;;
-    *) echo "usage: session.sh [--mesa] [--dconf] [--monitors WxH[,WxH]] -- <command…>" >&2; exit 2 ;;
+    *) echo "usage: session.sh [--mesa] [--dconf] [--net] [--monitors WxH[,WxH]] -- <command…>" >&2; exit 2 ;;
   esac
 done
 [ $# -gt 0 ] || { echo "session.sh: no command" >&2; exit 2; }
@@ -63,9 +67,17 @@ ENVV=(PATH="$PATH" HOME="$T/home" XDG_CONFIG_HOME="$T/cfg" XDG_DATA_HOME="$T/dat
 for v in CLIPPY_MEM_ROUNDS CLIPPY_MEM_REST CLIPPY_MEM_LEAK_MB CLIPPY_MEM_HIDE; do [ -n "${!v:-}" ] && ENVV+=("$v=${!v}"); done
 
 # Mesa (software GL) applies to the command and its children, not to mutter.
-timeout "${CLIPPY_IT_TIMEOUT:-1200}" env -i "${ENVV[@]}" \
-  dbus-run-session -- mutter --headless --wayland "${VMON[@]}" -- \
-  bash -c 'if [ -n "$CLIPPY_MESA" ]; then export __GLX_VENDOR_LIBRARY_NAME=mesa LIBGL_ALWAYS_SOFTWARE=1 __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json; fi; exec "$@"' _ "$@" &
+LAUNCH=(timeout "${CLIPPY_IT_TIMEOUT:-1200}" env -i "${ENVV[@]}")
+INNER=(dbus-run-session -- mutter --headless --wayland "${VMON[@]}" --
+  bash -c 'if [ -n "$CLIPPY_MESA" ]; then export __GLX_VENDOR_LIBRARY_NAME=mesa LIBGL_ALWAYS_SOFTWARE=1 __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json; fi; exec "$@"' _ "$@")
+if [ -n "$NET" ]; then
+  # env -i drops the private system bus's address: hand it on explicitly.
+  "$IT/netns.sh" -- bash -c 'n=$1; shift; launch=("${@:1:n}"); shift "$n"
+    exec "${launch[@]}" DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SYSTEM_BUS_ADDRESS" CLIPPY_NETNS=1 "$@"' \
+    _ "${#LAUNCH[@]}" "${LAUNCH[@]}" "${INNER[@]}" &
+else
+  "${LAUNCH[@]}" "${INNER[@]}" &
+fi
 SESSION=$!
 wait "$SESSION"
 exit $?
