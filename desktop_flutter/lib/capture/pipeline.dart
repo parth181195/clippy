@@ -6,6 +6,10 @@ import '../data/clippy_db.dart';
 import 'detect.dart';
 import 'watcher.dart';
 
+/// A text clip's stored preview: its first 280 UTF-16 units, like v0.4.2's
+/// `slice(0, 280)`. Search sees only this (P02-02).
+String previewFor(String text) => text.length > 280 ? text.substring(0, 280) : text;
+
 /// Stores what the watcher captures (v0.4.2 `pipeline.ts`): skips excluded
 /// apps, types text, keeps the full content with a 280-character preview,
 /// stores images with their native thumbnail, and prunes after each new clip.
@@ -37,7 +41,7 @@ class CapturePipeline {
             type: type,
             content: utf8.encode(text),
             mime: mime,
-            preview: text.length > 280 ? text.substring(0, 280) : text,
+            preview: previewFor(text),
             sourceApp: focused,
             nowMs: _now(),
           );

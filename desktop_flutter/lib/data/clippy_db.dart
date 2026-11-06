@@ -5,7 +5,11 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
+import 'dart:convert';
+
+import '../capture/detect.dart';
 import 'clip.dart';
+import 'fts.dart';
 import 'schema.dart';
 
 /// Clippy's database, opened in place: the same file and schema Electron
@@ -136,25 +140,154 @@ class ClippyDb {
     return (id: id, width: d.getUint32(0), height: d.getUint32(4));
   }
 
-  List<ClipSummary> listClips({int limit = 50, int offset = 0}) => [
+  static const _summaryColumns =
+      'SELECT c.id, c.content_type, c.preview, c.source_app, c.is_favorite, c.is_pinned, c.created_at, '
+      'c.source_device_name, c.mime, length(c.content) AS byte_size, substr(t.png_bytes, 17, 8) AS ihdr '
+      'FROM clips c LEFT JOIN clip_thumbnails t ON t.clip_id = c.id';
+  static const _panelOrder = ' ORDER BY c.is_pinned DESC, c.is_favorite DESC, c.created_at DESC';
+
+  static ClipSummary _summary(Row r) {
+    final thumb = r['ihdr'] == null ? null : _sized(0, r['ihdr']);
+    return ClipSummary(
+      id: r['id'] as int,
+      type: ContentType.fromDb(r['content_type'] as String),
+      preview: (r['preview'] as String?) ?? '',
+      sourceApp: r['source_app'] as String?,
+      isFavorite: r['is_favorite'] == 1,
+      isPinned: r['is_pinned'] == 1,
+      createdAt: r['created_at'] as int,
+      sourceDeviceName: r['source_device_name'] as String?,
+      hasThumbnail: thumb != null,
+      mime: r['mime'] as String,
+      byteSize: r['byte_size'] as int,
+      thumbWidth: thumb?.width,
+      thumbHeight: thumb?.height,
+    );
+  }
+
+  List<ClipSummary> listClips({int limit = 50, int offset = 0}) =>
+      [for (final r in _db.select('$_summaryColumns$_panelOrder LIMIT ? OFFSET ?', [limit, offset])) _summary(r)];
+
+  /// What the panel lists (v0.4.2 `clip:list`): pinned, then favourites, then
+  /// newest, at most [limit] (P02-01); search, type and favourites combine
+  /// (P02-03).
+  List<ClipSummary> queryClips(ClipQuery q, {int limit = 500}) {
+    final where = <String>[];
+    final args = <Object?>[];
+    final fts = ftsQuery(q.text);
+    if (fts != null) {
+      where.add('c.id IN (SELECT rowid FROM clips_fts WHERE clips_fts MATCH ?)');
+      args.add(fts);
+    }
+    if (q.type != null) {
+      where.add('c.content_type = ?');
+      args.add(q.type!.dbName);
+    }
+    if (q.favouritesOnly) where.add('c.is_favorite = 1');
+    final sql = '$_summaryColumns${where.isEmpty ? '' : ' WHERE ${where.join(' AND ')}'}$_panelOrder LIMIT ?';
+    return [for (final r in _db.select(sql, [...args, limit])) _summary(r)];
+  }
+
+  /// Whole-history counts: the placeholder and the Ctrl+P type menu.
+  ({int total, int favourites, Map<ContentType, int> byType}) counts() {
+    final byType = {for (final t in ContentType.values) t: 0};
+    var total = 0;
+    for (final r in _db.select('SELECT content_type, count(*) AS n FROM clips GROUP BY content_type')) {
+      byType[ContentType.fromDb(r['content_type'] as String)] = r['n'] as int;
+      total += r['n'] as int;
+    }
+    final favourites = _db.select('SELECT count(*) AS n FROM clips WHERE is_favorite = 1').first['n'] as int;
+    return (total: total, favourites: favourites, byType: byType);
+  }
+
+  bool toggleFavorite(int id) => _toggle(id, 'is_favorite');
+  bool togglePin(int id) => _toggle(id, 'is_pinned');
+
+  bool _toggle(int id, String column) {
+    _db.execute('UPDATE clips SET $column = 1 - $column WHERE id = ?', [id]);
+    final rows = _db.select('SELECT $column AS v FROM clips WHERE id = ?', [id]);
+    return rows.isNotEmpty && rows.first['v'] == 1;
+  }
+
+  /// Deletes a clip. A pinned or favourite one is refused unless [force]
+  /// (P02-16); returns whether it was deleted.
+  bool deleteClip(int id, {bool force = false}) {
+    if (!force) {
+      final rows = _db.select('SELECT is_pinned, is_favorite FROM clips WHERE id = ?', [id]);
+      if (rows.isEmpty) return false;
+      if (rows.first['is_pinned'] == 1 || rows.first['is_favorite'] == 1) return false;
+    }
+    _db.execute('DELETE FROM clips WHERE id = ?', [id]);
+    return _db.updatedRows > 0;
+  }
+
+  /// Deletes each clip that isn't pinned or a favourite (P04-14).
+  ({int deleted, int kept}) deleteMany(Iterable<int> ids) {
+    var deleted = 0, kept = 0;
+    for (final id in ids) {
+      deleteClip(id) ? deleted++ : kept++;
+    }
+    return (deleted: deleted, kept: kept);
+  }
+
+  /// An edited copy (v0.4.2 `clip:save-edited`, P05-04): the original's type
+  /// and mime, source "Clippy (edited)". Existing content dedupes to its clip.
+  InsertResult saveEdited(int originalId, String text, {required int nowMs}) {
+    final rows = _db.select('SELECT content_type, mime FROM clips WHERE id = ?', [originalId]);
+    if (rows.isEmpty) throw StateError('clip $originalId not found');
+    final type = ContentType.fromDb(rows.first['content_type'] as String);
+    if (!_editable.contains(type)) throw StateError('${type.name} clips are not editable');
+    return insertClip(type: type, content: utf8.encode(text), mime: rows.first['mime'] as String,
+        preview: _preview(text), sourceApp: 'Clippy (edited)', nowMs: nowMs);
+  }
+
+  static const _editable = {ContentType.text, ContentType.link, ContentType.code, ContentType.color, ContentType.emoji};
+
+  /// Merge (v0.4.2 `clip:merge`, P04-13): the text-shaped clips among [ids],
+  /// in that order, joined by newlines into a new clip typed again, source
+  /// "Clippy (merged)". Null with fewer than two. The originals stay.
+  InsertResult? merge(List<int> ids, {required int nowMs}) {
+    final parts = <String>[];
+    for (final id in ids) {
+      final c = contentFor(id);
+      if (c != null && c.mime.startsWith('text/')) parts.add(utf8.decode(c.content, allowMalformed: true));
+    }
+    if (parts.length < 2) return null;
+    final text = parts.join('\n');
+    return insertClip(type: detectText(text, null), content: utf8.encode(text), mime: 'text/plain',
+        preview: _preview(text), sourceApp: 'Clippy (merged)', nowMs: nowMs);
+  }
+
+  static String _preview(String text) => text.length > 280 ? text.substring(0, 280) : text;
+
+  /// The custom actions for a type, in order (PX-32).
+  List<ClipAction> actionsFor(ContentType type) => [
         for (final r in _db.select(
-          'SELECT id, content_type, preview, source_app, is_favorite, is_pinned, created_at, source_device_name, '
-          'EXISTS (SELECT 1 FROM clip_thumbnails t WHERE t.clip_id = clips.id) AS has_thumb '
-          'FROM clips ORDER BY is_pinned DESC, is_favorite DESC, created_at DESC LIMIT ? OFFSET ?',
-          [limit, offset],
-        ))
-          ClipSummary(
-            id: r['id'] as int,
-            type: ContentType.fromDb(r['content_type'] as String),
-            preview: (r['preview'] as String?) ?? '',
-            sourceApp: r['source_app'] as String?,
-            isFavorite: r['is_favorite'] == 1,
-            isPinned: r['is_pinned'] == 1,
-            createdAt: r['created_at'] as int,
-            sourceDeviceName: r['source_device_name'] as String?,
-            hasThumbnail: r['has_thumb'] == 1,
-          ),
+            'SELECT id, label, kind, params_json FROM clip_actions WHERE content_type = ? ORDER BY sort_order, id',
+            [type.dbName]))
+          _action(r),
       ];
+
+  static ClipAction _action(Row r) {
+    final params = (jsonDecode(r['params_json'] as String? ?? '{}') as Map?) ?? const {};
+    return ClipAction(
+      id: r['id'] as int,
+      label: r['label'] as String,
+      kind: r['kind'] as String,
+      command: params['command'] as String?,
+      args: [for (final a in (params['args'] as List?) ?? const []) '$a'],
+    );
+  }
+
+  /// An image clip's real size, from its content's PNG header; null for
+  /// anything that isn't a PNG.
+  ({int width, int height})? imageSize(int id) {
+    final rows = _db.select("SELECT substr(content, 1, 8) = x'89504E470D0A1A0A' AS png, substr(content, 17, 8) AS ihdr "
+        'FROM clips WHERE id = ?', [id]);
+    if (rows.isEmpty || rows.first['png'] != 1) return null;
+    final s = _sized(id, rows.first['ihdr']);
+    return (width: s.width, height: s.height);
+  }
 
   /// The newest clip by capture time, pins and favourites ignored (paste last, P04-07).
   int? newestClipId() {

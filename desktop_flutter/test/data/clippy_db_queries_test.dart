@@ -1,0 +1,163 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:clippy_desktop/data/clip.dart';
+import 'package:clippy_desktop/data/clippy_db.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+
+Uint8List png(int w, int h) => Uint8List.fromList(img.encodePng(img.Image(width: w, height: h)));
+
+void main() {
+  late Directory tmp;
+  late ClippyDb db;
+  setUp(() {
+    tmp = Directory.systemTemp.createTempSync('clippy-queries-');
+    db = ClippyDb.open('${tmp.path}/c.db');
+  });
+  tearDown(() {
+    db.close();
+    tmp.deleteSync(recursive: true);
+  });
+
+  int add(String s, int at, {ContentType type = ContentType.text, String mime = 'text/plain'}) => db
+      .insertClip(type: type, content: utf8.encode(s), mime: mime, preview: s.length > 280 ? s.substring(0, 280) : s,
+          nowMs: at)
+      .id;
+  List<String> previews(ClipQuery q) => [for (final c in db.queryClips(q)) c.preview];
+
+  test('queryClips orders pinned, then favourites, then newest', () {
+    add('old', 1);
+    final fav = add('fav', 2);
+    final pin = add('pin', 3);
+    add('new', 4);
+    db.toggleFavorite(fav);
+    db.togglePin(pin);
+    expect(previews(const ClipQuery()), ['pin', 'fav', 'new', 'old']);
+  });
+
+  test('queryClips caps at 500 (P02-01)', () {
+    for (var i = 0; i < 510; i++) {
+      add('clip $i', i);
+    }
+    expect(db.queryClips(const ClipQuery()), hasLength(500));
+  });
+
+  test('search is a prefix match over the preview (P02-02)', () {
+    add('react three fiber', 1);
+    add('${'x' * 290} hidden-word', 2);
+    expect(previews(const ClipQuery(text: 'reac')), ['react three fiber']);
+    expect(previews(const ClipQuery(text: 'hidden')), isEmpty); // past the 280-character preview
+  });
+
+  test('search, type and favourites combine (P02-03)', () {
+    final a = add('https://react.dev', 1, type: ContentType.link);
+    add('react notes', 2);
+    add('https://react.dev/learn', 3, type: ContentType.link);
+    db.toggleFavorite(a);
+    expect(previews(const ClipQuery(text: 'react', type: ContentType.link)), ['https://react.dev', 'https://react.dev/learn']);
+    expect(previews(const ClipQuery(text: 'react', type: ContentType.link, favouritesOnly: true)), ['https://react.dev']);
+  });
+
+  test('FTS syntax never throws (Review Focus 1)', () {
+    add('say "hi" (now)', 1);
+    for (final q in ['"', 'a"b', 'NEAR(', '-x', 'a:b', '^', '*', '(', ')', 'AND', 'OR', 'NOT', 'say "']) {
+      expect(() => db.queryClips(ClipQuery(text: q)), returnsNormally, reason: q);
+    }
+    expect(previews(const ClipQuery(text: 'say "')), ['say "hi" (now)']);
+  });
+
+  test('summaries carry the mime, size and thumbnail size', () {
+    final id = db.insertClip(type: ContentType.image, content: png(1280, 400), mime: 'image/png', preview: 'Image 1280×400',
+        nowMs: 1).id;
+    db.setThumbnail(id, png(320, 100));
+    final c = db.queryClips(const ClipQuery()).single;
+    expect((c.mime, c.byteSize > 0, c.thumbWidth, c.thumbHeight), ('image/png', true, 320, 100));
+  });
+
+  test('counts give the total, favourites and each type', () {
+    add('a', 1);
+    final b = add('https://b.dev', 2, type: ContentType.link);
+    db.toggleFavorite(b);
+    final n = db.counts();
+    expect((n.total, n.favourites, n.byType[ContentType.link], n.byType[ContentType.text], n.byType[ContentType.file]),
+        (2, 1, 1, 1, 0));
+  });
+
+  test('toggles return the new state', () {
+    final id = add('a', 1);
+    expect(db.toggleFavorite(id), isTrue);
+    expect(db.toggleFavorite(id), isFalse);
+    expect(db.togglePin(id), isTrue);
+  });
+
+  test('delete refuses pinned and favourite clips unless forced (P02-16)', () {
+    final pin = add('pin', 1);
+    final fav = add('fav', 2);
+    final plain = add('plain', 3);
+    db.togglePin(pin);
+    db.toggleFavorite(fav);
+    expect(db.deleteClip(pin), isFalse);
+    expect(db.deleteClip(fav), isFalse);
+    expect(db.deleteClip(plain), isTrue);
+    expect(db.deleteClip(pin, force: true), isTrue);
+    expect(previews(const ClipQuery()), ['fav']);
+  });
+
+  test('deleteMany keeps pinned and favourites and counts them (P04-14)', () {
+    final ids = [add('a', 1), add('b', 2), add('c', 3)];
+    db.togglePin(ids[0]);
+    expect(db.deleteMany(ids), (deleted: 2, kept: 1));
+    expect(previews(const ClipQuery()), ['a']);
+  });
+
+  test('saveEdited makes a new clip with the same type and mime, source "Clippy (edited)", and dedupes (P05-04, P05-08)',
+      () {
+    final orig = add('https://a.dev', 1, type: ContentType.link);
+    final r = db.saveEdited(orig, 'https://a.dev/edited', nowMs: 5);
+    expect(r.wasNew, isTrue);
+    final c = db.queryClips(const ClipQuery()).first;
+    expect((c.id, c.type, c.mime, c.sourceApp, c.preview),
+        (r.id, ContentType.link, 'text/plain', 'Clippy (edited)', 'https://a.dev/edited'));
+    expect(db.saveEdited(orig, 'https://a.dev', nowMs: 6), (id: orig, wasNew: false));
+    expect(db.queryClips(const ClipQuery()), hasLength(2)); // the original stays
+  });
+
+  test('merge joins text clips in list order with newlines, detects the type, source "Clippy (merged)" (P04-13)', () {
+    final a = add('first', 1);
+    final b = add('second', 2);
+    final r = db.merge([b, a], nowMs: 9)!;
+    final c = db.queryClips(const ClipQuery()).first;
+    expect((c.id, c.preview, c.sourceApp, c.type), (r.id, 'second\nfirst', 'Clippy (merged)', ContentType.text));
+    expect(db.queryClips(const ClipQuery()), hasLength(3)); // the originals stay
+  });
+
+  test('merge skips images and files, and needs two text clips', () {
+    final t = add('only text', 1);
+    final i = db.insertClip(type: ContentType.image, content: png(2, 2), mime: 'image/png', preview: 'Image', nowMs: 2).id;
+    final f = add('bytes', 3, type: ContentType.file, mime: 'application/pdf');
+    expect(db.merge([t, i, f], nowMs: 9), isNull);
+  });
+
+  test("pasting an older clip doesn't reorder history (P04-16)", () {
+    add('old', 1);
+    add('new', 2);
+    add('old', 3); // the same content again: no new row, no new time
+    expect(previews(const ClipQuery()), ['new', 'old']);
+  });
+
+  test('actionsFor(link) returns the seeded "Open in browser" (PX-32)', () {
+    final a = db.actionsFor(ContentType.link).single;
+    expect((a.label, a.kind, a.command), ('Open in browser', 'open_url', null));
+    expect(a.args, isEmpty);
+    expect(db.actionsFor(ContentType.emoji), isEmpty);
+  });
+
+  test('imageSize reads the content PNG header', () {
+    final id = db.insertClip(type: ContentType.image, content: png(1080, 2400), mime: 'image/png', preview: 'Image',
+        nowMs: 1).id;
+    expect(db.imageSize(id), (width: 1080, height: 2400));
+    expect(db.imageSize(add('text', 2)), isNull);
+  });
+}

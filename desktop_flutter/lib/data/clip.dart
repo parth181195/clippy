@@ -28,6 +28,10 @@ class ClipSummary {
     required this.createdAt,
     required this.sourceDeviceName,
     required this.hasThumbnail,
+    this.mime = 'text/plain',
+    this.byteSize = 0,
+    this.thumbWidth,
+    this.thumbHeight,
   });
 
   final int id;
@@ -39,4 +43,33 @@ class ClipSummary {
   final int createdAt;
   final String? sourceDeviceName;
   final bool hasThumbnail;
+  final String mime;
+
+  /// The stored content's length in bytes.
+  final int byteSize;
+
+  /// The thumbnail's size, read from its PNG header (null without one).
+  final int? thumbWidth, thumbHeight;
+
+  /// Text-shaped: stored as text (v0.4.2's `mime.startsWith('text/')`).
+  bool get isTextShaped => mime.startsWith('text/');
+}
+
+/// What the panel lists: a search, a type token and the Favourites tab.
+class ClipQuery {
+  const ClipQuery({this.text = '', this.type, this.favouritesOnly = false});
+  final String text;
+  final ContentType? type;
+  final bool favouritesOnly;
+}
+
+/// A custom action from `clip_actions` (PX-32): `open_url`, or `run_command`
+/// with `params_json` `{command, args}`.
+class ClipAction {
+  const ClipAction({required this.id, required this.label, required this.kind, this.command, this.args = const []});
+  final int id;
+  final String label;
+  final String kind;
+  final String? command;
+  final List<String> args;
 }
