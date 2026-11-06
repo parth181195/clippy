@@ -81,8 +81,10 @@ class PanelModel extends ChangeNotifier {
   /// Secrets revealed with Ctrl U, until the panel hides (plan 3 Call 4).
   final _revealed = <int>{};
 
-  /// Drawn masked: a secret-looking clip that isn't revealed.
-  bool isMasked(ClipSummary c) => isMaskedClip(c) && !_revealed.contains(c.id);
+  /// Drawn masked: a secret-looking clip that isn't revealed. Worked out once
+  /// per clip (a clip's preview never changes), not on every card build.
+  bool isMasked(ClipSummary c) => (_maskable[c.id] ??= isMaskedClip(c)) && !_revealed.contains(c.id);
+  final _maskable = <int, bool>{};
   bool isRevealed(int id) => _revealed.contains(id);
 
   /// Ctrl U (X§3.2.2 "Reveal"): shows a masked clip, or masks it again.
@@ -158,6 +160,7 @@ class PanelModel extends ChangeNotifier {
   /// moves to the first (P02-11).
   void refresh() {
     _clips = db.queryClips(_clipQuery);
+    if (_maskable.length > _clips.length * 2) _maskable.clear(); // forget clips long gone
     _counts = db.counts();
     if (_byId(_selected) == null) _selected = _clips.isEmpty ? null : _clips.first.id;
     _changed();

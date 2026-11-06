@@ -17,6 +17,7 @@ final _knownPrefixes = [
   RegExp(r'^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$'), // a JWT
 ];
 
+final _space = RegExp(r'\s');
 final _uuid = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', caseSensitive: false);
 final _hex = RegExp(r'^[0-9a-fA-F]+$');
 final _email = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
@@ -30,7 +31,7 @@ final _version = RegExp(r'^v?\d+(\.\d+)+([-+][0-9A-Za-z.+-]*)?$');
 bool looksSecret(String text) {
   if (text.contains('-----BEGIN') && text.contains('PRIVATE KEY-----')) return true;
   final t = text.trim();
-  if (t.isEmpty || t.contains(RegExp(r'\s'))) return false;
+  if (t.isEmpty || t.contains(_space)) return false;
   if (_knownPrefixes.any((r) => r.hasMatch(t))) return true;
   if (t.length < 16 || t.length > 128) return false;
   if (t.contains('://') || t.startsWith('www.') || t.startsWith('/') || t.startsWith('~/') || t.startsWith('./')) {
