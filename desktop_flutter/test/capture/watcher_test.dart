@@ -1,0 +1,114 @@
+import 'dart:typed_data';
+
+import 'package:clippy_desktop/capture/clipboard_channel.dart';
+import 'package:clippy_desktop/capture/watcher.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'fake_clipboard.dart';
+
+Future<List<CapturedClip>> run(FakeClipboard fake, Future<void> Function(ClipboardWatcher w) act,
+    {bool sensitive = true, Duration poll = const Duration(milliseconds: 10)}) async {
+  final w = ClipboardWatcher(fake, isPaused: () => false, skipSensitive: () => sensitive, textPoll: poll);
+  final got = <CapturedClip>[];
+  final sub = w.clips.listen(got.add);
+  await act(w);
+  await Future<void>.delayed(const Duration(milliseconds: 60));
+  await sub.cancel();
+  w.dispose();
+  return got;
+}
+
+final image = ImageRead(png: Uint8List.fromList([1, 2, 3]), thumb: Uint8List.fromList([4]), width: 2, height: 1);
+
+void main() {
+  test('a change emits new text once', () async {
+    final fake = FakeClipboard()..text = 'hello';
+    final got = await run(fake, (_) async => fake.emitChange());
+    expect(got.whereType<CapturedText>().map((c) => c.text), ['hello']);
+  });
+
+  test('sensitive copies are skipped', () async {
+    final fake = FakeClipboard()
+      ..text = 'secret-pw'
+      ..targets = ['UTF8_STRING', 'x-kde-passwordManagerHint'];
+    final got = await run(fake, (_) async => fake.emitChange());
+    expect(got, isEmpty);
+  });
+
+  test('a sensitive copy stays skipped after the setting flips', () async {
+    final fake = FakeClipboard()
+      ..text = 'secret-pw'
+      ..targets = ['UTF8_STRING', 'x-kde-passwordManagerHint'];
+    var skip = true;
+    final w = ClipboardWatcher(fake, isPaused: () => false, skipSensitive: () => skip,
+        textPoll: const Duration(milliseconds: 10));
+    final got = <CapturedClip>[];
+    w.clips.listen(got.add);
+    fake.emitChange();
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    skip = false; // remembered as seen, so the poll doesn't capture it now
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    w.dispose();
+    expect(got, isEmpty);
+  });
+
+  test('pipeline ignores changes we own', () async {
+    final fake = FakeClipboard()
+      ..text = 'pasted by clippy'
+      ..owned = true;
+    final got = await run(fake, (_) async => fake.emitChange());
+    expect(got, isEmpty);
+  });
+
+  test('our own write followed by markChanged makes no clip', () async {
+    final fake = FakeClipboard()
+      ..text = 'pasted by clippy'
+      ..targets = ['UTF8_STRING', 'image/png']
+      ..image = image
+      ..owned = true;
+    final got = await run(fake, (w) async => w.markChanged(), poll: const Duration(hours: 1));
+    expect(got, isEmpty);
+    expect((fake.textReads, fake.imageReads), (0, 0));
+  });
+
+  test('images are never read on the text poll', () async {
+    final fake = FakeClipboard()
+      ..text = 'x'
+      ..targets = ['image/png']
+      ..image = image;
+    await run(fake, (_) => Future<void>.delayed(const Duration(milliseconds: 120)));
+    expect(fake.imageReads, 0);
+    expect(fake.textReads, greaterThan(5));
+  });
+
+  test('an image change emits the image once', () async {
+    final fake = FakeClipboard()
+      ..targets = ['image/png']
+      ..image = image;
+    final got = await run(fake, (_) async {
+      fake.emitChange();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      fake.emitChange(); // same bytes again
+    });
+    expect(got.whereType<CapturedImage>(), hasLength(1));
+  });
+
+  test('ignoreText skips exactly that text once', () async {
+    final fake = FakeClipboard()..text = '123456';
+    final got = await run(fake, (w) async {
+      w.ignoreText('123456');
+      fake.emitChange();
+    });
+    expect(got, isEmpty);
+  });
+
+  test('nothing is read while paused', () async {
+    final fake = FakeClipboard()..text = 'during incognito';
+    final w = ClipboardWatcher(fake, isPaused: () => true, skipSensitive: () => true,
+        textPoll: const Duration(milliseconds: 10));
+    fake.emitChange();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    w.dispose();
+    expect(fake.textReads, 0);
+  });
+}

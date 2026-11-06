@@ -1,0 +1,69 @@
+import 'dart:convert';
+import 'dart:io';
+
+import '../data/clip.dart';
+import '../data/clippy_db.dart';
+import 'detect.dart';
+import 'watcher.dart';
+
+/// Stores what the watcher captures (v0.4.2 `pipeline.ts`): skips excluded
+/// apps, types text, keeps the full content with a 280-character preview,
+/// stores images with their native thumbnail, and prunes after each new clip.
+class CapturePipeline {
+  CapturePipeline({
+    required this.db,
+    required this.excludedApps,
+    required this.historySize,
+    required this.focusedApp,
+    required this.onNewClip,
+    int Function()? nowMs,
+  }) : _now = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch);
+
+  final ClippyDb db;
+  final List<String> Function() excludedApps;
+  final int Function() historySize;
+  final String? Function() focusedApp;
+  final void Function(int id, ContentType type) onNewClip;
+  final int Function() _now;
+
+  void handle(CapturedClip clip) {
+    final focused = focusedApp();
+    if (focused != null && excludedApps().any((a) => a.toLowerCase() == focused.toLowerCase())) return;
+    try {
+      switch (clip) {
+        case CapturedText(:final text, :final mime):
+          final type = detectText(text, focused);
+          final r = db.insertClip(
+            type: type,
+            content: utf8.encode(text),
+            mime: mime,
+            preview: text.length > 280 ? text.substring(0, 280) : text,
+            sourceApp: focused,
+            nowMs: _now(),
+          );
+          if (r.wasNew) _added(r.id, type);
+        case CapturedImage(:final image):
+          final r = db.insertClip(
+            type: ContentType.image,
+            content: image.png,
+            mime: 'image/png',
+            preview: 'Image ${image.width}×${image.height}',
+            sourceApp: focused,
+            nowMs: _now(),
+          );
+          if (r.wasNew) {
+            db.setThumbnail(r.id, image.thumb);
+            _added(r.id, ContentType.image);
+          }
+      }
+    } catch (e) {
+      // A failed insert skips this copy; capture keeps running (P01-20).
+      stderr.writeln('[clippy] capture insert failed: $e');
+    }
+  }
+
+  void _added(int id, ContentType type) {
+    onNewClip(id, type);
+    db.prune(historySize());
+  }
+}
