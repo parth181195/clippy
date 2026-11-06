@@ -31,6 +31,7 @@ class Settings {
     this.skipSensitive = true,
     this.autoUpdateCheck = false,
     this.uiTipStep = 0,
+    this.uiAccent,
   });
 
   final String theme;
@@ -63,6 +64,11 @@ class Settings {
   /// Onboarding tips seen (0–3; 3 is done). New in 0.5 (plan 2a Call 10);
   /// Electron ignores keys it doesn't know.
   final int uiTipStep;
+
+  /// The accent chosen in 0.5 (`ui_accent`), which wins over Electron's
+  /// `accent`: Electron wrote its default Coral into every saved row, so
+  /// that value alone can't mean the user chose it (plan 2b Call 3).
+  final String? uiAccent;
 
   factory Settings.fromRows(Map<String, String> rows) {
     const d = Settings();
@@ -103,6 +109,7 @@ class Settings {
       skipSensitive: flag('skip_sensitive', d.skipSensitive),
       autoUpdateCheck: flag('auto_update_check', d.autoUpdateCheck),
       uiTipStep: (int.tryParse(rows['ui_tip_step'] ?? '') ?? 0).clamp(0, 3),
+      uiAccent: rows['ui_accent'],
     );
   }
 
@@ -135,5 +142,6 @@ class Settings {
         'skip_sensitive': '$skipSensitive',
         'auto_update_check': '$autoUpdateCheck',
         'ui_tip_step': '$uiTipStep',
+        'ui_accent': ?uiAccent,
       };
 }

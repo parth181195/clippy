@@ -37,4 +37,36 @@ void main() {
     expect(ClippyText.mono(13).fontFamily, 'Ubuntu Sans Mono');
     expect(ClippyText.sans(12, tabular: true).fontFeatures, [const FontFeature.tabularFigures()]);
   });
+
+  // Review Focus 2: every text token on Light clears AA; meta does on cards too.
+  test('Light text tokens clear 4.5:1 on its background and its cards', () {
+    final l = ClippyColors.light();
+    for (final bg in [l.bg, l.card]) {
+      for (final a in [1.0, l.t2, l.t3]) {
+        expect(contrast(Color.alphaBlend(l.ink(a), bg), bg), greaterThanOrEqualTo(4.5), reason: 'alpha $a on $bg');
+      }
+    }
+    expect((l.bg, l.card, l.stage, l.stagefg, l.bm), (const Color(0xFFEFEFEB), const Color(0xFFFFFFFF),
+        const Color(0xFF1C1C20), const Color(0xFFF6F6F3), 0.18));
+  });
+
+  test('Dark is the design extract §2.1 values', () {
+    final d = ClippyColors.dark();
+    expect((d.bg, d.card, d.pop, d.t3, d.warnt), (const Color(0xFF161618), const Color(0xFF222226),
+        const Color(0xFF2A2A2E), 0.6, const Color(0xFFE09C9C)));
+  });
+
+  test('an accent tints the ring, outline, primary and stage ring, with a darker stage button (T3)', () {
+    const blue = Color(0xFF6FB4E6);
+    final a = ClippyColors.oled().withAccent(blue);
+    expect((a.ring, a.sel, a.pri, a.stagering), (blue, blue, blue, blue));
+    expect(a.stagebtnfg, const Color(0xFFFFFFFF));
+    expect(contrast(a.stagebtn, a.stage), greaterThan(3.0));
+    expect(a.prifg, const Color(0xFF000000)); // a light accent takes dark text
+  });
+
+  test('an accent too close to the background falls back to the ink (P03-18)', () {
+    final a = ClippyColors.oled().withAccent(const Color(0xFF101018));
+    expect((a.ring, a.stagering), (ClippyColors.oled().fg, const Color(0x00000000)));
+  });
 }

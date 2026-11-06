@@ -39,9 +39,9 @@ void main() {
     }
   }
 
-  Widget panel({bool tips = false}) => MaterialApp(
+  Widget panel({bool tips = false, ClippyColors? colors}) => MaterialApp(
         debugShowCheckedModeBanner: false,
-        theme: clippyTheme(ClippyColors.oled()),
+        theme: clippyTheme(colors ?? ClippyColors.oled()),
         home: Scaffold(
           body: PanelView(
             model: model,
@@ -157,4 +157,16 @@ void main() {
     await shoot(t, panel(), const Size(1920, 380), 'panel-s15', settle: () => decode(t));
     await t.pump(const Duration(seconds: 3));
   }, skip: shotsSkip != null);
+
+  for (final (name, colors) in [
+    ('panel-t1-dark', ClippyColors.dark()),
+    ('panel-t2-light', ClippyColors.light()),
+    ('panel-t3-accent', ClippyColors.oled().withAccent(const Color(0xFF6FB4E6))),
+  ]) {
+    testWidgets('$name: the theme on B1', (t) async {
+      seedShotHistory(db);
+      model.refresh();
+      await shoot(t, panel(colors: colors), const Size(1920, 380), name, settle: () => decode(t));
+    }, skip: shotsSkip != null);
+  }
 }

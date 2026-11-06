@@ -1,6 +1,6 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
+
+import 'oklch.dart';
 
 /// Panel v2's tokens (design extract §2.1). Colours of the chrome; content
 /// brings its own. M2a ships OLED; M2b adds Dark, Light and the accent.
@@ -56,6 +56,60 @@ class ClippyColors extends ThemeExtension<ClippyColors> {
         warnt: Color(0xFFD99191),
       );
 
+  factory ClippyColors.dark() => ClippyColors.oled().copyWith(
+        bg: const Color(0xFF161618),
+        card: const Color(0xFF222226),
+        pop: const Color(0xFF2A2A2E),
+        t3: 0.6,
+        warnt: const Color(0xFFE09C9C),
+      );
+
+  factory ClippyColors.light() => const ClippyColors(
+        bg: Color(0xFFEFEFEB),
+        card: Color(0xFFFFFFFF),
+        pop: Color(0xFFFFFFFF),
+        fg: Color(0xFF1C1C20),
+        t2: 0.8,
+        t3: 0.64,
+        hl: 0.14,
+        hv: 0.04,
+        sf: 0.06,
+        sel: Color.fromRGBO(28, 28, 32, 0.5),
+        pri: Color(0xFF1C1C20),
+        prifg: Color(0xFFF6F6F3),
+        ring: Color(0xFF1C1C20),
+        stage: Color(0xFF1C1C20),
+        stagefg: Color(0xFFF6F6F3),
+        stagebtn: Color(0xFFF6F6F3),
+        stagebtnfg: Color(0xFF1C1C20),
+        stagering: Color(0x00000000),
+        bm: 0.18,
+        ok: Color(0xFF2E8A5A),
+        warn: Color(0xFFA55C5C),
+        warnt: Color(0xFF8E3B3B),
+      );
+
+  /// An accent tints the caret, focus ring, tab underline, selection, the
+  /// stage's ring, and the one filled button (X T3); the stage's Paste takes
+  /// a darker shade. Too close to the background (< 3:1), the ring and
+  /// outlines keep the ink (P03-18). Text on the fill turns dark when the
+  /// accent is light.
+  ClippyColors withAccent(Color accent) {
+    final fillInk = accent.computeLuminance() > 0.18 ? const Color(0xFF000000) : const Color(0xFFFFFFFF);
+    final o = toOklch(accent);
+    final shade = fromOklch(0.42, o.c.clamp(0.0, 0.14), o.h);
+    final readable = contrast(accent, bg) >= 3.0;
+    return copyWith(
+      ring: readable ? accent : fg,
+      sel: readable ? accent : sel,
+      stagering: readable ? accent : const Color(0x00000000),
+      pri: accent,
+      prifg: fillInk,
+      stagebtn: shade,
+      stagebtnfg: const Color(0xFFFFFFFF),
+    );
+  }
+
   final Color bg, card, pop, fg;
 
   /// Ink alphas: secondary text, meta, hairlines, hover surface, selected surface.
@@ -72,7 +126,46 @@ class ClippyColors extends ThemeExtension<ClippyColors> {
   static ClippyColors of(BuildContext context) => Theme.of(context).extension<ClippyColors>()!;
 
   @override
-  ClippyColors copyWith() => this;
+  ClippyColors copyWith({
+    Color? bg,
+    Color? card,
+    Color? pop,
+    Color? fg,
+    double? t2,
+    double? t3,
+    Color? sel,
+    Color? pri,
+    Color? prifg,
+    Color? ring,
+    Color? stagebtn,
+    Color? stagebtnfg,
+    Color? stagering,
+    Color? warnt,
+  }) =>
+      ClippyColors(
+        bg: bg ?? this.bg,
+        card: card ?? this.card,
+        pop: pop ?? this.pop,
+        fg: fg ?? this.fg,
+        t2: t2 ?? this.t2,
+        t3: t3 ?? this.t3,
+        hl: hl,
+        hv: hv,
+        sf: sf,
+        sel: sel ?? this.sel,
+        pri: pri ?? this.pri,
+        prifg: prifg ?? this.prifg,
+        ring: ring ?? this.ring,
+        stage: stage,
+        stagefg: stagefg,
+        stagebtn: stagebtn ?? this.stagebtn,
+        stagebtnfg: stagebtnfg ?? this.stagebtnfg,
+        stagering: stagering ?? this.stagering,
+        bm: bm,
+        ok: ok,
+        warn: warn,
+        warnt: warnt ?? this.warnt,
+      );
 
   @override
   ClippyColors lerp(ClippyColors? other, double t) => t < 0.5 || other == null ? this : other;
@@ -110,7 +203,7 @@ abstract final class ClippyText {
 
 /// The OLED theme: no ink splashes, no seeded tonal palette, v2's tokens.
 ThemeData clippyTheme(ClippyColors c) => ThemeData(
-      brightness: Brightness.dark,
+      brightness: c.bg.computeLuminance() > 0.5 ? Brightness.light : Brightness.dark,
       useMaterial3: true,
       scaffoldBackgroundColor: c.bg,
       canvasColor: c.bg,
@@ -120,16 +213,18 @@ ThemeData clippyTheme(ClippyColors c) => ThemeData(
       focusColor: Colors.transparent,
       dividerColor: c.ink(c.hl),
       textSelectionTheme: TextSelectionThemeData(cursorColor: c.ring, selectionColor: c.ink(0.22)),
-      colorScheme: ColorScheme.dark(primary: c.fg, onPrimary: c.bg, surface: c.bg, onSurface: c.fg),
+      colorScheme: (c.bg.computeLuminance() > 0.5 ? const ColorScheme.light() : const ColorScheme.dark())
+          .copyWith(primary: c.fg, onPrimary: c.bg, surface: c.bg, onSurface: c.fg),
       extensions: [c],
     );
 
 /// WCAG contrast ratio of [c], composited over black, against black.
-double contrastOnBlack(Color c) {
-  double linear(double v) => v <= 0.04045 ? v / 12.92 : math.pow((v + 0.055) / 1.055, 2.4).toDouble();
-  final r = linear(c.r * c.a), g = linear(c.g * c.a), b = linear(c.b * c.a);
-  final luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return (luminance + 0.05) / 0.05;
+double contrastOnBlack(Color c) => contrast(Color.alphaBlend(c, const Color(0xFF000000)), const Color(0xFF000000));
+
+/// WCAG contrast ratio of two opaque colours.
+double contrast(Color a, Color b) {
+  final la = a.computeLuminance(), lb = b.computeLuminance();
+  return ((la > lb ? la : lb) + 0.05) / ((la > lb ? lb : la) + 0.05);
 }
 
 /// Plan 1's strip still uses these until plan 2a, Task 7 replaces it.
