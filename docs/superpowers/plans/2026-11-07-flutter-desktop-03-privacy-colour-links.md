@@ -378,3 +378,29 @@
 | 5 | P07-01 ~ (S4), P07-02 ~ (v2 formats), P07-03 ~ (own copy not captured), P07-04 ~ (dark→light), P07-05 ~ (black/white), P07-06 ~ (rgb/hsl open), P07-07 = |
 | 6 | P07-08 ~ (no header pipette: Ctrl+K), P07-09 =, P07-10 =, PN-10 = |
 | 7 | P08-01 =, P08-02 =, P08-03 =, P08-04 =, P08-05 =, P08-06 =, P08-07 =, P08-08 ~ (v2 tile look), P08-09 = |
+
+## Rulings made while building (from the ledger)
+
+- Task 2: Ruling: on Resume the watcher reads once and marks the clipboard as seen (skipCurrent); v0.4.2 captured a copy made during incognito on the first poll after resuming, against P06-02's "nothing is captured". Nothing is read while paused (plan 1's test kept) — cost if wrong: copying the same text again right after Resume isn't captured.
+- Task 2: Ruling: Mosaic under the banner uses 111 / 232 rows (the body is 248); the design shows only Cards there — cost if wrong: two numbers.
+- Task 2: Ruling: a Settings row's control keeps its natural width up to the row minus 132 px and scales down beyond it (the Incognito choices overflowed in the test font) — cost if wrong: none in real fonts.
+- Task 4: Ruling: the generic secret rule also needs 2 digits or more (so camelCase identifiers like MyClass.someMethodName2 stay readable); a word-heavy identifier with two digits can still be masked — cost if wrong: Ctrl U reveals it, and paste works regardless.
+- Task 4: Ruling: a masked stage draws no content (X§3.2.1 "No content drawn") but the shared dots-and-caption, so it doesn't look broken; revealed, its secondary reads "Hide Ctrl U" — cost if wrong: one label.
+- Task 5: Ruling: S4's shade hexes and its OKLCH value are hand-drawn mock values (no formula reproduces them; OKLCH of #E95678 is 66% 0.18 10, not 0.17 5): the view computes them — shades by v0.4.2's algorithm, OKLCH exactly, in S4's formatting — cost if wrong: a formula swap.
+- Task 5: Ruling: the stage's secondary for a colour is "Details · Space" (opens colour detail), not the design's "Copy HEX 1": in the list a digit types into the search — cost if wrong: one label.
+- Task 5: Ruling: the swatch carries the HEX and "from <source> · time" in white or ink, whichever contrasts more (P07-01), since S4 has no breadcrumb — cost if wrong: one text block.
+- Task 6: Ruling: a pick is stored lower-case (#e95678), v0.4.2's form, not the plan's upper-case — a colour picked in either app dedupes to one clip — cost if wrong: none.
+- Task 7: Ruling: an icon over 100 KB is dropped (v0.4.2 stored it cut at 100 KB, which can't decode) — cost if wrong: a big icon's tile stays plain.
+- Task 7: Ruling: with previews on, list rows label a link by its title everywhere, not only in Spotlight (X§3.2.1 names Spotlight because that frame shows it) — cost if wrong: one switch.
+- Task 7: Ruling: turning previews off hides stored titles at once (the model asks for them only while on); v0.4.2 kept showing them — cost if wrong: none.
+- Final review (fresh agent): 1 critical (regex stall on a crafted page), 5 important (slow icon lost the title, DNS rebinding, three masked-secret leaks, colour detail dead end, secret rule misses), 9 minor. Fixed all critical and important, and 8 minors. Left: none of substance (the review's "page title spoofing" is answered by showing the domain beside titles).
+
+## Outcome
+
+- **Built:** Tasks 1–8, then the final-review fix pass (4ed9e70), on `feat/flutter-desktop`. 488 tests pass, and analyze is clean.
+- **Loops:** every `tool/it` loop passes except clipboard.sh's known flake. capture.sh now checks incognito and excluded apps.
+- **Gates (df1c8ed):**
+  - NVIDIA 253 and Mesa 176: pass.
+  - Mesa legacy fails the slope check on single-round spikes (r8 172).
+  - NVIDIA legacy is at 255–259 on most rounds, about 4 MB of Dart garbage above M2b, and failed at r8 261. Caching the secret check took about 2 MB off. **For the owner.**
+- **Evidence:** the inventory's "M3 evidence" table (22 done, 13 changed on purpose), and the roadmap's M3 changed-on-purpose rows.

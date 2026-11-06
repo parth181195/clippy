@@ -169,6 +169,13 @@ Each lands in the milestone named; its plan must include it.
 | Auto with a dark OS still asks for the RGBA visual: its memory without translucency (measured within budget) | M7 |
 | Settings, the sheet, the palette, the editor and empty states have no column (Vertical) design; they keep their strip forms | When designed |
 
+## Carried from plan 3's final review
+
+| Finding | Milestone |
+|---|---|
+| NVIDIA legacy memory sits at the 260 edge after M3 (about 4 MB of Dart garbage a major GC clears; see tool/mem/README.md) | Owner's call, then a heap profile if needed |
+| Drop isn't supported in the Ente import (needs a plugin); a path, recent Downloads and paste cover it | M7 |
+
 ## Not planned for 0.5 (ideas)
 
 - **From the survey's "later" list:** OCR, paste-next stack, time-based retention, encryption at rest, sound off by default, the Flathub name clash.
