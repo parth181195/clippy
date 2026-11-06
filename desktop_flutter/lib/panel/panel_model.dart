@@ -9,7 +9,7 @@ import '../data/clip.dart';
 import '../data/clippy_db.dart';
 import 'clip_meta.dart' show parseCssColor;
 
-enum PanelTab { all, favourites }
+enum PanelTab { all, favourites, codes }
 
 enum PanelScreen { list, edit, settings, colour }
 
@@ -69,8 +69,12 @@ class PanelModel extends ChangeNotifier {
       DateTime Function()? now,
       this.toastFor = const Duration(milliseconds: 2400),
       this.screenSharing,
-      this.linkPreviews})
+      this.linkPreviews,
+      this.hasCodes = false})
       : now = now ?? DateTime.now;
+
+  /// The Codes segment exists (M4): Alt reaches it.
+  final bool hasCodes;
 
   /// Link previews are on: links list with their fetched titles (P08-08).
   final bool Function()? linkPreviews;
@@ -189,7 +193,12 @@ class PanelModel extends ChangeNotifier {
     refresh();
   }
 
-  void toggleFavouritesTab() => setTab(_tab == PanelTab.all ? PanelTab.favourites : PanelTab.all);
+  /// Alt (P02-09): All, Favourites, then Codes when there's a codes view.
+  void toggleFavouritesTab() => setTab(switch (_tab) {
+        PanelTab.all => PanelTab.favourites,
+        PanelTab.favourites => hasCodes ? PanelTab.codes : PanelTab.all,
+        PanelTab.codes => PanelTab.all,
+      });
 
   /// Moves the selection, wrapping at both ends (P02-21).
   void move(int delta) {
@@ -374,6 +383,11 @@ class PanelModel extends ChangeNotifier {
       _query = '';
       _type = null;
       refresh();
+      return EscapeResult.cleared;
+    }
+    // Codes: the search first, then back to the clips (P09-16).
+    if (_tab == PanelTab.codes) {
+      setTab(PanelTab.all);
       return EscapeResult.cleared;
     }
     return EscapeResult.hide;

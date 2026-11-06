@@ -1,0 +1,192 @@
+import 'dart:io';
+
+import 'package:clippy_desktop/codes/code_card.dart';
+import 'package:clippy_desktop/codes/codes_controller.dart';
+import 'package:clippy_desktop/codes/codes_service.dart';
+import 'package:clippy_desktop/codes/otp.dart';
+import 'package:clippy_desktop/codes/safe_storage.dart';
+import 'package:clippy_desktop/data/clip.dart';
+import 'package:clippy_desktop/data/clippy_db.dart';
+import 'package:clippy_desktop/data/settings.dart';
+import 'package:clippy_desktop/panel/panel_model.dart';
+import 'package:clippy_desktop/panel/panel_view.dart';
+import 'package:clippy_desktop/paste/paste_service.dart';
+import 'package:clippy_desktop/ui/tokens.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+const seed = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'; // RFC 6238's SHA1 seed
+
+void main() {
+  late Directory tmp;
+  late ClippyDb db;
+  late PanelModel model;
+  late CodesService codes;
+  late CodesController k;
+  final sharing = ValueNotifier(false);
+  final pasted = <(String, PasteMode)>[];
+  final clipboard = <String>[];
+  var settings = const Settings();
+  var clock = 59000; // RFC 6238: SHA1, 8 digits → 94287082 at T=59
+  final linux = TargetPlatformVariant.only(TargetPlatform.linux);
+
+  setUp(() {
+    tmp = Directory.systemTemp.createTempSync('clippy-codesview-');
+    db = ClippyDb.open('${tmp.path}/c.db');
+    settings = const Settings();
+    sharing.value = false;
+    pasted.clear();
+    clipboard.clear();
+    clock = 59000;
+    model = PanelModel(db: db, hasCodes: true, toastFor: const Duration(milliseconds: 10));
+    codes = CodesService(db: db, storage: SafeStorage.withPassword('pw'), settings: () => settings,
+        writeText: (t) async => clipboard.add(t), readText: () async => clipboard.lastOrNull, nowMs: () => clock);
+    k = CodesController(codes: codes, model: model, settings: () => settings, screenSharing: sharing,
+        pasteText: (t, mode) => pasted.add((t, mode)), focusedAppName: () => 'Firefox', nowMs: () => clock);
+  });
+  tearDown(() {
+    k.dispose();
+    codes.dispose();
+    model.dispose();
+    db.close();
+    tmp.deleteSync(recursive: true);
+  });
+
+  void add(String issuer, {String account = 'me', OtpKind kind = OtpKind.totp, int digits = 8, String s = seed}) =>
+      codes.add(CodeInput(issuer: issuer, account: account, secret: s, kind: kind, algorithm: OtpAlgorithm.sha1,
+          digits: digits, period: 30));
+
+  Future<void> pump(WidgetTester t) async {
+    t.view.physicalSize = const Size(1920, 380);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    model.refresh();
+    await t.pumpWidget(MaterialApp(
+      theme: clippyTheme(ClippyColors.oled()),
+      home: Scaffold(
+        body: PanelView(model: model, db: db, controller: ScrollController(), panelChord: '', codes: k,
+            on: PanelCallbacks(paste: (_, _) {}, hide: () {})),
+      ),
+    ));
+    await t.pump();
+  }
+
+  Future<void> key(WidgetTester t, LogicalKeyboardKey key, {bool ctrl = false, bool shift = false}) async {
+    if (ctrl) await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    if (shift) await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await t.sendKeyEvent(key);
+    if (shift) await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    if (ctrl) await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await t.pump();
+  }
+
+  Iterable<String> digits(WidgetTester t) =>
+      t.widgetList<Text>(find.byKey(const ValueKey('code-digits'))).map((w) => w.data!);
+
+  testWidgets('the Codes tab, and Alt cycles All → Favourites → Codes (P09-01)', (t) async {
+    add('Acme');
+    await pump(t);
+    await t.tap(find.text('Codes'), kind: PointerDeviceKind.mouse);
+    await t.pump();
+    expect(find.byType(CodeCard), findsOneWidget);
+    expect(digits(t), ['9428 7082']);
+    model.setTab(PanelTab.favourites);
+    model.toggleFavouritesTab();
+    expect(model.tab, PanelTab.codes);
+    model.toggleFavouritesTab();
+    expect(model.tab, PanelTab.all);
+    await t.pump(const Duration(seconds: 1));
+  }, variant: linux);
+
+  testWidgets('seconds left turn warn in the last 5 s, with the next code (P09-03–P09-05)', (t) async {
+    add('Acme');
+    model.setTab(PanelTab.codes);
+    clock = 50000;
+    await pump(t);
+    expect(find.text('10s'), findsOneWidget);
+    expect(find.textContaining('next '), findsNothing);
+    clock = 56000;
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text('4s'), findsOneWidget);
+    expect(find.textContaining('next '), findsOneWidget);
+  });
+
+  testWidgets('Enter pastes and says where; Ctrl C copies; neither is a clip (P09-06–P09-08)', (t) async {
+    add('Acme');
+    model.setTab(PanelTab.codes);
+    await pump(t);
+    await key(t, LogicalKeyboardKey.enter);
+    expect(pasted.single.$1, '94287082');
+    expect(find.text('Pasted into Firefox · not saved to history'), findsOneWidget);
+    await key(t, LogicalKeyboardKey.keyC, ctrl: true);
+    await t.pump();
+    expect(clipboard.last, '94287082');
+    expect(find.text('Copied · not saved to history'), findsOneWidget);
+    expect(db.queryClips(const ClipQuery()), isEmpty);
+    await t.pump(const Duration(seconds: 31));
+  }, variant: linux);
+
+  testWidgets('Ctrl Shift P pins; Ctrl N advances an HOTP (P09-11, P09-12)', (t) async {
+    add('Beta');
+    add('Acme', kind: OtpKind.hotp, digits: 6, s: 'GEZDGNBVGY3TQOJQ');
+    model.setTab(PanelTab.codes);
+    await pump(t);
+    expect(k.selected?.issuer, 'Beta'); // insertion order
+    await key(t, LogicalKeyboardKey.arrowRight);
+    expect(k.selected?.issuer, 'Acme');
+    expect(find.text('counter #0'), findsOneWidget);
+    await key(t, LogicalKeyboardKey.keyN, ctrl: true);
+    expect(find.text('counter #1'), findsOneWidget);
+    await key(t, LogicalKeyboardKey.keyP, ctrl: true, shift: true);
+    expect((codes.list().first.issuer, codes.list().first.pinned), ('Acme', true));
+    await t.pump(const Duration(seconds: 1));
+  }, variant: linux);
+
+  testWidgets('the search filters issuer, account and tags: "x of y codes"; Esc clears, then leaves (P09-15, P09-16)',
+      (t) async {
+    add('Acme');
+    add('Proton', account: 'work@proton.me', s: 'JBSWY3DPEHPK3PXP');
+    model.setTab(PanelTab.codes);
+    await pump(t);
+    expect(find.text('2 of 2 codes'), findsOneWidget);
+    await t.enterText(find.byType(EditableText), 'work');
+    await t.pump();
+    expect(find.text('1 of 2 codes'), findsOneWidget);
+    await key(t, LogicalKeyboardKey.escape);
+    expect((model.query, model.tab), ('', PanelTab.codes));
+    await key(t, LogicalKeyboardKey.escape);
+    expect(model.tab, PanelTab.all);
+    await t.pump(const Duration(seconds: 1));
+  }, variant: linux);
+
+  testWidgets('masking: the setting, Ctrl M, and screen sharing; the selected card shows (P09-10)', (t) async {
+    add('Acme');
+    add('Beta', s: 'JBSWY3DPEHPK3PXP');
+    model.setTab(PanelTab.codes);
+    await pump(t);
+    expect(digits(t).where((d) => d.contains('•')), isEmpty);
+    await key(t, LogicalKeyboardKey.keyM, ctrl: true);
+    expect(digits(t).where((d) => d.contains('•')).length, 1); // all but the selected
+    await key(t, LogicalKeyboardKey.keyM, ctrl: true);
+    sharing.value = true;
+    await t.pump();
+    expect(digits(t).where((d) => d.contains('•')).length, 1);
+    expect(find.text('Masked: screen sharing'), findsOneWidget);
+    await t.pump(const Duration(seconds: 1));
+  }, variant: linux);
+
+  testWidgets('no codes: the empty state and the note bar (P09-17, P09-18)', (t) async {
+    model.setTab(PanelTab.codes);
+    await pump(t);
+    expect(find.text('No two-factor codes yet'), findsOneWidget);
+    expect(find.text('Generated on this computer · never saved to history or sent to your phone'), findsOneWidget);
+    await t.pump(const Duration(seconds: 1));
+  });
+
+  test('grouping', () {
+    expect([groupCode('123456'), groupCode('12345678'), groupCode('1234567'), groupCode('VH8YJ')],
+        ['123 456', '1234 5678', '1234 567', 'VH8YJ']);
+  });
+}

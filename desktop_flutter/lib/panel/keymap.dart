@@ -2,6 +2,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../capture/secret.dart';
+import '../codes/codes_controller.dart';
+import '../codes/otp.dart';
 import '../data/clip.dart';
 import '../paste/paste_service.dart';
 import 'panel_callbacks.dart';
@@ -89,6 +91,16 @@ class RevealIntent extends Intent {
   const RevealIntent();
 }
 
+/// Ctrl C in Codes, when the search has no selection (P09-07).
+class CopyCodeIntent extends Intent {
+  const CopyCodeIntent();
+}
+
+/// Ctrl N on an HOTP code (P09-12).
+class HotpNextIntent extends Intent {
+  const HotpNextIntent();
+}
+
 /// Ctrl+Shift+I in the panel (P06-01).
 class IncognitoIntent extends Intent {
   const IncognitoIntent();
@@ -143,6 +155,8 @@ final Map<ShortcutActivator, Intent> panelShortcuts = {
   const CharacterActivator('?', includeRepeats: false): const SheetIntent(),
   const SingleActivator(LogicalKeyboardKey.comma, control: true, includeRepeats: false): const SettingsIntent(),
   const SingleActivator(LogicalKeyboardKey.keyU, control: true, includeRepeats: false): const RevealIntent(),
+  const SingleActivator(LogicalKeyboardKey.keyC, control: true, includeRepeats: false): const CopyCodeIntent(),
+  const SingleActivator(LogicalKeyboardKey.keyN, control: true, includeRepeats: false): const HotpNextIntent(),
   const SingleActivator(LogicalKeyboardKey.space, includeRepeats: false): const PreviewIntent(),
   const SingleActivator(LogicalKeyboardKey.space, control: true, includeRepeats: false): const PreviewIntent(always: true),
   const SingleActivator(LogicalKeyboardKey.keyI, control: true, shift: true, includeRepeats: false):
@@ -154,7 +168,13 @@ final Map<ShortcutActivator, Intent> panelShortcuts = {
 /// Puts [panelShortcuts] over [child] and routes them to [model] and [on].
 class PanelKeys extends StatefulWidget {
   const PanelKeys({super.key, required this.model, required this.on, required this.menu, required this.child,
-      this.enabled = true, this.searchFocused, this.caretAtEnd});
+      this.enabled = true, this.searchFocused, this.caretAtEnd, this.codes, this.searchHasSelection});
+
+  /// The Codes segment: while its tab is open, the keys act on codes.
+  final CodesController? codes;
+
+  /// Ctrl C copies a code only when no search text is selected.
+  final bool Function()? searchHasSelection;
 
   /// Enter pastes only from the search field; on a Tab-focused button it
   /// presses the button (plan 2a deferred minor). Null in tests means yes.
@@ -233,12 +253,44 @@ class _PanelKeysState extends State<PanelKeys> {
   Action<T> _act<T extends Intent>(void Function(T intent) run, {bool Function(T intent)? enabled}) =>
       _PanelAction<T>(run, (i) => (m.overlay is! TypeMenu || _menuKeys.contains(T)) && (enabled?.call(i) ?? true));
 
+  /// While Codes is open (plan 4 Call 2): the arrows, Enter, Ctrl C, Ctrl
+  /// Shift P, Ctrl N and Ctrl M act on codes; clip-only keys fall through.
+  Map<Type, Action<Intent>> _codesActions(CodesController k) {
+    Action<T> off<T extends Intent>() => _PanelAction<T>((_) {}, (_) => false);
+    return {
+      MoveIntent: _act<MoveIntent>((i) => k.move(i.delta)),
+      PasteIntent: _act<PasteIntent>((i) => k.paste(i.mode), enabled: (_) => widget.searchFocused?.call() ?? true),
+      CopyCodeIntent: _act<CopyCodeIntent>((_) => k.copy(),
+          enabled: (_) => k.selected != null && !(widget.searchHasSelection?.call() ?? false)),
+      PinIntent: _act<PinIntent>((_) => k.togglePin(), enabled: (_) => k.selected != null),
+      HotpNextIntent: _act<HotpNextIntent>((_) => k.hotpNext(), enabled: (_) => k.selected?.kind == OtpKind.hotp),
+      MergeIntent: _act<MergeIntent>((_) => k.toggleMask()),
+      ExtendIntent: off<ExtendIntent>(),
+      CopyOnlyIntent: off<CopyOnlyIntent>(),
+      PickIntent: off<PickIntent>(),
+      FavouriteIntent: off<FavouriteIntent>(),
+      EditIntent: off<EditIntent>(),
+      DeleteIntent: off<DeleteIntent>(),
+      OpenIntent: off<OpenIntent>(),
+      PaletteIntent: off<PaletteIntent>(),
+      TypeMenuIntent: off<TypeMenuIntent>(),
+      PreviewIntent: off<PreviewIntent>(),
+      RevealIntent: off<RevealIntent>(),
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
+    final codes = widget.codes;
+    final inCodes = codes != null && m.tab == PanelTab.codes;
     return Shortcuts(
       shortcuts: widget.enabled ? panelShortcuts : const {},
       child: Actions(
         actions: {
+          if (!inCodes) ...{
+            CopyCodeIntent: _PanelAction<CopyCodeIntent>((_) {}, (_) => false),
+            HotpNextIntent: _PanelAction<HotpNextIntent>((_) {}, (_) => false),
+          },
           MoveIntent: _act<MoveIntent>((i) => _menu != null ? _menu!.move(i.delta) : m.move(i.delta)),
           ExtendIntent: _act<ExtendIntent>((i) => m.extend(i.delta)),
           PasteIntent: _act<PasteIntent>(
@@ -298,6 +350,7 @@ class _PanelKeysState extends State<PanelKeys> {
           }),
           RemoveTokenIntent: _act<RemoveTokenIntent>((_) => m.removeLastToken(),
               enabled: (_) => m.query.isEmpty && m.typeToken != null),
+          if (inCodes) ..._codesActions(codes),
         },
         child: widget.child,
       ),

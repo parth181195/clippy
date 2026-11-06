@@ -107,6 +107,11 @@ class Header extends StatelessWidget {
         const SizedBox(width: 22),
         _Tab(key: const ValueKey('tab-favourites'), label: 'Favourites', selected: model.tab == PanelTab.favourites,
             height: tabH, onTap: () => model.setTab(PanelTab.favourites)),
+        if (model.hasCodes) ...[
+          const SizedBox(width: 22),
+          _Tab(key: const ValueKey('tab-codes'), label: 'Codes', selected: model.tab == PanelTab.codes, height: tabH,
+              onTap: () => model.setTab(PanelTab.codes)),
+        ],
     ];
     final icons = <Widget>[
           if (on.incognito != null)

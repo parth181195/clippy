@@ -6,6 +6,8 @@ import '../data/settings_store.dart';
 import '../ui/theme_choice.dart';
 import '../ui/tokens.dart';
 import '../app/incognito.dart';
+import '../codes/codes_controller.dart';
+import '../codes/codes_view.dart';
 import 'cards/clip_card.dart' show cardHeight;
 import 'incognito_banner.dart';
 import 'layouts/layout.dart';
@@ -56,7 +58,11 @@ class PanelView extends StatefulWidget {
     this.translucentWindow = false,
     this.gnome,
     this.incognito,
+    this.codes,
   });
+
+  /// The Codes segment (M4).
+  final CodesController? codes;
 
   /// Capture paused (P06-02): the pill, the banner, shorter cards and the
   /// paused caption.
@@ -219,6 +225,7 @@ class PanelViewState extends State<PanelView> {
             }
             final editing = m.view == PanelScreen.edit;
             final colour = m.view == PanelScreen.colour;
+            final inCodes = widget.codes != null && m.tab == PanelTab.codes;
             final colourClip = colour ? widget.db.summaryOf(m.colourId ?? -1) : null;
             final vertical = _layout(s) == PanelLayout.vertical;
             // Only Cards has the stage; elsewhere the footer carries the actions.
@@ -232,6 +239,8 @@ class PanelViewState extends State<PanelView> {
                 searchFocused: () => searchFocus.hasPrimaryFocus,
                 caretAtEnd: () => search.selection.baseOffset < 0 || search.selection.baseOffset >= search.text.length,
                 enabled: !editing && !colour && overlay is! Palette,
+                codes: widget.codes,
+                searchHasSelection: () => !search.selection.isCollapsed,
                 child: Stack(children: [
               Column(children: [
                 Header(
@@ -251,13 +260,17 @@ class PanelViewState extends State<PanelView> {
                           db: widget.db,
                           pasteNew: (id) => widget.on.paste(id, PasteMode.normal),
                         )
-                      : colourClip != null
+                      : inCodes
+                          ? CodesView(controller: widget.codes!)
+                          : colourClip != null
                           ? ColourDetail(key: ValueKey(colourClip.id), model: m, clip: colourClip, on: widget.on)
                           : m.clips.isEmpty
                               ? EmptyState(model: m, on: widget.on, panelChord: widget.panelChord)
                               : _body(box, s),
                 ),
-                if (m.multi && !editing)
+                if (inCodes && !editing)
+                  CodesFooter(controller: widget.codes!)
+                else if (m.multi && !editing)
                   MultiFooter(model: m, on: widget.on)
                 else
                   Footer(

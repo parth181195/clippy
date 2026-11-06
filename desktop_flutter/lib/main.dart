@@ -23,6 +23,10 @@ import 'data/clippy_db.dart';
 import 'data/settings_store.dart';
 import 'settings/shortcuts_section.dart' show shortcutChords;
 import 'links/previews.dart';
+import 'codes/codes_controller.dart';
+import 'codes/codes_service.dart';
+import 'codes/safe_storage.dart';
+import 'panel/clip_meta.dart' show appMark;
 import 'shell/colour_picker.dart';
 import 'shell/copy_feedback.dart';
 import 'shell/gnome_shortcuts.dart';
@@ -83,7 +87,7 @@ Future<void> main(List<String> argv) async {
   if (selftest == null) unawaited(gnome.installAll(shortcutChords(settings.value)));
   // The panel's state outlives its widget tree, which hides unmount (P03-08).
   final model = PanelModel(
-      db: db, screenSharing: screenSharing, linkPreviews: () => settings.value.linkPreviewsEnabled)
+      db: db, screenSharing: screenSharing, linkPreviews: () => settings.value.linkPreviewsEnabled, hasCodes: true)
     ..refresh();
   // Link previews (P08-01–P08-08): each new link once, while the setting is
   // on; a landed preview re-lists the panel in place.
@@ -160,6 +164,21 @@ Future<void> main(List<String> argv) async {
     show: panel.show,
     sound: () => unawaited(feedback.picked()),
   );
+  // Two-factor codes (M4): secrets in v0.4.2's keyring-held format, read and
+  // generated only in lib/codes/. A missing Secret Service can't stall start.
+  final storage = selftest == null
+      ? await SafeStorage.open(bus: bus, timeout: const Duration(seconds: 2))
+      : SafeStorage.none();
+  final codes = CodesService(
+      db: db, storage: storage, settings: () => settings.value, writeText: clipboard.writeText, readText: clipboard.readText);
+  final codesView = CodesController(
+    codes: codes,
+    model: model,
+    settings: () => settings.value,
+    screenSharing: screenSharing,
+    pasteText: (text, mode) => unawaited(paste.pasteText(text, mode: mode)),
+    focusedAppName: () => appMark(focused.current())?.name,
+  );
   handlers.complete(AppHandlers(
     onToggle: panel.toggle,
     onShow: panel.show,
@@ -173,7 +192,11 @@ Future<void> main(List<String> argv) async {
       screenSharing.value = on;
       logLine('[screen] sharing $on');
     },
-    onOpenCodes: () => logLine('not yet: OpenCodes (roadmap M4)'),
+    // The open-codes chord and D-Bus OpenCodes land on Codes (P09-02).
+    onOpenCodes: () {
+      model.setTab(PanelTab.codes);
+      unawaited(panel.show());
+    },
     onQuit: () {
       watcher.dispose();
       db.close();
@@ -202,6 +225,7 @@ Future<void> main(List<String> argv) async {
                 translucentWindow: args.rgba,
                 gnome: gnome,
                 incognito: incognito,
+                codes: codesView,
                 panelChord: settings.value.hotkeyPanel,
                 pasteLastChord: settings.value.hotkeyPasteLast,
                 showTips: true,
