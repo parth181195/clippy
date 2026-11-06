@@ -8,6 +8,13 @@ void main() {
     expect(a.memSelftest, '/tmp/fx');
   });
 
+  test('mem-selftest refuses outside the harness', () {
+    final a = AppArgs.parse(['--mem-selftest', '/tmp/fx']);
+    expect(testFlagGuard(a, const {}), 2);
+    expect(testFlagGuard(a, const {'CLIPPY_ISOLATED': '1'}), isNull);
+    expect(testFlagGuard(AppArgs.parse(['--hidden']), const {}), isNull);
+  });
+
   test('parses --clipboard-probe', () {
     expect(AppArgs.parse(['--clipboard-probe']).clipboardProbe, isTrue);
     expect(AppArgs.parse([]).clipboardProbe, isFalse);

@@ -24,3 +24,11 @@ class AppArgs {
     );
   }
 }
+
+/// Test-only flags run only inside tool/it/session.sh (spec §8): returns the
+/// exit code to refuse with, or null. Checked before anything else runs, so a
+/// refused run never opens a database.
+int? testFlagGuard(AppArgs args, Map<String, String> env) {
+  final testOnly = args.memSelftest != null || args.clipboardProbe;
+  return testOnly && env['CLIPPY_ISOLATED'] != '1' ? 2 : null;
+}

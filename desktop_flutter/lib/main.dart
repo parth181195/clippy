@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:dbus/dbus.dart';
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
 import 'package:window_manager/window_manager.dart';
 
 import 'app/args.dart';
@@ -15,8 +16,11 @@ import 'capture/watcher.dart';
 import 'data/clippy_db.dart';
 import 'data/settings.dart';
 import 'panel/geometry.dart';
+import 'panel/mem_selftest.dart';
 import 'panel/panel_window.dart';
 import 'panel/screen_channel.dart';
+import 'panel/strip.dart';
+import 'paste/paste_service.dart';
 import 'shell/app_service.dart';
 import 'shell/focused_app.dart';
 import 'shell/shell_client.dart';
@@ -25,21 +29,17 @@ import 'ui/tokens.dart';
 Future<void> main(List<String> argv) async {
   final args = AppArgs.parse(argv);
   // Test-only flags never run outside the isolated harness (spec §8).
-  final testOnly = args.memSelftest != null || args.clipboardProbe;
-  if (testOnly && Platform.environment['CLIPPY_ISOLATED'] != '1') {
+  final refused = testFlagGuard(args, Platform.environment);
+  if (refused != null) {
     stderr.writeln('test-only flags run only inside tool/it/session.sh');
-    exit(2);
+    exit(refused);
   }
   WidgetsFlutterBinding.ensureInitialized();
 
-  if (testOnly) {
-    await _startWindow(hidden: args.hidden);
-    _runShell();
-    if (args.clipboardProbe) return runClipboardProbe(ClipboardChannel());
-    // Idle figure only; Task 8 adds the show/scroll/hide rounds.
-    await Future<void>.delayed(const Duration(seconds: 8));
-    logLine('mem fresh-hidden ${memNow()}');
-    exit(0);
+  if (args.clipboardProbe) {
+    await windowManager.ensureInitialized();
+    runApp(const SizedBox.shrink());
+    return runClipboardProbe(ClipboardChannel());
   }
 
   // 1. Claim the name. A second Clippy hands off to the first and exits
@@ -49,8 +49,10 @@ Future<void> main(List<String> argv) async {
     logLine('another Clippy owns $appBusName; asked it to show its panel');
     exit(0);
   }
-  // 2. Open the database in place (spec §5.2).
-  final db = ClippyDb.open(ClippyDb.defaultPath());
+  // 2. Open the database in place (spec §5.2). The memory self-test only ever
+  //    opens its fixture copy, never the real one (Review Focus 5).
+  final selftest = args.memSelftest;
+  final db = ClippyDb.open(selftest != null ? p.join(selftest, 'clippy.db') : ClippyDb.defaultPath());
   final settings = Settings.fromRows(db.settingsRows());
   // 3. Capture.
   final focused = FocusedApp();
@@ -69,20 +71,28 @@ Future<void> main(List<String> argv) async {
     onNewClip: (id, type) => logLine('clip $id ${type.name}'),
   );
   watcher.clips.listen(pipeline.handle);
-  // 4. The panel window, and the D-Bus service that drives it.
+  // 4. The panel window, paste, and the D-Bus service that drives them.
   await windowManager.ensureInitialized();
+  final shell = ShellClient(bus);
   final panel = PanelWindow(
-    shell: ShellClient(bus),
+    shell: shell,
     screen: const ScreenChannel(),
     position: () => PanelPosition.parse(settings.panelPosition),
     trim: clipboard.trim,
   );
   await panel.init();
+  final paste = PasteService(
+    db: db,
+    clipboard: clipboard,
+    hidePanel: panel.hide,
+    focusedApp: focused.current,
+    pasteChord: shell.pasteChord,
+  );
   await bus.registerObject(ClippyAppService(AppHandlers(
     onToggle: panel.toggle,
     onShow: panel.show,
     onHide: panel.hide,
-    onPasteLast: () => logLine('not yet: PasteLast (plan 1, Task 8)'),
+    onPasteLast: paste.pasteLast,
     onToggleIncognito: () => logLine('not yet: ToggleIncognito (roadmap M3)'),
     onSetFocusedApp: focused.pushFromShell,
     onPickColor: () => logLine('not yet: PickColor (roadmap M3)'),
@@ -96,28 +106,27 @@ Future<void> main(List<String> argv) async {
     },
   )));
   logLine('ready');
-  // 5. The UI. A cold start without --hidden opens the panel; the main
-  //    thread is busy then, so the shell gets 1 s to answer (P03-32).
-  _runPanel(panel);
+  // 5. The UI.
+  final scroll = ScrollController();
+  runApp(MaterialApp(
+    debugShowCheckedModeBanner: false,
+    theme: clippyTheme(),
+    home: Scaffold(
+      body: ValueListenableBuilder<bool>(
+        valueListenable: panel.mounted,
+        builder: (context, mounted, _) => mounted
+            ? CardsStrip(
+                db: db,
+                onPaste: (id, {shift = false}) => unawaited(paste.pasteClip(id, shift: shift)),
+                onEscape: () => unawaited(panel.hide()),
+                controller: scroll,
+              )
+            : const SizedBox.shrink(),
+      ),
+    ),
+  ));
+  if (selftest != null) return runMemSelftest(panel: panel, scroll: scroll, trim: clipboard.trim);
+  // A cold start without --hidden opens the panel; the main thread is busy
+  // then, so the shell gets 1 s to answer (P03-32).
   if (!args.hidden) unawaited(panel.show(shellTimeout: const Duration(seconds: 1)));
 }
-
-void _runPanel(PanelWindow panel) => runApp(MaterialApp(
-      debugShowCheckedModeBanner: false,
-      theme: clippyTheme(),
-      home: Scaffold(
-        body: ValueListenableBuilder<bool>(
-          valueListenable: panel.mounted,
-          // The cards strip arrives in Task 8.
-          builder: (context, mounted, _) => mounted ? const SizedBox.expand() : const SizedBox.shrink(),
-        ),
-      ),
-    ));
-
-Future<void> _startWindow({required bool hidden}) async {
-  await windowManager.ensureInitialized();
-  if (hidden) await windowManager.hide();
-}
-
-void _runShell() =>
-    runApp(MaterialApp(debugShowCheckedModeBanner: false, theme: clippyTheme(), home: const Scaffold()));

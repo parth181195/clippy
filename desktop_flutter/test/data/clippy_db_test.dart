@@ -98,6 +98,18 @@ void main() {
     db.close();
   });
 
+  test('newestClipId ignores pins and favourites (paste last, P04-07)', () {
+    final path = '${tmp.path}/n.db';
+    final db = ClippyDb.open(path);
+    expect(db.newestClipId(), isNull);
+    final old = db.insertClip(type: ContentType.text, content: bytes('old'), mime: 'text/plain', preview: 'old', nowMs: 1);
+    final fresh = db.insertClip(type: ContentType.text, content: bytes('new'), mime: 'text/plain', preview: 'new', nowMs: 2);
+    final raw = sqlite3.open(path)..execute('UPDATE clips SET is_pinned = 1 WHERE id = ?', [old.id]);
+    raw.close();
+    expect(db.newestClipId(), fresh.id);
+    db.close();
+  });
+
   test('thumbnails and content round-trip', () {
     final db = ClippyDb.open('${tmp.path}/t.db');
     final png = Uint8List.fromList([137, 80, 78, 71]);

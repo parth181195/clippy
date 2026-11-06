@@ -23,3 +23,4 @@ there must add `drm-total-*` from `/proc/<pid>/fdinfo` (spec §2).
 | Date | Build | NVIDIA | Mesa | Notes |
 |---|---|---|---|---|
 | 2026-11-06 | plan 1, Task 3 | fresh hidden 194 (uss 181) | fresh hidden 133 (uss 126) | Idle baseline: an empty window. Spike: 195 / 134 |
+| 2026-11-06 | plan 1, Task 8 (bare strip, 500 clips) | fresh hidden 125; at rest r1 241, r2 242, **r3 246** (r3−r2 4) — gate OK | fresh hidden 115; at rest r1 157, r2 162, **r3 169** (r3−r2 7) — gate OK | The window is never shown before first use, so a hidden start has no GPU surface yet (125 vs 194 MB). Peak while scrolled: 251 / 271 |

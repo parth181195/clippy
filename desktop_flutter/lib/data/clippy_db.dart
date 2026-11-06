@@ -135,6 +135,12 @@ class ClippyDb {
           ),
       ];
 
+  /// The newest clip by capture time, pins and favourites ignored (paste last, P04-07).
+  int? newestClipId() {
+    final rows = _db.select('SELECT id FROM clips ORDER BY created_at DESC, id DESC LIMIT 1');
+    return rows.isEmpty ? null : rows.first['id'] as int;
+  }
+
   ({Uint8List content, String mime})? contentFor(int id) {
     final rows = _db.select('SELECT content, mime FROM clips WHERE id = ?', [id]);
     if (rows.isEmpty) return null;
