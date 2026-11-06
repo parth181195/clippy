@@ -104,7 +104,14 @@ class _PaletteViewState extends State<PaletteView> {
       final typed = typeActionItems(m, on, widget.db, c);
       if (typed.isNotEmpty) groups.add(('This ${typeName(c.type).toLowerCase()}', typed));
     }
-    groups.add(('Clippy', [ClipMenuItem('Keyboard shortcuts', () => m.openOverlay(const Sheet()), keys: '?')]));
+    groups.add(('Clippy', [
+      if (on.pickColour case final pick?)
+        ClipMenuItem('Pick colour from screen', () {
+          m.closeOverlay();
+          pick();
+        }),
+      ClipMenuItem('Keyboard shortcuts', () => m.openOverlay(const Sheet()), keys: '?'),
+    ]));
     final q = _query.text.trim().toLowerCase();
     return [
       for (final (head, items) in groups)

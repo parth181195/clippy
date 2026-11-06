@@ -21,6 +21,7 @@ import 'capture/watcher.dart';
 import 'data/clippy_db.dart';
 import 'data/settings_store.dart';
 import 'settings/shortcuts_section.dart' show shortcutChords;
+import 'shell/colour_picker.dart';
 import 'shell/copy_feedback.dart';
 import 'shell/gnome_shortcuts.dart';
 import 'shell/window_visual.dart';
@@ -137,6 +138,16 @@ Future<void> main(List<String> argv) async {
     focusedApp: focused.current,
     pasteChord: shell.pasteChord,
   );
+  // The screen colour picker (P07-08–P07-10): the portal's loupe, then a
+  // colour clip from "color picker" with the copy sound.
+  final picking = PickFlow(
+    db: db,
+    model: model,
+    pick: () => pickColour(bus),
+    hide: panel.hide,
+    show: panel.show,
+    sound: () => unawaited(feedback.picked()),
+  );
   handlers.complete(AppHandlers(
     onToggle: panel.toggle,
     onShow: panel.show,
@@ -144,7 +155,7 @@ Future<void> main(List<String> argv) async {
     onPasteLast: paste.pasteLast,
     onToggleIncognito: incognito.toggle,
     onSetFocusedApp: focused.pushFromShell,
-    onPickColor: () => logLine('not yet: PickColor (roadmap M3)'),
+    onPickColor: () => unawaited(picking.fromShortcut()),
     onClipboardChanged: watcher.markChanged,
     onScreenSharing: (on) {
       screenSharing.value = on;
@@ -187,6 +198,7 @@ Future<void> main(List<String> argv) async {
                   pasteText: (text, mode) => unawaited(paste.pasteText(text, mode: mode)),
                   copyOnly: (id) => unawaited(paste.copyOnly(id)),
                   copyText: paste.copyText,
+                  pickColour: () => unawaited(picking.fromPanel()),
                   open: (id) async {
                     final c = db.summaryOf(id);
                     if (c == null) return;

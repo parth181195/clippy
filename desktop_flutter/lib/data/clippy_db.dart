@@ -272,6 +272,9 @@ class ClippyDb {
   int clearableCount() =>
       _db.select('SELECT COUNT(*) AS n FROM clips WHERE is_favorite = 0 AND is_pinned = 0').first['n'] as int;
 
+  /// Moves a clip to the top by its time (a repeated colour pick, P07-09).
+  void bumpClip(int id, int nowMs) => _db.execute('UPDATE clips SET created_at = ? WHERE id = ?', [nowMs, id]);
+
   /// Settings → Clear history (P02-19): v0.4.2's query, keeping pinned and
   /// favourites. Returns how many went.
   int clearHistory() {
