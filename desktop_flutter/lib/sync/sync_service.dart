@@ -1,0 +1,381 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+
+import '../app/mem.dart' show logLine;
+import '../data/clippy_db.dart';
+import '../data/settings.dart';
+import '../native/sodium.dart';
+import 'advertiser.dart';
+import 'envelope.dart';
+import 'pairing_payload.dart';
+import 'server.dart';
+
+/// Where pairing stands (the Pair view, P11-01–P11-06).
+sealed class PairingState {
+  const PairingState();
+}
+
+class Waiting extends PairingState {
+  const Waiting({required this.qrJson, required this.shortCode, required this.expiresAtMs, required this.host, required this.hostName});
+  final String qrJson, shortCode, host, hostName;
+  final int expiresAtMs;
+}
+
+class Expired extends PairingState {
+  const Expired();
+}
+
+class Failed extends PairingState {
+  const Failed(this.reason);
+  final String reason;
+}
+
+class Paired extends PairingState {
+  const Paired(this.phone);
+  final PairedDevice phone;
+}
+
+/// A paired phone as Devices and the caption show it.
+class PhoneStatus {
+  const PhoneStatus(
+      {required this.device,
+      required this.connected,
+      required this.lastActivityMs,
+      required this.waiting,
+      this.problem,
+      this.notResponding = false});
+  final PairedDevice device;
+  final bool connected, notResponding;
+  final int? lastActivityMs;
+  final int waiting;
+
+  /// Why its last HELLO was refused, in the person's words.
+  final String? problem;
+}
+
+/// The desktop side of sync (plan 5): pairing, HELLO and its refusals,
+/// unpairing, and the server's lifecycle. It runs only while a phone is
+/// paired or a code waits (v0.4.2), so with no phone it adds nothing.
+class SyncService extends ChangeNotifier {
+  SyncService(
+      {required this.db,
+      required this.settings,
+      required this.version,
+      Advertiser Function()? advertiser,
+      InternetAddress? bindAddress,
+      this.port = syncPort,
+      this.hostOverride,
+      Future<String?> Function()? lanAddress,
+      int Function()? nowMs})
+      : _advertiser = advertiser ?? AvahiAdvertiser.new,
+        _bind = bindAddress ?? InternetAddress.anyIPv4,
+        _lan = lanAddress ?? defaultLanAddress,
+        _now = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch);
+
+  final ClippyDb db;
+  final Settings Function() settings;
+  final String version;
+  final Advertiser Function() _advertiser;
+  final InternetAddress _bind;
+  int port;
+
+  /// A test-only address for the QR (tool/it's loopback).
+  final String? hostOverride;
+  final Future<String?> Function() _lan;
+  final int Function() _now;
+
+  SyncServer? _server;
+  Advertiser? _ads;
+  ({Uint8List psk, String qrId, int ts})? _pending;
+  final _consumed = <String>{};
+  Timer? _expiry;
+  final _pairing = ValueNotifier<PairingState?>(null);
+  final _problems = <String, String>{};
+  final _activity = <String, int>{};
+
+  ValueListenable<PairingState?> get pairing => _pairing;
+  bool get listening => _server?.running ?? false;
+  bool get discoverable => _ads?.active ?? false;
+  Iterable<Session> get sessions => _server?.sessions ?? const [];
+
+  /// After a HELLO is accepted and ACKed (Task 7: backfill, outbox).
+  @protected
+  void afterHello(Session s) {}
+
+  /// Envelopes other than HELLO and UNPAIR, from a session that said HELLO.
+  @protected
+  void handle(Session s, Envelope e) {}
+
+  @protected
+  void sessionClosed(Session s) {}
+
+  @protected
+  int nowMs() => _now();
+
+  @protected
+  void touch(String deviceId) => _activity[deviceId] = _now();
+
+  Future<void> start() async {
+    if (db.pairedDevices().isEmpty) return;
+    try {
+      await _bringUp();
+    } on SocketException catch (e) {
+      logLine('[sync] port $port: ${e.osError?.message ?? e.message}');
+    }
+  }
+
+  Future<void> _bringUp() async {
+    if (_server?.running ?? false) return;
+    final server = SyncServer(
+        candidates: _candidates,
+        onEnvelope: _onEnvelope,
+        onClosed: (s) {
+          sessionClosed(s);
+          notifyListeners();
+        },
+        address: _bind,
+        port: port);
+    await server.start();
+    _server = server;
+    port = server.port;
+    final primary = db.pairedDevices().firstOrNull;
+    final ads = _ads = _advertiser();
+    unawaited(ads
+        .start(name: primary?.name ?? 'clippy-desktop', deviceId: primary?.deviceId ?? 'clippy-desktop', port: port, version: version)
+        .then((_) => notifyListeners()));
+    notifyListeners();
+  }
+
+  Future<void> _stopServer() async {
+    final s = _server, a = _ads;
+    _server = null;
+    _ads = null;
+    await a?.stop();
+    await s?.stop();
+    notifyListeners();
+  }
+
+  List<Candidate> _candidates() {
+    final p = _pending;
+    return [
+      if (p != null && _now() - p.ts <= pairingTtlMs && !_consumed.contains(p.qrId))
+        (psk: p.psk, source: KeySource.pending, deviceId: null),
+      for (final d in db.pairedDevices()) (psk: d.psk, source: KeySource.paired, deviceId: d.deviceId),
+    ];
+  }
+
+  /// A fresh code (P11-02, P11-03): the QR carries this desktop's identity,
+  /// a new PSK and qr_id, and the LAN address.
+  Future<void> beginPairing() async {
+    final host = hostOverride ?? await _lan();
+    if (host == null) {
+      _pairing.value = const Failed('Connect to Wi-Fi or Ethernet first');
+      return;
+    }
+    try {
+      await _bringUp();
+    } on SocketException {
+      _pairing.value = Failed('Port $port is in use by another program');
+      return;
+    }
+    final s = Sodium.instance;
+    final id = db.deviceIdentity();
+    final psk = s.randomBytes(32);
+    final qrId = [for (final b in s.randomBytes(16)) b.toRadixString(16).padLeft(2, '0')].join();
+    final ts = _now();
+    _pending = (psk: psk, qrId: qrId, ts: ts);
+    final hostName = Platform.localHostname;
+    final payload = PairingPayload(deviceId: id.deviceId, name: hostName, host: host, psk: psk, pubkey: id.publicKey, ts: ts, qrId: qrId, port: port);
+    _pairing.value =
+        Waiting(qrJson: payload.encode(), shortCode: shortCode(psk), expiresAtMs: ts + pairingTtlMs, host: host, hostName: hostName);
+    _expiry?.cancel();
+    _expiry = Timer(const Duration(milliseconds: pairingTtlMs), () {
+      if (_pairing.value is Waiting && _pending?.qrId == qrId) _pairing.value = const Expired();
+    });
+    logLine('[sync] pairing code waiting');
+  }
+
+  void cancelPairing() {
+    _pending = null;
+    _expiry?.cancel();
+    _pairing.value = null;
+    if (db.pairedDevices().isEmpty) unawaited(_stopServer());
+  }
+
+  List<PhoneStatus> phones() => [
+        for (final d in db.pairedDevices())
+          PhoneStatus(
+            device: d,
+            connected: sessions.any((s) => s.deviceId == d.deviceId),
+            lastActivityMs: _activity[d.deviceId],
+            waiting: waitingFor(d.deviceId),
+            problem: _problems[d.deviceId],
+            notResponding: notResponding(d.deviceId),
+          ),
+      ];
+
+  @protected
+  int waitingFor(String deviceId) => db.outboxCount(deviceId);
+
+  @protected
+  bool notResponding(String deviceId) => false;
+
+  void rename(String deviceId, String label) {
+    db.renameDevice(deviceId, label);
+    notifyListeners();
+  }
+
+  /// Forget a phone (P11-16): tell it, close its sessions, drop its row.
+  Future<void> unpair(String deviceId) async {
+    _server?.sendTo(deviceId, Envelope('core', 'UNPAIR', const {}));
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    _server?.dropDevice(deviceId);
+    _forget(deviceId);
+  }
+
+  void _forget(String deviceId) {
+    db.deletePairing(deviceId);
+    _problems.remove(deviceId);
+    _activity.remove(deviceId);
+    if (db.pairedDevices().isEmpty && _pending == null) unawaited(_stopServer());
+    notifyListeners();
+  }
+
+  Future<void> stop() async {
+    _expiry?.cancel();
+    await _stopServer();
+  }
+
+  void _refuse(Session s, String deviceId, String reason) {
+    logLine('[sync] HELLO refused for $deviceId: $reason');
+    _problems[deviceId] = reason;
+    s.close(1008);
+    notifyListeners();
+  }
+
+  void _onEnvelope(Session s, Envelope e) {
+    if (e.type == 'HELLO' && e.plugin == 'core') return _hello(s, e);
+    final id = s.deviceId;
+    if (id == null) return; // nothing before HELLO
+    touch(id);
+    if (e.type == 'UNPAIR' && e.plugin == 'core') {
+      // The session's phone, whatever `from` says (v0.4.2 trusted `from`).
+      logLine('[sync] UNPAIR from $id');
+      _server?.dropDevice(id);
+      _forget(id);
+      return;
+    }
+    handle(s, e);
+  }
+
+  void _hello(Session s, Envelope e) {
+    final p = e.payload;
+    String str(String k) => p[k] is String ? p[k] as String : '';
+    final deviceId = str('device_id').isEmpty ? 'phone' : str('device_id');
+    final name = str('name').isEmpty ? 'phone' : str('name');
+    Uint8List? b64(String k) {
+      try {
+        return str(k).isEmpty ? null : base64.decode(str(k));
+      } on FormatException {
+        return null;
+      }
+    }
+
+    final pubkey = b64('pubkey');
+    final os = p['os'] is String ? p['os'] as String : null;
+    final appVersion = p['app_version'] is String ? p['app_version'] as String : null;
+    if (s.keyedBy == KeySource.pending) {
+      // Only a session opened with the code's key pairs (plan 5 Call 5).
+      final pending = _pending;
+      if (pending == null || _now() - pending.ts > pairingTtlMs || _consumed.contains(pending.qrId)) {
+        s.close(1008);
+        return;
+      }
+      _consumed.add(pending.qrId);
+      _pending = null;
+      _expiry?.cancel();
+      db.savePairing(
+          deviceId: deviceId,
+          name: name,
+          pubkey: pubkey != null && pubkey.length == 32 ? pubkey : Uint8List(0),
+          psk: pending.psk,
+          nowMs: _now(),
+          os: os,
+          appVersion: appVersion);
+      logLine('[sync] paired with $deviceId');
+      final phone = db.pairedDevices().firstWhere((d) => d.deviceId == deviceId);
+      _pairing.value = Paired(phone);
+      return _accept(s, e, deviceId, name);
+    }
+    // A phone already paired: its HELLO must name the phone its key is.
+    final keyId = s.keyDeviceId!;
+    var devices = db.pairedDevices();
+    if (deviceId != keyId) {
+      final keyRow = devices.where((d) => d.deviceId == keyId).firstOrNull;
+      // v0.4.2's legacy heal, only for a keyless row (v0.1's 'clippy-phone');
+      // v0.4.2 also renamed keyed rows, so a stranger with a used code could.
+      if (keyRow != null && keyRow.pubkey.length != 32 && db.healDeviceId(keyId, deviceId)) {
+        logLine('[sync] healed $keyId → $deviceId');
+        devices = db.pairedDevices();
+      } else {
+        return _refuse(s, keyId, 'Refused: a phone using ${keyRow?.label ?? 'this'}\'s key called itself something else. Pair it again.');
+      }
+    }
+    final row = devices.where((d) => d.deviceId == deviceId).firstOrNull;
+    if (row == null) return _refuse(s, deviceId, 'Refused: this phone isn\'t paired. Pair it again.');
+    if (row.pubkey.length == 32) {
+      final sig = b64('signature');
+      final nonce = str('nonce');
+      if (sig == null || nonce.isEmpty) {
+        return _refuse(s, deviceId, 'Refused: the phone\'s key doesn\'t match. Pair it again.');
+      }
+      final skew = (_now() - e.ts).abs();
+      if (skew > helloSkewMs) {
+        final min = (skew / 60000).round();
+        return _refuse(s, deviceId, 'Refused: ${row.label}\'s clock is $min min off');
+      }
+      if (!Sodium.instance.signVerifyDetached(sig, utf8.encode('$deviceId|${e.ts}|$nonce'), row.pubkey)) {
+        return _refuse(s, deviceId, 'Refused: the phone\'s key doesn\'t match. Pair it again.');
+      }
+    } else if (pubkey != null && pubkey.length == 32) {
+      db.setPubkey(deviceId, pubkey); // a legacy row: signatures from now on
+    }
+    db.markSeen(deviceId, nowMs: _now(), os: os, appVersion: appVersion);
+    _problems.remove(deviceId);
+    _accept(s, e, deviceId, name);
+  }
+
+  void _accept(Session s, Envelope e, String deviceId, String name) {
+    s
+      ..deviceId = deviceId
+      ..deviceName = name;
+    touch(deviceId);
+    s.send(Envelope('core', 'ACK', {'ref_id': e.id}));
+    afterHello(s);
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _expiry?.cancel();
+    unawaited(_stopServer());
+    _pairing.dispose();
+    super.dispose();
+  }
+}
+
+/// The QR's address: the default route's interface, else a private one on
+/// a real interface (plan 5 Call 4).
+Future<String?> defaultLanAddress() async {
+  String? route;
+  try {
+    route = defaultRouteInterface(await File('/proc/net/route').readAsString());
+  } on FileSystemException {
+    route = null;
+  }
+  final ifs = await NetworkInterface.list(type: InternetAddressType.IPv4);
+  return pickLanAddress([for (final i in ifs) for (final a in i.addresses) (iface: i.name, address: a.address)], defaultIface: route);
+}
