@@ -407,3 +407,31 @@ Each minor gets a test that fails first:
   - add the roadmap's "Changed on purpose" rows (the dispositions marked ~);
   - run `roadmap_check.py`.
 - [ ] Commit `feat(flutter): M2b wired in; evidence and memory gates`.
+
+## Rulings made while building (from the ledger)
+
+Decisions the plan didn't settle, each with what it costs if it's wrong.
+
+- Task 1: Ruling: Settings.toRows/ui_tip_step is left to Task 3 (the store saves only changed keys) — cost if wrong: none.
+- Task 2: Ruling: accent presets use v0.4.2's values (Indigo #7C7CFF, Teal #5BC0BE, Violet #C792EA, Bone #ECECF1), not the plan's — a value saved by either app means the same colour — cost if wrong: none.
+- Task 2: Ruling: a 0.5 accent choice is stored in a new key ui_accent that wins over Electron's accent; without it, Electron's default #E95678 means Bone — otherwise picking Coral in 0.5 could never stick — cost if wrong: one extra settings key.
+- Task 4: Ruling: without a store (tests), PanelView uses OLED, not Auto — flutter_test reports a light OS, which would flip every old test to Light — cost if wrong: none; main always passes the store.
+- Task 5: Ruling: emoji rows show the emoji as their label (the design shows its name, e.g. 'Melting face', which isn't stored) — cost if wrong: one label.
+- Task 7: Ruling: arrows in Sectioned move through the list order (pinned, favourites, newest), not column by column — the plan's Call 6; favourites can make ↓ jump between columns — cost if wrong: layout-aware arrow moves later.
+- Task 8: Ruling: without link previews (no stored page titles) Spotlight's link detail puts the tile beside the domain as its 28 px title, then the URL in mono — the stage's choice; B4's separate domain line and page title return with previews — cost if wrong: one widget.
+- Task 9: Ruling: the design leaves the sheet, palette, editor and empty states undefined in the column (X caveat 43); they keep their strip forms, toasts centre in the column above its 64 px footer — cost if wrong: per-overlay column forms later.
+- Task 10: Ruling: Settings stays open across hide and show, like the editor (Call 17: only overlays close on hide) — cost if wrong: one line in onHidden.
+- Task 11: Ruling: history steps are v0.4.2's (50, 100, 250, 500, 1000, 2500, 5000, 10 000), not the plan's 200/2000 — a size saved by v0.4.2 stays a step — cost if wrong: none.
+- Task 11: Ruling: General holds only history size and Clear history; skip-sensitive belongs to Exclusions (v0.4.2 puts it there; M3) — cost if wrong: one row.
+- Task 11: Ruling: the panel lays out by where it was last shown (PanelWindow.shownAt), so choosing Left in Settings doesn't turn the strip into a column until the next show (P03-19) — cost if wrong: none.
+- Task 13: Ruling: an action's command line splits on spaces into the program and its arguments (no shell); v0.4.2 kept the whole line as the program, so "tr a-z A-Z" could never run — cost if wrong: quoting isn't supported.
+- Final review: Ruling: Shift-only chords stay accepted (v0.4.2 accepts them) — cost if wrong: a chord like Shift+A could swallow capitals; easy to tighten.
+- Final review: Ruling: a clip starting with '-' reaches an action's command as an option, as in v0.4.2 — cost if wrong: a crafted clip could pass a flag to the owner's own command.
+- Final review: Ruling: Auto still asks for the RGBA visual (it may resolve to Light later in the session); with a dark OS it costs the visual's memory without translucency — measured: translucent gates pass (254 / 179).
+
+## Outcome
+
+- Tasks 1–14 landed on `feat/flutter-desktop`, plus the final-review fix pass (d5174c7) and the docked-width fix (2d47fa6). 360 tests pass and `flutter analyze` is clean.
+- Every `tool/it` loop passes, except clipboard.sh's known heap flake (roadmap: M3).
+- **Memory gates:** NVIDIA 251 / legacy 252; Mesa 162 / legacy r8 175. The Mesa legacy slope check fails on single-round spikes; it plateaus over 16 rounds (`tool/mem/README.md`).
+- **Evidence:** the inventory's "M2b evidence" table and the roadmap's changed-on-purpose rows.

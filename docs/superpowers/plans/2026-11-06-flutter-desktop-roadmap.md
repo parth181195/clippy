@@ -151,6 +151,16 @@ Each lands in the milestone named; its plan must include it.
 | `Settings.toRows` writes `ui_tip_step` from the start-up snapshot: saving Settings would reset the tip step | M2b ✓ (plan 2b Task 3: the store writes only changed keys, never ui_tip_step) |
 | Enter on a Tab-focused button pastes the selected clip instead of pressing the button | M2b ✓ (plan 2b Task 1) |
 
+## Carried from plan 2b's final review (deferred minors)
+
+| Finding | Milestone |
+|---|---|
+| The Mesa legacy gate's slope check compares two single rounds, so one spike on r7 fails it (twice on 2d47fa6; 16 rounds plateau, r16 180). Comparing medians of three rounds would not | Owner's call (measurement rule) |
+| Shortcut capture accepts Shift-only chords (Shift+A), as v0.4.2 does; GNOME would then take every capital A | M7 |
+| A clip starting with `-` reaches a custom action's command as an option, as in v0.4.2 | M3 (with exclusions and privacy) |
+| Auto with a dark OS still asks for the RGBA visual: its memory without translucency (measured within budget) | M7 |
+| Settings, the sheet, the palette, the editor and empty states have no column (Vertical) design; they keep their strip forms | When designed |
+
 ## Not planned for 0.5 (ideas)
 
 - **From the survey's "later" list:** OCR, paste-next stack, time-based retention, encryption at rest, sound off by default, the Flathub name clash.
