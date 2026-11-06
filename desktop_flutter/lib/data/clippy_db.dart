@@ -313,6 +313,69 @@ class ClippyDb {
     return rows.isEmpty ? null : rows.first['favicon_png'] as Uint8List?;
   }
 
+  // 2FA codes (otp_codes, v0.4.2's table): only lib/codes/ calls these.
+
+  /// Pinned first, then position, then issuer A–Z (P09-11).
+  List<Row> otpRows() =>
+      _db.select('SELECT * FROM otp_codes ORDER BY pinned DESC, position ASC, issuer COLLATE NOCASE ASC').toList();
+
+  Row? otpRow(int id) {
+    final r = _db.select('SELECT * FROM otp_codes WHERE id = ?', [id]);
+    return r.isEmpty ? null : r.first;
+  }
+
+  int otpCount() => _db.select('SELECT count(*) AS n FROM otp_codes').first['n'] as int;
+
+  bool otpExists(String fingerprint, String issuer, String account) => _db.select(
+      'SELECT 1 FROM otp_codes WHERE secret_fp = ? AND issuer = ? COLLATE NOCASE AND account = ? COLLATE NOCASE',
+      [fingerprint, issuer.trim(), account.trim()]).isNotEmpty;
+
+  int insertOtp(
+      {required String issuer,
+      required String account,
+      required String kind,
+      required String algorithm,
+      required int digits,
+      required int period,
+      required int counter,
+      required Uint8List secretEnc,
+      required String fingerprint,
+      bool pinned = false,
+      num position = 0,
+      List<String> tags = const [],
+      String? note,
+      required int nowMs}) {
+    final next = _db.select('SELECT coalesce(max(position), -1) + 1 AS n FROM otp_codes').first['n'] as int;
+    _db.execute(
+        'INSERT INTO otp_codes(issuer, account, kind, algorithm, digits, period, counter, secret_enc, secret_fp, pinned, '
+        'position, tags_json, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [issuer, account, kind, algorithm, digits, period, counter, secretEnc, fingerprint, pinned ? 1 : 0,
+          (next + position).round(), jsonEncode(tags), note, nowMs]);
+    return _db.lastInsertRowId;
+  }
+
+  void updateOtp(int id, {String? issuer, bool? pinned, int? counter, int? lastUsedAt}) {
+    if (issuer != null) _db.execute('UPDATE otp_codes SET issuer = ? WHERE id = ?', [issuer, id]);
+    if (pinned != null) _db.execute('UPDATE otp_codes SET pinned = ? WHERE id = ?', [pinned ? 1 : 0, id]);
+    if (counter != null) _db.execute('UPDATE otp_codes SET counter = ? WHERE id = ?', [counter, id]);
+    if (lastUsedAt != null) _db.execute('UPDATE otp_codes SET last_used_at = ? WHERE id = ?', [lastUsedAt, id]);
+  }
+
+  void deleteOtp(int id) => _db.execute('DELETE FROM otp_codes WHERE id = ?', [id]);
+
+  void reorderOtps(List<int> ids) {
+    _db.execute('BEGIN');
+    try {
+      for (final (i, id) in ids.indexed) {
+        _db.execute('UPDATE otp_codes SET position = ? WHERE id = ?', [i, id]);
+      }
+      _db.execute('COMMIT');
+    } catch (_) {
+      _db.execute('ROLLBACK');
+      rethrow;
+    }
+  }
+
   /// Moves a clip to the top by its time (a repeated colour pick, P07-09).
   void bumpClip(int id, int nowMs) => _db.execute('UPDATE clips SET created_at = ? WHERE id = ?', [nowMs, id]);
 

@@ -25,6 +25,12 @@ class SafeStorage {
 
   bool get available => _key != null;
 
+  /// A key from [password] directly (tests, and the import flow's checks).
+  factory SafeStorage.withPassword(String password) => SafeStorage._(_derive(utf8.encode(password)), 'gnome_libsecret');
+
+  /// No keyring.
+  factory SafeStorage.none() => SafeStorage._(null, 'none');
+
   static const _v2 = 'chrome_libsecret_os_crypt_password_v2';
   static const _v1 = 'chrome_libsecret_os_crypt_password';
   static final _iv = Uint8List.fromList(List.filled(16, 0x20));
