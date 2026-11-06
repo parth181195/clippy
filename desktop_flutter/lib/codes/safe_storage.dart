@@ -45,11 +45,20 @@ class SafeStorage {
     final client = bus ?? DBusClient.session();
     final secrets = SecretServiceClient(client, timeout: timeout);
     try {
+      var locked = 0;
       for (final (schema, app) in [(_v2, 'clippy'), (_v2, 'Clippy'), (_v1, 'clippy'), (_v1, 'Clippy')]) {
-        for (final item in await secrets.search({'xdg:schema': schema, 'application': app})) {
+        final found = await secrets.search({'xdg:schema': schema, 'application': app});
+        locked += found.stillLocked;
+        for (final item in found.items) {
           final password = await secrets.secretOf(item);
           if (password != null && password.isNotEmpty) return SafeStorage._(_derive(password), 'gnome_libsecret');
         }
+      }
+      // v0.4.2's key exists but stays locked: a second key would split the
+      // codes between them, so there's no keyring for now.
+      if (locked > 0) {
+        logLine('[codes] the keyring item is locked');
+        return SafeStorage._(null, 'none');
       }
       // None yet: create one as Chromium would, so v0.4.2 can read 0.5's.
       final rnd = Random.secure();

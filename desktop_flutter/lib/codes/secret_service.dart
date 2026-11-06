@@ -27,20 +27,23 @@ class SecretServiceClient {
           .values[1]
           .asObjectPath();
 
-  /// Items whose attributes match, unlocked if they were locked.
-  Future<List<DBusObjectPath>> search(Map<String, String> attributes) async {
+  /// Items whose attributes match, unlocked if they were locked; and how
+  /// many stayed locked (their unlock needs the desktop's prompt).
+  Future<({List<DBusObjectPath> items, int stillLocked})> search(Map<String, String> attributes) async {
     final r = await _call('/org/freedesktop/secrets', _service, 'SearchItems', [stringDict(attributes)],
         reply: DBusSignature('aoao'));
     final unlocked = r.values[0].asObjectPathArray().toList();
     final locked = r.values[1].asObjectPathArray().toList();
+    var stillLocked = 0;
     if (locked.isNotEmpty) {
       final u = await _call('/org/freedesktop/secrets', _service, 'Unlock', [DBusArray.objectPath(locked)],
           reply: DBusSignature('aoo'));
-      unlocked.addAll(u.values[0].asObjectPathArray());
-      // A prompt (the keyring's password dialog) is left to the desktop;
-      // an item still locked is skipped.
+      final opened = u.values[0].asObjectPathArray().toList();
+      unlocked.addAll(opened);
+      // A prompt (the keyring's password dialog) is left to the desktop.
+      stillLocked = locked.length - opened.length;
     }
-    return unlocked;
+    return (items: unlocked, stillLocked: stillLocked);
   }
 
   Future<Uint8List?> secretOf(DBusObjectPath item) async {

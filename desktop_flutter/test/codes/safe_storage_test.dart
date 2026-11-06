@@ -12,9 +12,12 @@ Uint8List hex(String h) => Uint8List.fromList([for (var i = 0; i < h.length; i +
 
 /// The parts of the Secret Service API Clippy uses, in memory.
 class FakeSecrets {
-  FakeSecrets(this.client, {this.locked = false});
+  FakeSecrets(this.client, {this.locked = false, this.unlockWorks = true});
   final DBusClient client;
   final bool locked;
+
+  /// False: Unlock needs the desktop's prompt and leaves the item locked.
+  final bool unlockWorks;
   final items = <String, ({Map<String, String> attrs, Uint8List value, String label})>{};
   var unlockCalls = 0;
 
@@ -40,13 +43,16 @@ class _Service extends DBusObject {
           for (final MapEntry(:key, :value) in f.items.entries)
             if (want.entries.every((e) => value.attrs[e.key] == e.value)) DBusObjectPath(key)
         ];
+        final stillLocked = f.locked && (f.unlockCalls == 0 || !f.unlockWorks);
         return DBusMethodSuccessResponse([
-          DBusArray.objectPath(f.locked && f.unlockCalls == 0 ? const [] : hits),
-          DBusArray.objectPath(f.locked && f.unlockCalls == 0 ? hits : const []),
+          DBusArray.objectPath(stillLocked ? const [] : hits),
+          DBusArray.objectPath(stillLocked ? hits : const []),
         ]);
       case 'Unlock':
         f.unlockCalls++;
-        return DBusMethodSuccessResponse([call.values[0], DBusObjectPath('/')]);
+        return f.unlockWorks
+            ? DBusMethodSuccessResponse([call.values[0], DBusObjectPath('/')])
+            : DBusMethodSuccessResponse([DBusArray.objectPath(const []), DBusObjectPath('/org/freedesktop/secrets/prompt/p1')]);
       case 'GetSecrets':
         final session = call.values[1];
         return DBusMethodSuccessResponse([
@@ -86,12 +92,12 @@ void main() {
   late DBusClient serviceSide, appSide;
   late FakeSecrets secrets;
 
-  Future<void> start({bool locked = false, bool register = true}) async {
+  Future<void> start({bool locked = false, bool register = true, bool unlockWorks = true}) async {
     final srv = server = DBusServer();
     final address = await srv.listenAddress(DBusAddress.unix(dir: Directory.systemTemp));
     serviceSide = DBusClient(address);
     appSide = DBusClient(address);
-    secrets = FakeSecrets(serviceSide, locked: locked);
+    secrets = FakeSecrets(serviceSide, locked: locked, unlockWorks: unlockWorks);
     if (register) await secrets.register();
   }
 
@@ -166,5 +172,17 @@ void main() {
     final s = await SafeStorage.open(bus: appSide, timeout: const Duration(milliseconds: 300));
     expect((s.available, s.backend), (false, 'none'));
     expect(() => s.encrypt('x'), throwsA(isA<SafeStorageError>()));
+  });
+
+  test("an item that stays locked means no keyring for now, never a second key", () async {
+    await start(locked: true, unlockWorks: false);
+    secrets.items['/org/freedesktop/secrets/collection/login/9'] = (
+      attrs: {'xdg:schema': 'chrome_libsecret_os_crypt_password_v2', 'application': 'clippy'},
+      value: Uint8List.fromList(utf8.encode('testpassword')),
+      label: 'x',
+    );
+    final s = await SafeStorage.open(bus: appSide);
+    expect(s.available, false);
+    expect(secrets.items, hasLength(1));
   });
 }
