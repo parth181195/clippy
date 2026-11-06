@@ -99,12 +99,12 @@ void main() {
     expect(find.byKey(const ValueKey('settings-view')), findsNothing);
   }, variant: linux);
 
-  testWidgets("only M2b's sections: General, Shortcuts, Layout, Actions (PX-23)", (t) async {
+  testWidgets("only the sections built so far: General, Shortcuts, Exclusions, Layout, Actions (PX-23)", (t) async {
     await pump(t);
     model.openSettings();
     await t.pump();
-    expect(nav(t), ['General', 'Shortcuts', 'Layout', 'Actions']);
-    for (final later in ['Exclusions', 'Devices', 'Two-factor codes', 'About']) {
+    expect(nav(t), ['General', 'Shortcuts', 'Exclusions', 'Layout', 'Actions']);
+    for (final later in ['Devices', 'Two-factor codes', 'About']) {
       expect(find.text(later), findsNothing);
     }
   });

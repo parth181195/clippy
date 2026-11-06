@@ -434,6 +434,17 @@ class ClippyDb {
   void setSetting(String key, String value) =>
       _db.execute('INSERT OR REPLACE INTO settings(key, value) VALUES (?, ?)', [key, value]);
 
+  /// Settings → Exclusions' Add (P06-07): trimmed and lower-cased, as
+  /// v0.4.2 stores it. False when empty or already there.
+  bool addExcludedApp(String id) {
+    final v = id.trim().toLowerCase();
+    if (v.isEmpty) return false;
+    _db.execute('INSERT OR IGNORE INTO excluded_apps(app_id) VALUES (?)', [v]);
+    return _db.updatedRows > 0;
+  }
+
+  void removeExcludedApp(String id) => _db.execute('DELETE FROM excluded_apps WHERE app_id = ?', [id]);
+
   List<String> excludedApps() => [for (final r in _db.select('SELECT app_id FROM excluded_apps')) r['app_id'] as String];
 
   void close() => _db.close();
