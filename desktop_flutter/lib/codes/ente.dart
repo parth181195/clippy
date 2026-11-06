@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'native/sodium.dart';
+import '../native/sodium.dart';
 import 'otpauth.dart';
 
 /// Ente Auth's export formats (P09-28–P09-31): a port of v0.4.2's
