@@ -45,6 +45,8 @@ export interface ShellIntegrationHandlers {
   onScreenSharing: (on: boolean) => void;
   /** Open-codes hotkey fired. */
   onOpenCodes: () => void;
+  /** Quit Clippy (the top-bar menu: Linux has no tray to quit from). */
+  onQuit: () => void;
 }
 
 export interface PlatformAdapter {

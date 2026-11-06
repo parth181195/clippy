@@ -71,6 +71,13 @@ class ClippyIndicator extends PanelMenu.Button {
     this._statusItem = status;
     this.menu.addMenuItem(status);
 
+    // Linux has no tray icon to quit from, so quitting lives here.
+    this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+    const quit = new PopupMenu.PopupMenuItem('Quit Clippy');
+    quit.connect('activate', () => this._dbusCall('Quit'));
+    this._quitItem = quit;
+    this.menu.addMenuItem(quit);
+
     // Click on the indicator itself (not the popup) → toggle panel directly.
     this.connect('button-press-event', (_actor, event) => {
       if (event.get_button() === Clutter.BUTTON_PRIMARY) {
@@ -129,6 +136,7 @@ class ClippyIndicator extends PanelMenu.Button {
         try {
           const [hasOwner] = b.call_finish(res).deep_unpack();
           this._statusItem.label.text = hasOwner ? 'Status: connected' : 'Status: Clippy not running';
+          this._quitItem.setSensitive(hasOwner);
         } catch (e) {
           this._statusItem.label.text = 'Status: unavailable';
         }

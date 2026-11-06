@@ -84,6 +84,7 @@ export const LinuxAdapter: PlatformAdapter = {
       onClipboardChanged: handlers.onClipboardChanged,
       onScreenSharing: handlers.onScreenSharing,
       onOpenCodes: handlers.onOpenCodes,
+      onQuit: handlers.onQuit,
     });
     ensureGnomeExtension().catch((e) =>
       console.warn('gnome-ext setup failed', e),

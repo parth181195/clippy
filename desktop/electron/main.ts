@@ -598,7 +598,8 @@ app.whenReady().then(() => {
       screenSharing = on;
       mainWindow?.webContents.send(IPC.EVT_SCREEN_SHARING, on);
     },
-    onOpenCodes: () => openCodesView(),
+    onOpenCodes: () => { void openCodesView(); },
+    onQuit: () => app.quit(),
   });
   applyHotkeys(settings);
 });
