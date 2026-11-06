@@ -64,6 +64,11 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  # The copy sound, played with paplay or aplay when canberra-gtk-play is
+  # missing (plan 3 Task 1).
+  assets:
+    - assets/sounds/copy.ogg
+
   # To add assets to your application, add an assets section, like this:
   # assets:
   #   - images/a_dot_burr.jpeg

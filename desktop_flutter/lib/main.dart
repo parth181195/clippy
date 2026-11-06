@@ -20,6 +20,7 @@ import 'capture/watcher.dart';
 import 'data/clippy_db.dart';
 import 'data/settings_store.dart';
 import 'settings/shortcuts_section.dart' show shortcutChords;
+import 'shell/copy_feedback.dart';
 import 'shell/gnome_shortcuts.dart';
 import 'shell/window_visual.dart';
 import 'panel/geometry.dart';
@@ -88,6 +89,7 @@ Future<void> main(List<String> argv) async {
   // The panel's state outlives its widget tree, which hides unmount (P03-08).
   final model = PanelModel(db: db)..refresh();
   // 3. Capture.
+  final feedback = CopyFeedback(settings: () => settings.value, soundFile: bundledCopySound(), notify: dbusNotify(bus));
   final focused = FocusedApp();
   final clipboard = ClipboardChannel();
   final watcher = ClipboardWatcher(
@@ -103,6 +105,8 @@ Future<void> main(List<String> argv) async {
     focusedApp: focused.current,
     onNewClip: (id, type) {
       logLine('clip $id ${type.name}');
+      // The sound and the notification for a new local capture (P01-18).
+      if (selftest == null) unawaited(feedback.captured(type, db.summaryOf(id)?.preview ?? ''));
       model.onNewClip(id);
     },
   );

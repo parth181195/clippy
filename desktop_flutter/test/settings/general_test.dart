@@ -82,4 +82,12 @@ void main() {
     await t.pump();
     expect(find.text('Cancel'), findsNothing);
   });
+
+  testWidgets('sound and notifications on copy save (P10-04)', (t) async {
+    await pump(t);
+    await t.tap(find.byKey(const ValueKey('toggle-sound')), kind: PointerDeviceKind.mouse);
+    await t.tap(find.byKey(const ValueKey('toggle-notifications')), kind: PointerDeviceKind.mouse);
+    await t.pump();
+    expect((store.value.soundOnCopy, store.value.notificationsOnCopy), (false, true));
+  });
 }

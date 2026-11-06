@@ -5,9 +5,9 @@ import 'controls.dart';
 import 'sections.dart';
 import 'settings_view.dart';
 
-/// Settings → General, as far as M2b goes: history size and Clear history.
-/// Sound, notifications, link previews, sync, launch at login and crash
-/// reports arrive with their milestones (PX-23 ~).
+/// Settings → General: on copy (sound, notifications; P10-04), and history
+/// size and Clear history. Sync, launch at login and crash reports arrive
+/// with their milestones (PX-23 ~).
 class GeneralSection extends StatefulWidget {
   const GeneralSection({super.key, required this.deps});
   final SettingsDeps deps;
@@ -36,6 +36,24 @@ class _GeneralSectionState extends State<GeneralSection> {
           final s = d.store.value;
           final asking = _asking;
           return SettingsGroups([
+            SettingsGroup(title: 'On copy', rows: [
+              SettingsRow(
+                label: 'Sound on copy',
+                control: SettingsToggle(
+                  key: const ValueKey('toggle-sound'),
+                  value: s.soundOnCopy,
+                  onChanged: (v) => d.store.update((x) => x.copyWith(soundOnCopy: v)),
+                ),
+              ),
+              SettingsRow(
+                label: 'Notifications on copy',
+                control: SettingsToggle(
+                  key: const ValueKey('toggle-notifications'),
+                  value: s.notificationsOnCopy,
+                  onChanged: (v) => d.store.update((x) => x.copyWith(notificationsOnCopy: v)),
+                ),
+              ),
+            ]),
             SettingsGroup(title: 'History', rows: [
               SettingsRow(
                 label: 'History size',
