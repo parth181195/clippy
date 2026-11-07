@@ -64,6 +64,17 @@ class ClipboardWatcher {
   /// Treat [text] as already seen once (a 2FA code Clippy is about to write).
   void ignoreText(String text) => _ignored.add(text);
 
+  ImageHold? _hold;
+  ({(int, int) size, DateTime until, ImageHold hold})? _skipShot;
+
+  /// A portal screenshot is about to start (plan 6 Call 2): GNOME puts the
+  /// raw shot on the clipboard, usually before the portal answers. Image
+  /// reads wait until [ImageHold.end]; text is read as usual.
+  ImageHold holdImages({Duration maxHold = const Duration(minutes: 5), Duration grace = const Duration(seconds: 2)}) {
+    _hold?.end();
+    return _hold = ImageHold._(this, maxHold, grace);
+  }
+
   void dispose() {
     _poll.cancel();
     _sub.cancel();
@@ -99,9 +110,21 @@ class ClipboardWatcher {
       }
     }
     if (!withImage) return;
+    if (_hold case final h?) {
+      h._pending = true; // read once, when the hold ends
+      return;
+    }
     final image = await _ch.readImage();
     if (image == null) return;
     final hash = image.sha256;
+    // The capture's own copy (the shot's size, up to 2 s after the portal
+    // answered): seen, never a second clip.
+    if (_skipShot case final s? when DateTime.now().isBefore(s.until) && (image.width, image.height) == s.size) {
+      _skipShot = null;
+      _lastImageHash = hash;
+      s.hold._dropped = true;
+      return;
+    }
     if (hash == _lastImageHash) return;
     _lastImageHash = hash;
     if (!_clips.isClosed) _emit(CapturedImage(image));
@@ -137,3 +160,30 @@ class ClipboardWatcher {
     _clips.add(c);
   }
 }
+
+/// A screenshot's hold on image reads (plan 6 Call 2).
+class ImageHold {
+  ImageHold._(this._w, Duration maxHold, this._grace) {
+    _timer = Timer(maxHold, end); // a hold left open ends itself
+  }
+  final ClipboardWatcher _w;
+  final Duration _grace;
+  late final Timer _timer;
+  bool _pending = false, _ended = false, _dropped = false;
+
+  /// A copy of the shot's size was dropped: before the Response, or in the
+  /// 2 s after it.
+  bool get droppedShotCopy => _dropped;
+
+  /// [shot]: the capture's size, which the portal's copy has; left out on a
+  /// cancel or failure, when whatever waited is captured as usual.
+  void end({(int, int)? shot}) {
+    if (_ended) return;
+    _ended = true;
+    _timer.cancel();
+    if (identical(_w._hold, this)) _w._hold = null;
+    if (shot != null) _w._skipShot = (size: shot, until: DateTime.now().add(_grace), hold: this);
+    if (_pending) _w._enqueue(withImage: true);
+  }
+}
+

@@ -1,61 +1,29 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math' as math;
 
 import 'package:dbus/dbus.dart';
 import 'package:flutter/painting.dart';
 
-import '../app/mem.dart' show logLine;
 import '../data/clip.dart';
 import '../data/clippy_db.dart';
 import '../panel/panel_model.dart';
-
-const _portal = 'org.freedesktop.portal.Desktop';
-const _request = 'org.freedesktop.portal.Request';
+import 'portal_request.dart';
 
 /// The screen colour picker through the XDG desktop portal (P07-08, PN-10):
 /// GNOME shows its own loupe. Null when cancelled, unanswered within
 /// [timeout], or when there's no portal.
 Future<Color?> pickColour(DBusClient bus, {Duration timeout = const Duration(seconds: 60)}) async {
-  final token = 'clippy${math.Random().nextInt(1 << 30)}';
-  // Listening before the call, so a quick Response can't be missed.
-  final responses = DBusSignalStream(bus, sender: _portal, interface: _request, name: 'Response');
-  final answer = Completer<DBusSignal>();
-  DBusObjectPath? handle;
-  final early = <DBusSignal>[];
-  final sub = responses.listen((s) {
-    if (handle == null) {
-      early.add(s);
-    } else if (s.path == handle && !answer.isCompleted) {
-      answer.complete(s);
-    }
-  });
-  try {
-    final reply = await DBusRemoteObject(bus, name: _portal, path: DBusObjectPath('/org/freedesktop/portal/desktop'))
-        .callMethod('org.freedesktop.portal.Screenshot', 'PickColor', [
-      const DBusString(''),
-      DBusDict.stringVariant({'handle_token': DBusString(token)}),
-    ], replySignature: DBusSignature('o'));
-    handle = reply.values.first.asObjectPath();
-    for (final s in early) {
-      if (s.path == handle && !answer.isCompleted) answer.complete(s);
-    }
-    final signal = await answer.future.timeout(timeout);
-    final code = signal.values[0].asUint32();
-    if (code != 0) return null; // 1 cancelled, 2 ended
-    final results = signal.values[1].asStringVariantDict();
-    final rgb = results['color']?.asStruct();
-    if (rgb == null || rgb.length < 3) return null;
-    int ch(DBusValue v) => (v.asDouble() * 255).round().clamp(0, 255);
-    return Color.fromARGB(255, ch(rgb[0]), ch(rgb[1]), ch(rgb[2]));
-  } on TimeoutException {
-    return null;
-  } catch (e) {
-    logLine('colour picker: $e');
-    return null;
-  } finally {
-    await sub.cancel();
-  }
+  final a = await portalRequest(bus,
+      interface: 'org.freedesktop.portal.Screenshot',
+      method: 'PickColor',
+      args: const [DBusString('')],
+      options: const {},
+      timeout: timeout);
+  if (a == null || a.code != 0) return null; // 1 cancelled, 2 ended
+  final rgb = a.results['color']?.asStruct();
+  if (rgb == null || rgb.length < 3) return null;
+  int ch(DBusValue v) => (v.asDouble() * 255).round().clamp(0, 255);
+  return Color.fromARGB(255, ch(rgb[0]), ch(rgb[1]), ch(rgb[2]));
 }
 
 /// v0.4.2's form: `#rrggbb`, lower case, so a colour picked in either app

@@ -177,6 +177,92 @@ void main() {
     w.dispose();
     expect(got.whereType<CapturedText>().map((c) => c.text), ['after resume']);
   });
+  // Plan 6 Call 2: one capture, one clip (Review Focus 1).
+  group('a screenshot hold', () {
+    ImageRead shot(String sha, {int w = 2560, int h = 1440}) =>
+        ImageRead(png: Uint8List.fromList([7]), thumb: Uint8List.fromList([8]), width: w, height: h, sha256: sha);
+    Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 30));
+
+    test("the portal's copy before the Response is dropped when it has the shot's size", () async {
+      final fake = FakeClipboard()..targets = ['image/png'];
+      late ImageHold hold;
+      final got = await run(fake, (w) async {
+        await settle();
+        final reads = fake.imageReads;
+        hold = w.holdImages();
+        fake.image = shot('s1');
+        fake.emitChange();
+        await settle();
+        expect(fake.imageReads, reads); // not read while held, nor on a timer
+        hold.end(shot: (2560, 1440));
+        await settle();
+        expect(fake.imageReads, reads + 1); // read once, at the end
+      });
+      expect(got.whereType<CapturedImage>(), isEmpty);
+      expect(hold.droppedShotCopy, true);
+    });
+
+    test("the portal's copy up to 2 s after the Response is dropped once", () async {
+      final fake = FakeClipboard()..targets = ['image/png'];
+      late ImageHold hold;
+      final got = await run(fake, (w) async {
+        await settle();
+        hold = w.holdImages()..end(shot: (2560, 1440));
+        fake.image = shot('s2');
+        fake.emitChange();
+        await settle();
+        fake.image = shot('s3'); // a third same-size copy: the person's own
+        fake.emitChange();
+      });
+      expect(got.whereType<CapturedImage>().map((c) => c.image.sha256), ['s3']);
+      expect(hold.droppedShotCopy, true);
+    });
+
+    test('a different-size image copied during the hold is captured when it ends; text at once', () async {
+      final fake = FakeClipboard()..targets = ['image/png', 'UTF8_STRING'];
+      final got = await run(fake, (w) async {
+        await settle();
+        final hold = w.holdImages();
+        fake
+          ..image = shot('other', w: 100, h: 50)
+          ..text = 'typed meanwhile';
+        fake.emitChange();
+        await settle();
+        hold.end(shot: (2560, 1440));
+      });
+      expect(got.whereType<CapturedText>().map((c) => c.text), ['typed meanwhile']);
+      expect(got.whereType<CapturedImage>().map((c) => c.image.sha256), ['other']);
+    });
+
+    test('a cancel releases a held image as a normal clip; no copy means droppedShotCopy false', () async {
+      final fake = FakeClipboard()..targets = ['image/png'];
+      late ImageHold quiet;
+      final got = await run(fake, (w) async {
+        await settle();
+        final hold = w.holdImages();
+        fake.image = shot('s4');
+        fake.emitChange();
+        await settle();
+        hold.end(); // cancelled
+        await settle();
+        quiet = w.holdImages()..end(shot: (2560, 1440)); // a portal that copied nothing
+      });
+      expect(got.whereType<CapturedImage>().map((c) => c.image.sha256), ['s4']);
+      expect(quiet.droppedShotCopy, false);
+    });
+
+    test('a hold left open ends itself', () async {
+      final fake = FakeClipboard()..targets = ['image/png'];
+      final got = await run(fake, (w) async {
+        await settle();
+        w.holdImages(maxHold: const Duration(milliseconds: 40));
+        fake.image = shot('s5');
+        fake.emitChange();
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+      });
+      expect(got.whereType<CapturedImage>().map((c) => c.image.sha256), ['s5']);
+    });
+  });
 }
 
 /// The hint isn't there at the first check, then is (the copy changed between).
@@ -184,5 +270,4 @@ class _RacingClipboard extends FakeClipboard {
   int _checks = 0;
   @override
   Future<bool> hasTarget(String target) async => _checks++ > 0 && targets.contains(target);
-
 }
