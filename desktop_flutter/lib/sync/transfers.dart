@@ -47,7 +47,8 @@ class Transfer {
   final String id, kind, deviceId, deviceName;
   final bool outbound;
   String name;
-  final int size, startedMs;
+  int size;
+  final int startedMs;
   int moved = 0, chunksMoved = 0;
   TransferStatus status = TransferStatus.waiting;
   String? failure;
@@ -55,8 +56,16 @@ class Transfer {
   Duration? eta;
   final int? clipId;
 
-  // Outbound: the content, read once. Inbound: the offer and one buffer.
+  // Outbound: the content, read when it's offered, not while it waits
+  // (M5 review I5). Inbound: the offer and one buffer.
   Uint8List? _content, _buffer;
+
+  /// The session it moves over: its close settles only its own (I1).
+  Session? _session;
+
+  /// Whether its bytes are held now.
+  @visibleForTesting
+  bool get holdsContent => _content != null || _buffer != null;
   List<bool>? _got;
   String? _hash, _mime;
   Timer? _timer;
@@ -95,13 +104,15 @@ class Transfers extends ChangeNotifier {
   final int Function() _now;
   final Duration answerWithin, doneLinger;
   final int slots;
+  /// In the order they came: one map, so an id is never listed twice
+  /// (M5 review I4).
   final _all = <String, Transfer>{};
-  final _order = <String>[];
+  final _rnd = Random.secure();
 
   /// Running and waiting first, then at most 3 failed (newest kept).
   List<Transfer> get rows {
-    final live = [for (final id in _order) if (_all[id]!.status != TransferStatus.failed) _all[id]!];
-    final failed = [for (final id in _order) if (_all[id]!.status == TransferStatus.failed) _all[id]!];
+    final live = [for (final t in _all.values) if (t.status != TransferStatus.failed) t];
+    final failed = [for (final t in _all.values) if (t.status == TransferStatus.failed) t];
     return [...live, ...failed.skip(max(0, failed.length - 3))];
   }
 
@@ -130,7 +141,6 @@ class Transfers extends ChangeNotifier {
 
   void _add(Transfer t) {
     _all[t.id] = t;
-    _order.add(t.id);
     notifyListeners();
   }
 
@@ -143,7 +153,7 @@ class Transfers extends ChangeNotifier {
       .._buffer = null;
     t._timer?.cancel();
     if (cancelReason != null) {
-      sessionFor(t.deviceId)?.send(Envelope('file_transfer', 'FILE_CANCEL', {'transfer_id': t.id, 'reason': cancelReason}));
+      t._session?.send(Envelope('file_transfer', 'FILE_CANCEL', {'transfer_id': t.id, 'reason': cancelReason}));
     }
     logLine('[sync] transfer ${t.id} failed: $why');
     notifyListeners();
@@ -160,52 +170,89 @@ class Transfers extends ChangeNotifier {
     notifyListeners();
     onSettled?.call();
     Timer(doneLinger, () {
-      _all.remove(t.id);
-      _order.remove(t.id);
+      if (_all[t.id] == t) _all.remove(t.id);
       notifyListeners();
     });
     _next();
   }
 
-  /// Sends a clip's image or file to one phone (P12-01, P12-08 ~).
+  /// v0.4.2's shape (ms in hex, 12 hex), unique here: two sends of the
+  /// same file in one millisecond used to share an id (M5 review I4). The
+  /// phone keys its maps by it and nothing more.
+  String _newId() {
+    for (;;) {
+      final id = '${_now().toRadixString(16)}-'
+          '${[for (var i = 0; i < 6; i++) _rnd.nextInt(256).toRadixString(16).padLeft(2, '0')].join()}';
+      if (!_all.containsKey(id)) return id;
+    }
+  }
+
+  /// Sends a clip's image or file to one phone (P12-01, P12-08 ~). Its size
+  /// comes from the row; the bytes are read when it's offered (I5).
   String send(int clipId, String deviceId, String deviceName) {
-    final c = db.syncContent(clipId);
-    final size = c?.content.length ?? 0;
-    final hash = c == null ? '0' * 64 : sha256.convert(c.content).toString();
-    final id = '${_now().toRadixString(16)}-${hash.substring(0, 12)}';
+    final c = db.summaryOf(clipId);
+    final id = _newId();
     final kind = c?.type == ContentType.image ? 'image' : 'file';
     final name = c == null ? 'file' : (kind == 'image' ? 'clip-$id.${_ext(c.mime)}' : bareName(c.preview));
     final t = Transfer._(
-        id: id, outbound: true, name: name, kind: kind, deviceId: deviceId, deviceName: deviceName, size: size,
+        id: id, outbound: true, name: name, kind: kind, deviceId: deviceId, deviceName: deviceName, size: c?.byteSize ?? 0,
         startedMs: _now(), clipId: clipId)
-      .._hash = hash
       .._mime = c?.mime;
     _add(t);
     if (c == null) {
       _fail(t, 'That clip is gone');
-    } else if (size > maxFileSize) {
+    } else if (t.size > maxFileSize) {
       _fail(t, 'Too large to send. Files can be up to 10 MB.');
     } else {
-      t._content = c.content;
       _next();
     }
     return id;
   }
 
   /// Starts what waits, in order, while a slot is free.
+  bool _starting = false;
   void _next() {
-    for (final id in _order) {
-      if (running >= slots) return;
-      final t = _all[id]!;
-      if (t.status != TransferStatus.waiting || !t.outbound) continue;
-      _offer(t);
+    if (_starting) return;
+    _starting = true;
+    try {
+      for (final t in _all.values.toList()) {
+        if (running >= slots) return;
+        if (t.status != TransferStatus.waiting || !t.outbound || _all[t.id] != t) continue;
+        _offer(t);
+      }
+    } finally {
+      _starting = false;
     }
+  }
+
+  /// An outbound file whose phone went: back to its outbox, and the row
+  /// goes; it starts again when the phone does (plan 5 Call 7, M5 review M3).
+  void _requeue(Transfer t) {
+    t._timer?.cancel();
+    t
+      .._cancelled = true
+      .._content = null
+      ..status = TransferStatus.failed;
+    _all.remove(t.id);
+    logLine('[sync] transfer ${t.id}: ${t.deviceName} went, back in the outbox');
+    onRequeue?.call(t.deviceId, t.clipId!);
+    notifyListeners();
+    onSettled?.call();
   }
 
   void _offer(Transfer t) {
     final s = sessionFor(t.deviceId);
-    if (s == null) return _fail(t, '${t.deviceName} disconnected');
-    t.status = TransferStatus.running;
+    if (s == null) return _requeue(t);
+    final c = db.syncContent(t.clipId!);
+    if (c == null) return _fail(t, 'That clip is gone');
+    if (c.content.length > maxFileSize) return _fail(t, 'Too large to send. Files can be up to 10 MB.');
+    t
+      .._content = c.content
+      ..size = c.content.length
+      .._hash = sha256.convert(c.content).toString()
+      .._mime = c.mime
+      .._session = s
+      ..status = TransferStatus.running;
     s.send(Envelope('file_transfer', 'FILE_OFFER', {
       'transfer_id': t.id,
       'name': t.name,
@@ -225,10 +272,10 @@ class Transfers extends ChangeNotifier {
     final content = t._content;
     if (content == null) return;
     final count = (t.size / chunkSize).ceil();
+    final s = t._session!;
     for (var i = start; i < count; i++) {
-      final s = sessionFor(t.deviceId);
-      if (t._cancelled || t.status != TransferStatus.running) return;
-      if (s == null) return _fail(t, '${t.deviceName} disconnected');
+      // A session that went is settled by its close (sessionClosed).
+      if (t._cancelled || t.status != TransferStatus.running || !s.open) return;
       await s.writable; // the socket's pace, so memory stays flat
       if (t._cancelled || t.status != TransferStatus.running) return;
       final end = min((i + 1) * chunkSize, t.size);
@@ -236,7 +283,8 @@ class Transfers extends ChangeNotifier {
           {'transfer_id': t.id, 'chunk_index': i, 'data': base64.encode(Uint8List.sublistView(content, i * chunkSize, end))}));
       _progress(t, end - i * chunkSize);
     }
-    sessionFor(t.deviceId)?.send(Envelope('file_transfer', 'FILE_DONE', {'transfer_id': t.id, 'ok': true}));
+    if (!s.open) return;
+    s.send(Envelope('file_transfer', 'FILE_DONE', {'transfer_id': t.id, 'ok': true}));
     _done(t);
   }
 
@@ -261,17 +309,17 @@ class Transfers extends ChangeNotifier {
     final t = _all[id];
     switch (e.type) {
       case 'FILE_ACCEPT':
-        if (t == null || !t.outbound || t.deviceId != s.deviceId || t.status != TransferStatus.running) return;
+        if (t == null || !t.outbound || t._session != s || t.status != TransferStatus.running) return;
         final start = p['start_chunk'] is num ? (p['start_chunk'] as num).toInt() : 0;
         unawaited(_chunks(t, start.clamp(0, (t.size / chunkSize).ceil())));
       case 'FILE_CANCEL':
-        if (t == null || t.deviceId != s.deviceId) return;
+        if (t == null || t._session != s) return;
         final reason = p['reason'];
         _fail(t, reason == 'too_large' ? 'Too large for the phone. Files can be up to 10 MB.' : 'Cancelled on ${t.deviceName}');
       case 'FILE_OFFER':
         _offered(s, id, p);
       case 'FILE_CHUNK':
-        if (t == null || t.outbound || t.deviceId != s.deviceId || t.status != TransferStatus.running) return;
+        if (t == null || t.outbound || t._session != s || t.status != TransferStatus.running) return;
         final i = p['chunk_index'], data = p['data'];
         final count = t._got!.length;
         if (i is! num || i.toInt() < 0 || i.toInt() >= count || data is! String) {
@@ -293,7 +341,7 @@ class Transfers extends ChangeNotifier {
         }
         _idle(t);
       case 'FILE_DONE':
-        if (t == null || t.outbound || t.deviceId != s.deviceId || t.status != TransferStatus.running) return;
+        if (t == null || t.outbound || t._session != s || t.status != TransferStatus.running) return;
         await _store(t);
     }
   }
@@ -306,6 +354,18 @@ class Transfers extends ChangeNotifier {
   /// An offer is checked before anything is kept (Review Focus 5).
   void _offered(Session s, String id, Map<String, Object?> p) {
     final name = s.deviceName ?? 'Your phone';
+    final existing = _all[id];
+    if (existing != null) {
+      // The same id again while it's moving: refused, the first untouched
+      // (I4); one that's over makes way.
+      if (existing.status == TransferStatus.running || existing.status == TransferStatus.waiting) {
+        s.send(Envelope('file_transfer', 'FILE_CANCEL', {'transfer_id': id, 'reason': 'invalid'}));
+        logLine('[sync] refused offer $id: already moving');
+        return;
+      }
+      existing._timer?.cancel();
+      _all.remove(id);
+    }
     final size = p['size'] is num ? (p['size'] as num).toInt() : -1;
     final count = p['chunk_count'] is num ? (p['chunk_count'] as num).toInt() : -1;
     final cs = p['chunk_size'] is num ? (p['chunk_size'] as num).toInt() : chunkSize;
@@ -319,7 +379,8 @@ class Transfers extends ChangeNotifier {
         deviceId: s.deviceId!,
         deviceName: name,
         size: max(0, size),
-        startedMs: _now());
+        startedMs: _now())
+      .._session = s;
     void refuse(String why, String reason) {
       _add(t);
       t.status = TransferStatus.failed;
@@ -379,17 +440,18 @@ class Transfers extends ChangeNotifier {
     t._cancelled = true;
     t._timer?.cancel();
     if (t.status == TransferStatus.running) {
-      sessionFor(t.deviceId)?.send(Envelope('file_transfer', 'FILE_CANCEL', {'transfer_id': id, 'reason': 'user_cancelled'}));
+      t._session?.send(Envelope('file_transfer', 'FILE_CANCEL', {'transfer_id': id, 'reason': 'user_cancelled'}));
     }
+    t
+      .._content = null
+      .._buffer = null;
     _all.remove(id);
-    _order.remove(id);
     notifyListeners();
     _next();
   }
 
   void dismiss(String id) {
     _all.remove(id);
-    _order.remove(id);
     notifyListeners();
   }
 
@@ -405,11 +467,18 @@ class Transfers extends ChangeNotifier {
     send(t.clipId!, t.deviceId, t.deviceName);
   }
 
-  /// A phone's session ended: what was moving with it failed.
-  void sessionClosed(String deviceId) {
+  /// A phone's session ended: a file going out goes back to the outbox, one
+  /// coming in failed (the phone offers it again).
+  void sessionClosed(Session s) {
     for (final t in _all.values.toList()) {
-      if (t.deviceId == deviceId && t.status == TransferStatus.running) _fail(t, '${t.deviceName} disconnected');
+      if (t._session != s || t.status != TransferStatus.running) continue;
+      if (t.outbound && t.clipId != null && onRequeue != null) {
+        _requeue(t);
+      } else {
+        _fail(t, '${t.deviceName} disconnected');
+      }
     }
+    _next();
   }
 
   @override

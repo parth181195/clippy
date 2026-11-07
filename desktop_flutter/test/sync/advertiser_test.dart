@@ -119,8 +119,17 @@ void main() {
     await a.start(name: 'Pixel 8', deviceId: 'clippy-desktop', port: 43117, version: '0.5.0');
     await until(() => f.services.length == 2);
     expect([for (final s in f.services) s.name], ['Pixel 8', 'Pixel 8 #2']);
-    expect(f.calls, contains('GetAlternativeServiceName'));
+    // The clashing group is freed before the new one (M5 review M8).
+    expect(f.calls.sublist(f.calls.indexOf('GetAlternativeServiceName')),
+        ['GetAlternativeServiceName', 'Free', 'EntryGroupNew', 'AddService', 'Commit']);
     await a.stop();
+  });
+
+  test('a name is cut to 63 bytes on a character, never left empty', () {
+    expect(mdnsName('Pixel 8'), 'Pixel 8');
+    expect(utf8.encode(mdnsName('é' * 40)).length, 62); // 31 two-byte characters
+    expect(mdnsName('a' * 70), 'a' * 63);
+    expect(mdnsName('   '), 'clippy-desktop');
   });
 
   test('no Avahi: false within 2 s, no throw', () async {

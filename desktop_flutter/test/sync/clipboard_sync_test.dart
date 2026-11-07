@@ -8,6 +8,8 @@ import 'package:clippy_desktop/data/clippy_db.dart';
 import 'package:clippy_desktop/data/settings.dart';
 import 'package:clippy_desktop/sync/clipboard_sync.dart';
 import 'package:clippy_desktop/sync/delivery.dart';
+import 'package:clippy_desktop/sync/envelope.dart';
+import 'package:clippy_desktop/sync/frame.dart';
 import 'package:clippy_desktop/sync/sync_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -103,6 +105,13 @@ void main() {
     await until(() => remote.isNotEmpty);
     final s = db.queryClips(const ClipQuery()).firstWhere((x) => x.preview == 'from-phone');
     expect((s.sourceApp, s.sourceDeviceName, remote.length), ('from Pixel 8', 'Pixel 8', 1));
+    // `from` naming another phone changes nothing: it's the session's (M5 review M9).
+    final e = Envelope('clipboard', 'CLIP_NEW', clip('claims to be Tab'), from: (deviceId: 'phone-b', name: 'Tab'));
+    c.ws.add(sealFrame(pskA, utf8.encode(e.encode())));
+    await until(() => remote.length == 2);
+    final spoof = db.queryClips(const ClipQuery()).firstWhere((x) => x.preview == 'claims to be Tab');
+    expect((spoof.sourceApp, spoof.sourceDeviceName), ('from Pixel 8', 'Pixel 8'));
+    remote.removeLast();
     c.send('clipboard', 'CLIP_NEW', clip('from-phone'));
     c.send('clipboard', 'CLIP_NEW', {...clip('bad kind'), 'kind': 'image'});
     c.send('clipboard', 'CLIP_NEW', {...clip('no inline')}..remove('content_inline'));

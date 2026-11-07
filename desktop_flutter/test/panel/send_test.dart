@@ -176,6 +176,13 @@ void main() {
     await chord(t, LogicalKeyboardKey.keyS, shift: true);
     expect(sent.map((s) => s.$1).toSet(), {a, b, c});
     expect(model.toast?.text, 'Sent 3 of 4 to Pixel 8');
+    // What waits isn't called sent (M5 review M6).
+    result = (id) => id == a ? const Queued('Pixel 8') : const Sent('Pixel 8');
+    await chord(t, LogicalKeyboardKey.keyS, shift: true);
+    expect(model.toast?.text, 'Sent 2 of 4 to Pixel 8 · 1 will go when it connects');
+    result = (_) => const Queued('Pixel 8');
+    await chord(t, LogicalKeyboardKey.keyS, shift: true);
+    expect(model.toast?.text, '3 of 4 will go when Pixel 8 connects');
     await finish(t);
   }, variant: linux);
 

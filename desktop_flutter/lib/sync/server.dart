@@ -70,6 +70,9 @@ class Session {
 
   bool get keyed => _psk != null;
 
+  /// Still open for sends: not closed by either side.
+  bool get open => !_weClosed && _ws.readyState == WebSocket.open;
+
   /// What dart:io read as the close code (null while open).
   int? get closeCode => _ws.closeCode;
 

@@ -80,6 +80,8 @@ class SyncService extends ChangeNotifier {
       Future<Uint8List?> Function(Uint8List png)? cutThumbnail,
       Duration transferAnswerWithin = const Duration(seconds: 30),
       VoidCallback? afterTransfer,
+      this.codeLife = const Duration(milliseconds: pairingTtlMs),
+      this.portRetry = const Duration(seconds: 30),
       int Function()? nowMs})
       : _advertiser = advertiser ?? AvahiAdvertiser.new,
         _bind = bindAddress ?? InternetAddress.anyIPv4,
@@ -93,6 +95,17 @@ class SyncService extends ChangeNotifier {
   final ClippyDb db;
   final Settings Function() settings;
   final String version;
+
+  /// When a waiting code shows Expired (60 s; shorter in tests).
+  final Duration codeLife;
+
+  /// How often a port taken at launch is tried again (M5 review M4).
+  final Duration portRetry;
+  Timer? _portTimer;
+
+  /// Bumped by each begin and cancel: a begin still awaiting when Esc
+  /// cancels it leaves nothing behind (M5 review M2).
+  int _pairGen = 0;
   final Advertiser Function() _advertiser;
   final InternetAddress _bind;
   int port;
@@ -117,11 +130,14 @@ class SyncService extends ChangeNotifier {
   /// Files and images on their way (P12).
   late final Transfers transfers = Transfers(
       db: db,
-      sessionFor: (id) => _connected().where((s) => s.deviceId == id).firstOrNull,
+      sessionFor: (id) => _current[id],
       cutThumbnail: _cutThumbnail,
       onStored: (id, type) => onRemoteClip?.call(id, type),
       onRequeue: (deviceId, clipId) {
+        // A phone unpaired meanwhile gets no orphan outbox row (M5 review M3).
+        if (!db.pairedDevices().any((d) => d.deviceId == deviceId)) return;
         db.enqueueResend(deviceId, clipId, nowMs: _now());
+        _delivery[clipId] = WaitingFor(_labelOf(deviceId));
         notifyListeners();
       },
       nowMs: _now,
@@ -132,8 +148,19 @@ class SyncService extends ChangeNotifier {
   void Function(int clipId, ContentType type)? onRemoteClip;
 
   final _delivery = <int, Delivery>{};
-  final _inFlight = <String, List<({int clipId, int createdAt, int sentAt, String phone})>>{};
+
+  /// Explicit sends in their window, by the session they went out on: a
+  /// stale session's close settles only its own (M5 review I1).
+  final _inFlight = <Session, List<({int clipId, int createdAt, int sentAt, String phone})>>{};
   final _notResponding = <String>{};
+
+  /// Each phone's session: the last one to say HELLO. A phone back on a new
+  /// socket before its old one timed out replaces it (M5 review I1).
+  final _current = <String, Session>{};
+
+  /// HELLO nonces seen in the last 10 min (twice the clock window), so a
+  /// recorded HELLO can't be replayed (M5 review I2).
+  final _nonces = <String, int>{};
 
   SyncServer? _server;
   Advertiser? _ads;
@@ -184,15 +211,23 @@ class SyncService extends ChangeNotifier {
 
   /// A session ended: a send still in its window either counts as sent (the
   /// phone closed it, as it does going to the background) or goes back to
-  /// the outbox, and the phone isn't responding (plan 5 Call 7).
+  /// the outbox, and the phone isn't responding (plan 5 Call 7). A session
+  /// already replaced, or a phone forgotten, was settled then.
   @protected
   void sessionClosed(Session s) {
     final id = s.deviceId;
     if (id == null || _stopping) return; // our own stop: nothing to judge
-    transfers.sessionClosed(id);
+    // No longer current before its transfers settle, so what waits goes to
+    // the outbox rather than out on this socket.
+    final wasCurrent = _current[id] == s;
+    if (wasCurrent) _current.remove(id);
+    transfers.sessionClosed(s);
+    final pending = _inFlight.remove(s) ?? const [];
+    if (!wasCurrent) return;
     if (!db.pairedDevices().any((d) => d.deviceId == id)) return; // unpaired meanwhile
     final now = _now();
-    final pending = _inFlight.remove(id) ?? const [];
+    // Last seen is when it went: "waiting" counts from here (M5 review I3).
+    db.markSeen(id, nowMs: now);
     final live = [for (final p in pending) if (now - p.sentAt < inFlightWindow.inMilliseconds) p];
     if (live.isEmpty || s.peerClosed) {
       for (final p in live) {
@@ -225,8 +260,23 @@ class SyncService extends ChangeNotifier {
       await _bringUp();
       portInUse = false;
     } on SocketException catch (e) {
+      // Say so (Devices, the caption), and try again: the old Clippy may
+      // still be quitting after an update (M5 review M4).
       portInUse = true;
-      logLine('[sync] port $port: ${e.osError?.message ?? e.message}');
+      logLine('[sync] port $port: ${e.osError?.message ?? e.message}; trying again every ${portRetry.inSeconds} s');
+      _portTimer?.cancel();
+      _portTimer = Timer.periodic(portRetry, (t) async {
+        if (_stopping || db.pairedDevices().isEmpty || (_server?.running ?? false)) return t.cancel();
+        try {
+          await _bringUp();
+          t.cancel();
+          portInUse = false;
+          logLine('[sync] port $port is free now');
+          notifyListeners();
+        } on SocketException {
+          // still taken
+        }
+      });
       notifyListeners();
     }
   }
@@ -276,7 +326,9 @@ class SyncService extends ChangeNotifier {
   /// A fresh code (P11-02, P11-03): the QR carries this desktop's identity,
   /// a new PSK and qr_id, and the LAN address.
   Future<void> beginPairing() async {
+    final gen = ++_pairGen;
     final host = hostOverride ?? await _lan();
+    if (gen != _pairGen) return; // cancelled meanwhile
     if (host == null) {
       _pairing.value = const Failed('Connect to Wi-Fi or Ethernet first');
       return;
@@ -289,6 +341,10 @@ class SyncService extends ChangeNotifier {
       return;
     }
     portInUse = false;
+    if (gen != _pairGen) {
+      if (db.pairedDevices().isEmpty) unawaited(_stopServer());
+      return;
+    }
     final s = Sodium.instance;
     final id = db.deviceIdentity();
     final psk = s.randomBytes(32);
@@ -300,13 +356,18 @@ class SyncService extends ChangeNotifier {
     _pairing.value =
         Waiting(qrJson: payload.encode(), shortCode: shortCode(psk), expiresAtMs: ts + pairingTtlMs, host: host, hostName: hostName);
     _expiry?.cancel();
-    _expiry = Timer(const Duration(milliseconds: pairingTtlMs), () {
-      if (_pairing.value is Waiting && _pending?.qrId == qrId) _pairing.value = const Expired();
+    _expiry = Timer(codeLife, () {
+      if (_pairing.value is! Waiting || _pending?.qrId != qrId) return;
+      _pending = null;
+      _pairing.value = const Expired();
+      // Nothing paired and no code: nothing to listen for (M2).
+      if (db.pairedDevices().isEmpty) unawaited(_stopServer());
     });
     logLine('[sync] pairing code waiting');
   }
 
   void cancelPairing() {
+    _pairGen++;
     _pending = null;
     _expiry?.cancel();
     _pairing.value = null;
@@ -322,7 +383,7 @@ class SyncService extends ChangeNotifier {
         for (final d in db.pairedDevices())
           PhoneStatus(
             device: d,
-            connected: sessions.any((s) => s.deviceId == d.deviceId),
+            connected: _current.containsKey(d.deviceId),
             lastActivityMs: _activity[d.deviceId],
             waiting: waitingFor(d.deviceId),
             problem: _problems[d.deviceId],
@@ -334,7 +395,7 @@ class SyncService extends ChangeNotifier {
   @protected
   int waitingFor(String deviceId) {
     final queued = db.outboxCount(deviceId);
-    if (sessions.any((s) => s.deviceId == deviceId)) return queued;
+    if (_current.containsKey(deviceId)) return queued;
     final seen = db.pairedDevices().where((d) => d.deviceId == deviceId).firstOrNull?.lastSeen ?? 0;
     return queued + (settings().autoSyncOutgoing ? backfillIds(db, sinceMs: seen).length : 0);
   }
@@ -344,7 +405,7 @@ class SyncService extends ChangeNotifier {
 
   Delivery? deliveryOf(int clipId) => _delivery[clipId];
 
-  Iterable<Session> _connected() => sessions.where((s) => s.deviceId != null);
+  Iterable<Session> _connected() => _current.values;
 
   String _labelOf(String deviceId) =>
       db.pairedDevices().where((d) => d.deviceId == deviceId).firstOrNull?.label ?? 'your phone';
@@ -384,7 +445,7 @@ class SyncService extends ChangeNotifier {
     if (!settings().autoSyncOutgoing || !textShaped(type)) return;
     final summary = db.summaryOf(id);
     if (summary == null) return;
-    if (!syncable(summary)) {
+    if (!syncableIn(db, summary)) {
       _delivery[id] = const NeverSyncs();
       return;
     }
@@ -406,8 +467,10 @@ class SyncService extends ChangeNotifier {
     if (!settings().autoSyncIncoming) return;
     final c = incomingClip(e);
     if (c == null) return;
-    final deviceId = e.from?.deviceId ?? s.deviceId!;
-    final name = e.from?.name.isNotEmpty ?? false ? e.from!.name : (s.deviceName ?? 'phone');
+    // The session's phone, whatever `from` says: a paired phone can't label
+    // its clips as another (M5 review M9).
+    final deviceId = s.deviceId!;
+    final name = s.deviceName ?? 'phone';
     // Stored whatever incognito says (P06-05): the phone's deliberate copy.
     final r = db.insertClip(
         type: c.type,
@@ -424,7 +487,7 @@ class SyncService extends ChangeNotifier {
   /// The phone Send goes to: the most recently active connected one, else
   /// the most recently seen.
   String? defaultTarget() {
-    final connected = _connected().map((s) => s.deviceId!).toSet();
+    final connected = _current.keys.toSet();
     final phones = db.pairedDevices();
     if (phones.isEmpty) return null;
     int act(String id) => _activity[id] ?? 0;
@@ -444,7 +507,7 @@ class SyncService extends ChangeNotifier {
     if (target == null) return const Refused('No phone paired');
     final name = _labelOf(target);
     if (!textShaped(summary.type)) return sendFile(clipId, target, name);
-    final session = _connected().where((s) => s.deviceId == target).firstOrNull;
+    final session = _current[target];
     if (session == null) {
       db.enqueueResend(target, clipId, nowMs: _now());
       _delivery[clipId] = WaitingFor(name);
@@ -459,7 +522,7 @@ class SyncService extends ChangeNotifier {
   /// outbox while it's away.
   @protected
   Future<SendResult> sendFile(int clipId, String deviceId, String name) async {
-    if (!_connected().any((s) => s.deviceId == deviceId)) {
+    if (!_current.containsKey(deviceId)) {
       db.enqueueResend(deviceId, clipId, nowMs: _now());
       _delivery[clipId] = WaitingFor(name);
       notifyListeners();
@@ -469,19 +532,19 @@ class SyncService extends ChangeNotifier {
   }
 
   @protected
-  bool isMaskedClipOrSecret(ClipSummary c) => textShaped(c.type) && !syncable(c);
+  bool isMaskedClipOrSecret(ClipSummary c) => textShaped(c.type) && !syncableIn(db, c);
 
   bool _sendLive(Session s, int clipId, int createdAt, String name, {bool alreadySent = false}) {
     final c = db.syncContent(clipId);
     if (c == null) return false;
     if (!alreadySent) s.send(clipNew(c, inlineAll: true));
     final now = _now();
-    (_inFlight[s.deviceId!] ??= []).add((clipId: clipId, createdAt: createdAt, sentAt: now, phone: name));
+    (_inFlight[s] ??= []).add((clipId: clipId, createdAt: createdAt, sentAt: now, phone: name));
     _delivery[clipId] = Sending(name);
     touch(s.deviceId!);
     Timer(inFlightWindow, () {
       if (_stopping) return;
-      final list = _inFlight[s.deviceId];
+      final list = _inFlight[s];
       if (list == null) return;
       list.removeWhere((p) {
         if (p.clipId != clipId || p.sentAt != now) return false;
@@ -499,7 +562,7 @@ class SyncService extends ChangeNotifier {
   void _drain(String deviceId, {Set<int> carried = const {}}) {
     final name = _labelOf(deviceId);
     for (final e in db.outboxFor(deviceId)) {
-      final s = _connected().where((x) => x.deviceId == deviceId).firstOrNull;
+      final s = _current[deviceId];
       if (s == null) {
         db.bumpOutbox(e.id, 'the phone went away');
         return;
@@ -527,9 +590,18 @@ class SyncService extends ChangeNotifier {
   /// The caption's Retry: drains now what's connected; for a phone that's
   /// away, says what's true (the desktop can't call a phone).
   Future<String?> retry() async {
+    if (portInUse && db.pairedDevices().isNotEmpty) {
+      try {
+        await _bringUp();
+        _portTimer?.cancel();
+        portInUse = false;
+      } on SocketException {
+        return 'Port $port is still in use by another program';
+      }
+    }
     String? message;
     for (final d in db.pairedDevices()) {
-      if (_connected().any((s) => s.deviceId == d.deviceId)) {
+      if (_current.containsKey(d.deviceId)) {
         _notResponding.remove(d.deviceId);
         _drain(d.deviceId);
       } else if (waitingFor(d.deviceId) > 0 || _notResponding.contains(d.deviceId)) {
@@ -554,6 +626,8 @@ class SyncService extends ChangeNotifier {
   }
 
   void _forget(String deviceId) {
+    final s = _current.remove(deviceId);
+    if (s != null) _inFlight.remove(s);
     db.deletePairing(deviceId);
     _problems.remove(deviceId);
     _activity.remove(deviceId);
@@ -566,6 +640,11 @@ class SyncService extends ChangeNotifier {
   Future<void> stop() async {
     _stopping = true;
     _expiry?.cancel();
+    _portTimer?.cancel();
+    for (final id in _current.keys) {
+      db.markSeen(id, nowMs: _now());
+    }
+    _current.clear();
     _inFlight.clear();
     await _stopServer();
   }
@@ -661,6 +740,16 @@ class SyncService extends ChangeNotifier {
       if (!Sodium.instance.signVerifyDetached(sig, utf8.encode('$deviceId|${e.ts}|$nonce'), row.pubkey)) {
         return _refuse(s, deviceId, 'Refused: the phone\'s key doesn\'t match. Pair it again.');
       }
+      // A replay: closed quietly, before it can replace the phone's live
+      // session, and without a "Refused" on the real phone's row (I2).
+      final now = _now();
+      _nonces.removeWhere((_, until) => until < now);
+      if (_nonces.containsKey('$deviceId|$nonce')) {
+        logLine('[sync] HELLO for $deviceId replayed: closed');
+        s.close(1008);
+        return;
+      }
+      _nonces['$deviceId|$nonce'] = now + 2 * helloSkewMs;
     } else if (pubkey != null && pubkey.length == 32) {
       db.setPubkey(deviceId, pubkey); // a legacy row: signatures from now on
     }
@@ -673,10 +762,29 @@ class SyncService extends ChangeNotifier {
     s
       ..deviceId = deviceId
       ..deviceName = name;
+    final old = _current[deviceId];
+    _current[deviceId] = s;
     touch(deviceId);
     s.send(Envelope('core', 'ACK', {'ref_id': e.id}));
+    if (old != null && old != s) _supersede(old);
     afterHello(s);
     notifyListeners();
+  }
+
+  /// The phone is back on a new socket before its old one timed out: what
+  /// was in flight on the old one goes back to the outbox now, ahead of the
+  /// new session's drain, and the old socket closes (M5 review I1).
+  void _supersede(Session old) {
+    final id = old.deviceId!;
+    final now = _now();
+    final pending = _inFlight.remove(old) ?? const [];
+    for (final p in pending) {
+      db.enqueueResend(id, p.clipId, nowMs: now, createdAt: p.createdAt);
+      _delivery[p.clipId] = WaitingFor(p.phone);
+    }
+    transfers.sessionClosed(old);
+    old.close(1001);
+    logLine('[sync] $id is back on a new connection: the old one closes (${pending.length} back in the outbox)');
   }
 
   bool _disposed = false;
@@ -694,6 +802,7 @@ class SyncService extends ChangeNotifier {
     _stopping = true;
     transfers.dispose();
     _expiry?.cancel();
+    _portTimer?.cancel();
     unawaited(_stopServer());
     _pairing.dispose();
     super.dispose();

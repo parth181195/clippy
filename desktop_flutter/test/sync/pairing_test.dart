@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -5,6 +6,7 @@ import 'dart:typed_data';
 import 'package:clippy_desktop/data/clippy_db.dart';
 import 'package:clippy_desktop/data/settings.dart';
 import 'package:clippy_desktop/sync/sync_service.dart';
+import 'package:clippy_desktop/panel/sync_caption.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support.dart';
@@ -15,7 +17,13 @@ void main() {
   late SyncService svc;
   var clock = 1735000000000;
 
-  SyncService make({int port = 0, String? host = '127.0.0.1', Future<String?> Function()? lan}) => SyncService(
+  SyncService make(
+          {int port = 0,
+          String? host = '127.0.0.1',
+          Future<String?> Function()? lan,
+          Duration codeLife = const Duration(seconds: 60),
+          Duration portRetry = const Duration(seconds: 30)}) =>
+      SyncService(
       db: db,
       settings: () => const Settings(),
       version: '0.5.0',
@@ -24,6 +32,8 @@ void main() {
       port: port,
       hostOverride: host,
       lanAddress: lan,
+      codeLife: codeLife,
+      portRetry: portRetry,
       nowMs: () => clock);
 
   setUp(() {
@@ -126,6 +136,40 @@ void main() {
     svc.cancelPairing();
     await until(() => !svc.listening);
     expect((svc.listening, svc.pairing.value), (false, null));
+  });
+
+  // M5 final review M2.
+  test('Esc while a code is being made leaves no server; an expired code with nothing paired stops it', () async {
+    final slow = Completer<String?>();
+    final s = make(host: null, lan: () => slow.future, codeLife: const Duration(milliseconds: 200));
+    addTearDown(s.stop);
+    final begun = s.beginPairing();
+    s.cancelPairing();
+    slow.complete('127.0.0.1');
+    await begun;
+    expect((s.listening, s.pairing.value), (false, null));
+    await s.beginPairing();
+    expect(s.listening, true);
+    await until(() => s.pairing.value is Expired);
+    await until(() => !s.listening);
+    expect(s.pairing.value, isA<Expired>());
+    expect(s.listening, false);
+  });
+
+  // M4: the old Clippy still quitting after an update holds the port.
+  test('a port taken at launch is tried again, and the caption says why meanwhile', () async {
+    db.savePairing(deviceId: 'phone-1', name: 'Pixel 8', pubkey: Uint8List(0), psk: Uint8List(32), nowMs: 1);
+    final squatter = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final s = make(port: squatter.port, portRetry: const Duration(milliseconds: 100));
+    addTearDown(s.stop);
+    await s.start();
+    expect((s.portInUse, s.listening), (true, false));
+    expect((captionFor(s, paused: false) as CaptionFailure).text,
+        'Can’t reach your phone · port ${squatter.port} is in use by another program');
+    expect(await s.retry(), 'Port ${squatter.port} is still in use by another program');
+    await squatter.close();
+    await until(() => s.listening);
+    expect((s.portInUse, s.listening), (false, true));
   });
 
   test('start failures say why: a taken port, no address', () async {

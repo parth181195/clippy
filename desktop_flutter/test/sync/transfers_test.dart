@@ -113,13 +113,17 @@ void main() {
     await until(() => of(c, 'FILE_OFFER').length == 4);
     expect(of(c, 'FILE_OFFER').length, 4);
     expect(svc.transfers.rows.length, retried); // the failed row became the new one
-    final mid = await svc.send(clip(bytes(40003)), deviceId: 'phone-a') as Transferring;
+    final midClip = clip(bytes(40003));
+    final mid = await svc.send(midClip, deviceId: 'phone-a') as Transferring;
     await until(() => of(c, 'FILE_OFFER').length == 5);
     await c.close();
-    await until(() => row(mid.transferId).status == TransferStatus.failed);
-    expect(row(mid.transferId).failure, 'Pixel 8 disconnected');
-    await svc.transfers.retry(mid.transferId);
-    expect(db.outboxCount('phone-a'), 1);
+    // Its phone went mid-way: back in the outbox, the row gone (M5 review M3).
+    await until(() => svc.transfers.byId(mid.transferId) == null);
+    expect(svc.transfers.byId(mid.transferId), isNull);
+    // Both still moving go back: mid, and the retry still awaiting an answer.
+    expect(db.outboxFor('phone-a').map((e) => e.clipId), contains(midClip));
+    expect(db.outboxCount('phone-a'), 2);
+    expect(svc.deliveryOf(midClip), isA<WaitingFor>());
   });
 
   test('in: chunks in any order become an image clip from that phone, with a thumbnail; stored with Accept off', () async {
@@ -192,5 +196,55 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 1600));
     expect(svc.transfers.byId(ids[1]), isNull);
     expect(c.isClosed, true);
+  });
+
+  // M5 final review I4: one repeated id used to break the pane until restart.
+  test('the same offer id twice: the second is refused, the first untouched; x leaves the pane working', () async {
+    final c = await online(a, pskA);
+    final offer = {'transfer_id': 'abc-0123456789ab', 'name': 'a.bin', 'mime': 'application/octet-stream', 'kind': 'file',
+      'size': 10, 'hash': '0' * 64, 'chunk_count': 1, 'chunk_size': 32768};
+    c.send('file_transfer', 'FILE_OFFER', offer);
+    c.send('file_transfer', 'FILE_OFFER', offer);
+    await until(() => of(c, 'FILE_CANCEL').isNotEmpty);
+    expect(of(c, 'FILE_CANCEL').single.payload, {'transfer_id': 'abc-0123456789ab', 'reason': 'invalid'});
+    expect((svc.transfers.rows.length, row('abc-0123456789ab').status), (1, TransferStatus.running));
+    svc.transfers.cancel('abc-0123456789ab');
+    expect(svc.transfers.rows, isEmpty);
+    await svc.send(clip(bytes(50)), deviceId: 'phone-a');
+    await until(() => of(c, 'FILE_OFFER').isNotEmpty);
+    expect(svc.transfers.rows, hasLength(1));
+  });
+
+  test('two sends of the same file at once get their own ids', () async {
+    await online(a, pskA);
+    await online(b, pskB);
+    final id = clip(bytes(64));
+    final x = await svc.send(id, deviceId: 'phone-a') as Transferring, y = await svc.send(id, deviceId: 'phone-b') as Transferring;
+    expect(x.transferId, isNot(y.transferId));
+    expect(svc.transfers.rows, hasLength(2));
+  });
+
+  // I5: a multi-send of 20 photos held every byte while 16 waited.
+  test('a waiting send holds no bytes until it is offered', () async {
+    final c = await online(a, pskA);
+    final ids = [for (var i = 0; i < 6; i++) (await svc.send(clip(bytes(30000 + i)), deviceId: 'phone-a') as Transferring).transferId];
+    await until(() => of(c, 'FILE_OFFER').length == 4);
+    expect([for (final id in ids) row(id).status], [...List.filled(4, TransferStatus.running), TransferStatus.waiting, TransferStatus.waiting]);
+    expect([for (final id in ids) row(id).holdsContent], [true, true, true, true, false, false]);
+    expect(row(ids[5]).size, 30005); // from the row, before any read
+  });
+
+  // M3: Call 7's "files go back to the outbox" when the phone goes mid-way.
+  test('a file whose phone went is offered again when it comes back', () async {
+    final c = await online(a, pskA);
+    final png = bytes(40000);
+    await svc.send(clip(png), deviceId: 'phone-a');
+    await until(() => of(c, 'FILE_OFFER').isNotEmpty);
+    await c.close();
+    await until(() => db.outboxCount('phone-a') == 1);
+    final back = await online(a, pskA);
+    await until(() => of(back, 'FILE_OFFER').isNotEmpty);
+    expect(of(back, 'FILE_OFFER').single.payload['hash'], sha256.convert(png).toString());
+    expect(db.outboxCount('phone-a'), 0);
   });
 }

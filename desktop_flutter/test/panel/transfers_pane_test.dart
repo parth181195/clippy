@@ -127,6 +127,17 @@ void main() {
     final pane = tester.getRect(find.byType(TransfersPane));
     expect(pane.width, 420);
     expect(find.text('Transfers'), findsNothing); // no header in the column
+    // Twenty at once: four show, the rest scroll; the toast stays on screen (M5 review M5).
+    for (var i = 0; i < 20; i++) {
+      tr().debugShow(Transfer.forTest('m$i', name: 'm$i.png'));
+    }
+    model.showToast('Sent 20 of 20 to Pixel 8');
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(tester.getRect(find.byType(TransfersPane)).height, lessThanOrEqualTo(TransfersPane.rowHeight * 4 + 13));
+    final toast = tester.getRect(find.text('Sent 20 of 20 to Pixel 8'));
+    expect(toast.top, greaterThan(0));
+    expect(toast.bottom, lessThan(tester.getRect(find.byType(TransfersPane)).top));
     await finish(tester);
   }, variant: linux);
 

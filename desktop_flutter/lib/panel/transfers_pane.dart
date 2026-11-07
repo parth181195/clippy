@@ -31,6 +31,10 @@ class TransfersPane extends StatelessWidget {
 
   static const width = 460.0;
 
+  /// Docked, at most this many rows show; more scroll (M5 review M5).
+  static const verticalRows = 4;
+  static const rowHeight = 46.0;
+
   @override
   Widget build(BuildContext context) {
     final c = ClippyColors.of(context);
@@ -46,7 +50,10 @@ class TransfersPane extends StatelessWidget {
             key: const ValueKey('transfers-pane'),
             padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
             decoration: BoxDecoration(border: Border(top: BorderSide(color: c.ink(c.hl)))),
-            child: Column(mainAxisSize: MainAxisSize.min, children: list),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: rowHeight * verticalRows),
+              child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: list)),
+            ),
           );
         }
         return Container(

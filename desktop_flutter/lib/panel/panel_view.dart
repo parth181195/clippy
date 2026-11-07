@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../data/clippy_db.dart';
@@ -118,6 +119,7 @@ class PanelView extends StatefulWidget {
 }
 
 class PanelViewState extends State<PanelView> {
+  static final _noTransfers = ChangeNotifier();
   late final TextEditingController search = TextEditingController(text: widget.model.query);
   final searchFocus = FocusNode(debugLabel: 'search');
   final typeMenuKey = GlobalKey<TypeMenuState>();
@@ -380,13 +382,17 @@ class PanelViewState extends State<PanelView> {
                 ),
               if (m.toast case final toast?)
                 vertical
-                    // The column is narrower than a toast can be.
-                    ? Positioned(
-                        left: 16,
-                        right: 16,
-                        // Above the footer and any transfer rows (P12-09).
-                        bottom: 76 + 46.0 * (widget.sync?.transfers.rows.length ?? 0),
-                        child: Center(child: ToastView(toast: toast)))
+                    // The column is narrower than a toast can be. Above the
+                    // footer and the transfer rows shown (P12-09), as they change.
+                    ? ListenableBuilder(
+                        listenable: widget.sync?.transfers ?? _noTransfers,
+                        builder: (context, _) => Positioned(
+                            left: 16,
+                            right: 16,
+                            bottom: 76 +
+                                TransfersPane.rowHeight *
+                                    min(widget.sync?.transfers.rows.length ?? 0, TransfersPane.verticalRows),
+                            child: Center(child: ToastView(toast: toast))))
                     : Positioned(right: 16, bottom: 48, child: ToastView(toast: toast)),
             ]));
   }

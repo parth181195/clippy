@@ -55,6 +55,15 @@ void main() {
     expect(syncable(s(add('PNG', type: ContentType.image, preview: 'Image 1×1'))), false);
   });
 
+  test('a private key past the preview never syncs, though the panel shows the preview (M5 review M7)', () {
+    ClipSummary s(int id) => db.summaryOf(id)!;
+    final notes = '${'notes ' * 60}\n-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk\n-----END OPENSSH PRIVATE KEY-----\n';
+    final key = add(notes), plain = add('${'notes ' * 60} and nothing else');
+    expect((syncable(s(key)), syncableIn(db, s(key)), syncableIn(db, s(plain))), (true, false, true));
+    expect(backfillIds(db), isNot(contains(key)));
+    expect(backfillIds(db), contains(plain));
+  });
+
   test('no file under lib/sync/ imports lib/codes/ (plan 5 Global Constraints)', () {
     for (final f in Directory('lib/sync').listSync(recursive: true).whereType<File>()) {
       expect(f.readAsStringSync(), isNot(contains('/codes/')), reason: f.path);

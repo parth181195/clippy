@@ -36,21 +36,29 @@ Future<void> sendChosen(PanelModel m, PanelCallbacks on) async {
   final send = on.send;
   if (send == null) return;
   final ids = m.chosen;
-  var n = 0;
+  var sent = 0, queued = 0;
   String? phone;
   for (final id in ids) {
     final c = m.db.summaryOf(id);
     if (c == null || isMaskedClip(c)) continue;
     final r = await send(id);
-    if (r case Sent(phone: final p) || Queued(phone: final p) || Transferring(phone: final p)) {
-      n++;
+    if (r case Sent(phone: final p) || Transferring(phone: final p)) {
+      sent++;
+      phone = p;
+    } else if (r case Queued(phone: final p)) {
+      queued++;
       phone = p;
     }
   }
+  // What went and what waits are told apart (M5 review M6).
   if (phone == null) {
     m.showToast('Nothing chosen can go to your phone', tone: ToastTone.warn);
+  } else if (sent == 0) {
+    m.showToast('$queued of ${ids.length} will go when $phone connects');
+  } else if (queued == 0) {
+    m.showToast('Sent $sent of ${ids.length} to $phone');
   } else {
-    m.showToast('Sent $n of ${ids.length} to $phone');
+    m.showToast('Sent $sent of ${ids.length} to $phone · $queued will go when it connects');
   }
 }
 

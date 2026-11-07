@@ -116,4 +116,58 @@ void main() {
     db.enqueueResend('phone-1', ok, nowMs: 4);
     expect(await svc.retry(), 'Clips go when Pixel 8 reconnects. Open Clippy on the phone.');
   });
+
+  // M5 final review I1: the phone is back on a new socket (a Wi-Fi blip)
+  // before the old one's pings time out.
+  test('a quick reconnect replaces the stale session: what was in flight and new sends reach the new one', () async {
+    final first = add('first in flight'), big = add('z' * 5000);
+    final a = await online();
+    expect(await svc.send(first), isA<Sent>());
+    a.pause(); // half-open: the old socket stops answering
+    final b = await online();
+    await until(() => svc.sessions.where((s) => s.deviceId == 'phone-1').length == 1);
+    expect(svc.sessions.where((s) => s.deviceId == 'phone-1'), hasLength(1));
+    await until(() => b.inbox.any((e) => e.type == 'CLIP_NEW' && e.payload['preview'] == 'first in flight'));
+    expect(b.inbox.where((e) => e.type == 'CLIP_NEW' && e.payload['preview'] == 'first in flight'), hasLength(1));
+    expect(await svc.send(big), isA<Sent>());
+    await until(() => b.inbox.any((e) => e.type == 'CLIP_NEW' && (e.payload['preview'] as String).startsWith('zzz')));
+    await Future<void>.delayed(const Duration(milliseconds: 600)); // the old socket's close has come and gone
+    expect((db.outboxCount('phone-1'), status().notResponding, status().connected), (0, false, true));
+    expect(b.inbox.any((e) => e.type == 'CLIP_NEW' && (e.payload['preview'] as String).startsWith('zzz')), true);
+    await b.close();
+  });
+
+  // I2: a HELLO frame recorded off the LAN, sent again on another socket.
+  test('a replayed HELLO is refused, and the phone stays connected', () async {
+    final c = TestPhone(p.id);
+    await c.connect(svc.port, psk);
+    final recorded = <String>[];
+    c.tap = recorded.add;
+    expect(await c.acked(c.hello()), true);
+    final replay = await WebSocket.connect('ws://127.0.0.1:${svc.port}');
+    final frames = <dynamic>[];
+    replay.listen(frames.add, onDone: () {});
+    replay.add(recorded.single);
+    await replay.done.timeout(const Duration(seconds: 2), onTimeout: () => null);
+    expect(replay.closeCode, 1008);
+    expect(frames, isEmpty);
+    expect(svc.sessions.where((s) => s.deviceId == 'phone-1'), hasLength(1));
+    expect((c.isClosed, status().problem), (false, null));
+    await c.close();
+  });
+
+  // I3: last seen is when the phone went, and waiting counts from there.
+  test('waiting counts from when the phone went, not its last HELLO', () async {
+    final c = await online();
+    final hello = t = status().device.lastSeen; // captured after the HELLO, delivered live
+    for (var i = 0; i < 12; i++) {
+      svc.onLocalClip(add('live $i'), ContentType.text);
+    }
+    await until(() => c.inbox.where((e) => e.type == 'CLIP_NEW').length >= 12);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    await c.close();
+    await until(() => !status().connected);
+    expect(status().waiting, 0);
+    expect(status().device.lastSeen, greaterThan(hello + 12));
+  });
 }

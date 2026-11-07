@@ -15,6 +15,21 @@ abstract class Advertiser {
   bool get active;
 }
 
+/// A DNS-SD instance name: at most 63 bytes of UTF-8, cut on a character
+/// (a longer one fails AddService, M5 review M8).
+String mdnsName(String name) {
+  final runes = name.runes.toList();
+  var bytes = 0, n = 0;
+  for (final r in runes) {
+    final size = utf8.encode(String.fromCharCode(r)).length;
+    if (bytes + size > 63) break;
+    bytes += size;
+    n++;
+  }
+  final cut = String.fromCharCodes(runes.take(n)).trim();
+  return cut.isEmpty ? 'clippy-desktop' : cut;
+}
+
 /// `_clippy._tcp` through Avahi on the system bus (plan 5 Call 1): Avahi
 /// answers on each interface with that interface's address, handles name
 /// clashes and address changes, and shares 5353 with nothing of ours. The
@@ -42,6 +57,7 @@ class AvahiAdvertiser implements Advertiser {
   @override
   Future<bool> start({required String name, required String deviceId, required int port, required String version}) async {
     await stop();
+    name = mdnsName(name);
     _service = (name: name, deviceId: deviceId, port: port, version: version);
     final bus = _bus = _connect();
     // Avahi restarting (a new owner) gets the service again.
@@ -56,6 +72,14 @@ class AvahiAdvertiser implements Advertiser {
     if (bus == null || s == null) return false;
     try {
       await _state?.cancel();
+      // A clash re-publishes: the old group goes first, or Avahi keeps it.
+      final old = _group;
+      _group = null;
+      if (old != null) {
+        try {
+          await _obj(bus, old.value).callMethod('$_avahi.EntryGroup', 'Free', const []).timeout(timeout);
+        } catch (_) {}
+      }
       final group = _group = (await _obj(bus, '/')
               .callMethod('$_avahi.Server', 'EntryGroupNew', const [], replySignature: DBusSignature('o'))
               .timeout(timeout))
@@ -70,7 +94,7 @@ class AvahiAdvertiser implements Advertiser {
               .values[0]
               .asString();
           logLine('[sync] mdns name taken: now "$alt"');
-          await _publish(alt);
+          await _publish(mdnsName(alt));
         }
       });
       await _obj(bus, group.value).callMethod('$_avahi.EntryGroup', 'AddService', [

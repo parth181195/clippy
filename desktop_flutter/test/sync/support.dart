@@ -44,9 +44,14 @@ class TestPhone {
     }, onDone: () => _closed.isCompleted ? null : _closed.complete(ws.closeCode));
   }
 
+  /// Sees each frame as sent, as a sniffer on the LAN would.
+  void Function(String frame)? tap;
+
   String send(String plugin, String type, Map<String, Object?> payload, {int? ts}) {
     final e = Envelope(plugin, type, payload, ts: ts, from: (deviceId: id, name: name));
-    ws.add(sealFrame(psk, utf8.encode(e.encode())));
+    final frame = sealFrame(psk, utf8.encode(e.encode()));
+    tap?.call(frame);
+    ws.add(frame);
     return e.id;
   }
 

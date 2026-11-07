@@ -65,6 +65,9 @@ SyncCaption captionFor(SyncService sync, {required bool paused}) {
       return CaptionFailure('$name was refused · $why', refused: true);
     }
   }
+  if (sync.portInUse && phones.isNotEmpty) {
+    return CaptionFailure('Can’t reach your phone · port ${sync.port} is in use by another program');
+  }
   if (connected.isNotEmpty) {
     final first = connected.first;
     return CaptionConnected(first.device.label, others: connected.length - 1, lastMs: first.lastActivityMs);
