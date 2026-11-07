@@ -129,6 +129,10 @@ void main() {
     expect(chordOf(ctrl: true, alt: false, shift: true, meta: true, key: 'K'), 'Ctrl+Shift+Super+K');
     expect(chordOf(ctrl: false, alt: false, shift: false, meta: false, key: 'K'), isNull);
     expect(chordOf(ctrl: false, alt: false, shift: false, meta: false, key: 'F12'), 'F12');
+    // Shift alone isn't a modifier (plan 7 Call 10); with an F-key or another modifier it's fine.
+    expect(chordOf(ctrl: false, alt: false, shift: true, meta: false, key: 'A'), isNull);
+    expect(chordOf(ctrl: false, alt: false, shift: true, meta: false, key: 'F5'), 'Shift+F5');
+    expect(chordOf(ctrl: true, alt: false, shift: true, meta: false, key: 'A'), 'Ctrl+Shift+A');
   });
 
   // Final review: Enter on a Tab-focused Clear bubbled up and started a capture.

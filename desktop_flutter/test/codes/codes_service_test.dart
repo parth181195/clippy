@@ -64,6 +64,10 @@ void main() {
   test('duplicates are refused; no keyring refuses too (P09-22, P09-24)', () {
     expect(codes.add(input('Acme', account: 'Me')).error, isNull);
     expect(codes.add(input('acme ', account: 'me')).error, 'This code is already in Clippy.');
+    // No issuer: stored under its account, and found again (plan 4's carried minor).
+    expect(codes.add(input('', account: 'solo@x.io')).error, isNull);
+    expect(codes.add(input('', account: 'solo@x.io')).error, 'This code is already in Clippy.');
+    expect(codes.add(input('', account: 'solo@x.io', s: 'JBSWY3DPEHPK3PXQ')).error, isNull); // another secret
     final none = CodesService(db: db, storage: SafeStorage.none(), settings: () => settings,
         writeText: (_) async {}, readText: () async => null);
     expect(none.add(input('Other')).error, 'No system keyring — codes can’t be stored.');

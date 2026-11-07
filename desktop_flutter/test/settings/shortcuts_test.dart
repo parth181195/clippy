@@ -86,6 +86,23 @@ void main() {
     expect(store.value.hotkeyPasteLast, 'Ctrl+Alt+B');
   }, variant: linux);
 
+  testWidgets('Shift and a letter is refused with a hint; then Ctrl makes it a chord (plan 7 Call 10)', (t) async {
+    await pump(t);
+    await t.tap(inField('Paste the last clip', 'Change'), kind: PointerDeviceKind.mouse);
+    await t.pump();
+    await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await t.sendKeyEvent(LogicalKeyboardKey.keyA);
+    await t.pump();
+    expect(find.text('Add Ctrl, Alt or Super'), findsOneWidget);
+    expect(store.value.hotkeyPasteLast, 'Ctrl+Alt+V');
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.sendKeyEvent(LogicalKeyboardKey.keyA);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await t.pump();
+    expect(store.value.hotkeyPasteLast, 'Ctrl+Shift+A');
+  }, variant: linux);
+
   testWidgets('Clear unsets an optional chord (PX-07)', (t) async {
     await pump(t);
     await t.tap(inField('Open two-factor codes', 'Clear'), kind: PointerDeviceKind.mouse);

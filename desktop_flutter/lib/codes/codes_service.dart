@@ -203,12 +203,19 @@ class CodesService extends ChangeNotifier {
     }
   }
 
+  /// The issuer a code is stored under: its own, else its account, else
+  /// "Unnamed" (v0.4.2's rule).
+  static String storedIssuer(String issuer, String account) =>
+      issuer.trim().isNotEmpty ? issuer.trim() : (account.trim().isNotEmpty ? account.trim() : 'Unnamed');
+
+  /// Compared as stored, so a code added with no issuer is found again
+  /// (plan 4's carried minor; v0.4.2 missed it too).
   bool isDuplicate(String secret, String issuer, String account) =>
-      db.otpExists(secretFingerprint(secret), issuer, account);
+      db.otpExists(secretFingerprint(secret), storedIssuer(issuer, account), account.trim());
 
   ({int? id, String? error}) _insert(OtpParams p, String issuer, String account, EnteDisplay? d) {
     final id = db.insertOtp(
-      issuer: issuer.trim().isNotEmpty ? issuer.trim() : (account.trim().isNotEmpty ? account.trim() : 'Unnamed'),
+      issuer: storedIssuer(issuer, account),
       account: account.trim(),
       kind: p.kind.name,
       algorithm: p.algorithm.dbName,

@@ -507,12 +507,16 @@ class Keycap extends StatelessWidget {
 
 /// An Electron accelerator ("Ctrl+Alt+Shift+V") from what's held, or null
 /// when the chord would hijack typing: a key needs a modifier unless it's an
-/// F-key (v0.4.2's HotkeyField, PX-06).
+/// F-key (v0.4.2's HotkeyField, PX-06), and Shift alone isn't one (plan 7
+/// Call 10: v0.4.2 took Shift+A, and GNOME then took every capital A).
 String? chordOf({required bool ctrl, required bool alt, required bool shift, required bool meta, required String key}) {
   final mods = [if (ctrl) 'Ctrl', if (alt) 'Alt', if (shift) 'Shift', if (meta) 'Super'];
-  if (mods.isEmpty && !RegExp(r'^F\d{1,2}$').hasMatch(key)) return null;
+  if (!ctrl && !alt && !meta && !RegExp(r'^F\d{1,2}$').hasMatch(key)) return null;
   return [...mods, key].join('+');
 }
+
+/// Shown when Shift and a key are pressed: Shift alone isn't a modifier here.
+const shiftOnlyHint = 'Add Ctrl, Alt or Super';
 
 final _modifierKeys = {
   LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.controlRight, LogicalKeyboardKey.shiftLeft,
@@ -607,8 +611,14 @@ class _ShortcutFieldState extends State<ShortcutField> {
           widget.onChanged(chord);
           return KeyEventResult.handled;
         }
+        if (key != null && keys.isShiftPressed) {
+          setState(() => _partial = shiftOnlyHint);
+          return KeyEventResult.handled;
+        }
       }
     }
+    // The hint stays until a modifier changes (the letter's key-up isn't one).
+    if (_partial == shiftOnlyHint && !_modifierKeys.contains(e.logicalKey)) return KeyEventResult.handled;
     // Show what's held so far.
     final held = [
       if (keys.isControlPressed) 'Ctrl', if (keys.isAltPressed) 'Alt', if (keys.isShiftPressed) 'Shift',
@@ -626,7 +636,8 @@ class _ShortcutFieldState extends State<ShortcutField> {
       shown = Row(mainAxisSize: MainAxisSize.min, children: [
         Container(width: 6, height: 6, decoration: BoxDecoration(shape: BoxShape.circle, color: c.ring)),
         const SizedBox(width: 6),
-        Text(_partial.isEmpty ? 'Press keys…' : '$_partial …', style: ClippyText.sans(12, color: c.fg)),
+        Text(_partial.isEmpty ? 'Press keys…' : (_partial == shiftOnlyHint ? _partial : '$_partial …'),
+            style: ClippyText.sans(12, color: c.fg)),
       ]);
     } else if (widget.chord.isEmpty) {
       shown = Text('Not set', style: ClippyText.sans(12, color: c.ink(c.t3)));
