@@ -41,6 +41,7 @@ dependencies:
   crypto: ^3.0.8
   characters: ^1.4.1
   ffi: ^2.2.0
+  qr: ^4.0.0
 
 dev_dependencies:
   flutter_test:

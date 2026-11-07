@@ -11,7 +11,7 @@ import 'clip_meta.dart' show parseCssColor;
 
 enum PanelTab { all, favourites, codes }
 
-enum PanelScreen { list, edit, settings, colour, codesAdd, codesImport, codesManage }
+enum PanelScreen { list, edit, settings, colour, codesAdd, codesImport, codesManage, pair }
 
 /// What floats over the panel. All of these close when it hides (plan 2a,
 /// Call 17).
@@ -501,6 +501,23 @@ class PanelModel extends ChangeNotifier {
   }
 
   void toggleSettings() => _view == PanelScreen.settings ? closeSettings() : openSettings();
+
+  /// Pair a phone (P11-01): Ctrl K, the empty state, the caption, Devices.
+  void openPair() {
+    if (_view == PanelScreen.edit) return;
+    _overlay = null;
+    _view = PanelScreen.pair;
+    _changed();
+  }
+
+  void closePair() {
+    if (_view != PanelScreen.pair) return;
+    _view = PanelScreen.list;
+    _changed();
+  }
+
+  /// Rename F2 from the Pair view: Devices opens with this phone's field.
+  String? renameDeviceRequest;
 
   /// Ctrl+E, the hover bar, the menu (P05-01). A colour opens colour detail,
   /// as v0.4.2's E did; images and files can't be edited (P05-09).

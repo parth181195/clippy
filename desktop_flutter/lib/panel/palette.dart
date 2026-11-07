@@ -111,6 +111,11 @@ class _PaletteViewState extends State<PaletteView> {
           m.closeOverlay();
           pick();
         }),
+      if (on.pair case final pair?)
+        ClipMenuItem('Pair a phone…', () {
+          m.closeOverlay();
+          pair();
+        }),
       ClipMenuItem('Keyboard shortcuts', () => m.openOverlay(const Sheet()), keys: '?'),
     ]));
     final q = _query.text.trim().toLowerCase();

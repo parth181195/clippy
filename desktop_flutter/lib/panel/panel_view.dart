@@ -11,6 +11,8 @@ import '../codes/codes_controller.dart';
 import '../codes/codes_view.dart';
 import '../codes/import_view.dart';
 import '../codes/manage_view.dart';
+import '../sync/sync_service.dart';
+import 'pair_view.dart';
 import 'cards/clip_card.dart' show cardHeight;
 import 'incognito_banner.dart';
 import 'layouts/layout.dart';
@@ -62,10 +64,14 @@ class PanelView extends StatefulWidget {
     this.gnome,
     this.incognito,
     this.codes,
+    this.sync,
   });
 
   /// The Codes segment (M4).
   final CodesController? codes;
+
+  /// Pairing and sync (M5).
+  final SyncService? sync;
 
   /// Capture paused (P06-02): the pill, the banner, shorter cards and the
   /// paused caption.
@@ -242,7 +248,7 @@ class PanelViewState extends State<PanelView> {
                 menu: _openMenu,
                 searchFocused: () => searchFocus.hasPrimaryFocus,
                 caretAtEnd: () => search.selection.baseOffset < 0 || search.selection.baseOffset >= search.text.length,
-                enabled: !editing && !colour && !m.isCodesScreen && overlay is! Palette,
+                enabled: !editing && !colour && !m.isCodesScreen && m.view != PanelScreen.pair && overlay is! Palette,
                 codes: widget.codes,
                 searchHasSelection: () => !search.selection.isCollapsed,
                 child: Stack(children: [
@@ -252,7 +258,7 @@ class PanelViewState extends State<PanelView> {
                     on: widget.on,
                     search: search,
                     focus: searchFocus,
-                    readOnly: editing || colour || m.isCodesScreen,
+                    readOnly: editing || colour || m.isCodesScreen || m.view == PanelScreen.pair,
                     vertical: vertical,
                     incognito: _paused),
                 if (_paused && !editing) IncognitoBanner(incognito: widget.incognito!),
@@ -270,6 +276,17 @@ class PanelViewState extends State<PanelView> {
                           ? ImportView(controller: widget.codes!)
                           : m.view == PanelScreen.codesManage && widget.codes != null
                           ? ManageView(controller: widget.codes!)
+                          : m.view == PanelScreen.pair && widget.sync != null
+                          ? PairView(
+                              model: m,
+                              sync: widget.sync!,
+                              vertical: vertical,
+                              onRenamePhone: (id) {
+                                m.renameDeviceRequest = id;
+                                widget.settings?.update((v) => v.copyWith(uiSettingsSection: 'devices'));
+                                m.closePair();
+                                m.openSettings();
+                              })
                           : inCodes
                           ? CodesView(controller: widget.codes!)
                           : colourClip != null
