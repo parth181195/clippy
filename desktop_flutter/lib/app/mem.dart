@@ -1,3 +1,4 @@
+import 'dart:ffi';
 import 'dart:io';
 
 import 'log_files.dart';
@@ -35,8 +36,30 @@ String memBreakdown() {
     }
     if (line.startsWith('Pss:')) sums[kind] = (sums[kind] ?? 0) + int.parse(RegExp(r'(\d+)').firstMatch(line)![1]!);
   }
-  return [for (final k in ['heap', 'dart', 'anon', 'gpu', 'libs', 'other']) '$k=${(sums[k] ?? 0) ~/ 1024}'].join(' ');
+  return [
+    for (final k in ['heap', 'dart', 'anon', 'gpu', 'libs', 'other']) '$k=${(sums[k] ?? 0) ~/ 1024}',
+    _mallocStats(),
+  ].join(' ');
 }
+
+/// glibc's own count over all arenas, in MB: bytes in use, free bytes held in
+/// the arenas, and mmapped blocks. In use growing is a leak; free growing is
+/// fragmentation.
+String _mallocStats() {
+  try {
+    final m = _mallinfo2();
+    return 'malloc=${m.uordblks >> 20}/free=${m.fordblks >> 20}/mmap=${m.hblkhd >> 20}';
+  } catch (_) {
+    return 'malloc=?';
+  }
+}
+
+final class _MallInfo2 extends Struct {
+  @Size()
+  external int arena, ordblks, smblks, hblks, hblkhd, usmblks, fsmblks, uordblks, fordblks, keepcost;
+}
+
+final _mallinfo2 = DynamicLibrary.process().lookupFunction<_MallInfo2 Function(), _MallInfo2 Function()>('mallinfo2');
 
 void logLine(String s) {
   stdout.writeln('[clippy] $s');

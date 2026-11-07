@@ -61,6 +61,7 @@ import 'panel/screen_channel.dart';
 import 'panel/panel_model.dart';
 import 'panel/panel_view.dart';
 import 'paste/paste_service.dart';
+import 'shell/a11y_status.dart';
 import 'shell/app_service.dart';
 import 'shell/focused_app.dart';
 import 'shell/shell_client.dart';
@@ -341,8 +342,12 @@ Future<void> main(List<String> argv) async {
   if (runtimeDir != null) emptyOpenDir(runtimeDir);
   final actions = runAction();
   final scroll = ScrollController();
+  final a11y = await A11yStatus.watch(bus);
   runApp(MaterialApp(
     debugShowCheckedModeBanner: false,
+    // The accessibility tree only while assistive technology is on (the
+    // Linux embedder never frees a semantics node: see A11yStatus).
+    builder: (context, child) => SemanticsGate(active: a11y.active, child: child!),
     theme: clippyTheme(ClippyColors.oled()),
     home: Scaffold(
       body: ValueListenableBuilder<bool>(

@@ -100,7 +100,7 @@ Future<void> runMemSelftest({
     }
     // No extra trim here: real use only gets the one PanelMemory schedules.
     await Future<void>.delayed(rest);
-    logLine('mem r$round rest+${rest.inSeconds}s ${memNow()}${env['CLIPPY_MEM_SHOTS'] == null ? '' : ' ${memBreakdown()}'}');
+    logLine('mem r$round rest+${rest.inSeconds}s ${memNow()} ${memBreakdown()}');
   }
   if (leaked.isNotEmpty) logLine('leaked ${leaked.length * leakMb} MB on purpose');
   exit(0);

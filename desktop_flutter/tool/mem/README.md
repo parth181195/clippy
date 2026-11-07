@@ -24,8 +24,10 @@ leak (`CLIPPY_MEM_LEAK_MB=6`) fails the gate.
   a UI-like 2560×1440 shot (`make_shot_fixtures.py`, ~0.35 MB); round 1 adds a 5120×1440 one.
 - **Diagnosis:**
   - `CLIPPY_MEM_SHOTS_MODE` (`enter`, `esc`, `window` for the editor's window alone, `image` for the preview alone);
-  - with `--shots`, every round's line adds PSS by mapping: `heap` (main arena), `dart` (Dart's named spaces),
-    `anon` (other arenas and large mallocs), `gpu`, `libs`;
+  - every rest line (and with `--shots` the shots line) adds PSS by mapping: `heap` (main arena), `dart` (Dart's
+    named spaces), `anon` (other arenas and large mallocs), `gpu`, `libs`; then glibc's own count over all arenas,
+    `malloc=<in use>/free=<held free>/mmap=<mmapped>` MB: in use climbing is a leak, free climbing is fragmentation
+    (plan 7: in use climbed 0.5 MB a round with the Linux embedder's leaked semantics nodes, then stayed at 82);
   - `GLIBC_TUNABLES` reaches the app (e.g. `glibc.malloc.arena_max=2`).
 - **`tool/mem/soak.sh [--hours N]`** (plan 7): §8's 24 h soak, 25 rounds with `--shots` (50 screenshots); the
   least-squares slope over rounds 3–25 must stay at or under 0.1 MB a round.
