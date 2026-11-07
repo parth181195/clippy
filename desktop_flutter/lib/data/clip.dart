@@ -65,13 +65,44 @@ class ClipSummary {
 
 /// What the panel lists: a search, a type token and the Favourites tab.
 class ClipQuery {
-  const ClipQuery({this.text = '', this.type, this.favouritesOnly = false, this.previews = false});
+  const ClipQuery({this.text = '', this.type, this.favouritesOnly = false, this.previews = false, this.date, this.now});
   final String text;
   final ContentType? type;
   final bool favouritesOnly;
 
   /// Link previews are on: summaries carry the fetched title (P08-08).
   final bool previews;
+
+  /// The date token (plan 8 Call 4), against [now] (the clock when null).
+  final DateToken? date;
+  final DateTime? now;
+
+  int? get sinceMs => date?.range(now ?? DateTime.now()).$1.millisecondsSinceEpoch;
+  int? get untilMs => date?.range(now ?? DateTime.now()).$2?.millisecondsSinceEpoch;
+}
+
+/// The search's date token (Panel v2 S1's `date Today`; plan 8 Call 4): when
+/// a clip was first copied, in local time. Today counts as one of the last 7
+/// and 30 days.
+enum DateToken {
+  today('Today'),
+  yesterday('Yesterday'),
+  week('Last 7 days'),
+  month('Last 30 days');
+
+  const DateToken(this.label);
+  final String label;
+
+  /// From local midnight; the end is open except for Yesterday.
+  (DateTime, DateTime?) range(DateTime now) {
+    final midnight = DateTime(now.year, now.month, now.day);
+    return switch (this) {
+      today => (midnight, null),
+      yesterday => (DateTime(now.year, now.month, now.day - 1), midnight),
+      week => (DateTime(now.year, now.month, now.day - 6), null),
+      month => (DateTime(now.year, now.month, now.day - 29), null),
+    };
+  }
 }
 
 /// A custom action from `clip_actions` (PX-32): `open_url`, or `run_command`

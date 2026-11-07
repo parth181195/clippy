@@ -231,6 +231,19 @@ class ClippyDb {
   /// newest, at most [limit] (P02-01); search, type and favourites combine
   /// (P02-03).
   List<ClipSummary> queryClips(ClipQuery q, {int limit = 500}) {
+    final (where, args) = _where(q);
+    final cols = q.previews ? _previewColumns : _summaryColumns;
+    return [for (final r in _db.select('$cols$where$_panelOrder LIMIT ?', [...args, limit])) _summary(r)];
+  }
+
+  /// How many clips [q] matches, uncapped: the placeholder's count while a
+  /// date token is set (plan 8 Call 4).
+  int countClips(ClipQuery q) {
+    final (where, args) = _where(q);
+    return _db.select('SELECT count(*) AS n FROM clips c$where', args).first['n'] as int;
+  }
+
+  (String, List<Object?>) _where(ClipQuery q) {
     final where = <String>[];
     final args = <Object?>[];
     final fts = ftsQuery(q.text);
@@ -243,9 +256,15 @@ class ClippyDb {
       args.add(q.type!.dbName);
     }
     if (q.favouritesOnly) where.add('c.is_favorite = 1');
-    final cols = q.previews ? _previewColumns : _summaryColumns;
-    final sql = '$cols${where.isEmpty ? '' : ' WHERE ${where.join(' AND ')}'}$_panelOrder LIMIT ?';
-    return [for (final r in _db.select(sql, [...args, limit])) _summary(r)];
+    if (q.date != null) {
+      where.add('c.created_at >= ?');
+      args.add(q.sinceMs);
+      if (q.untilMs case final until?) {
+        where.add('c.created_at < ?');
+        args.add(until);
+      }
+    }
+    return (where.isEmpty ? '' : ' WHERE ${where.join(' AND ')}', args);
   }
 
   /// Whole-history counts: the placeholder and the Ctrl+P type menu.

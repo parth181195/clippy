@@ -125,6 +125,8 @@ class PanelModel extends ChangeNotifier {
 
   String _query = '';
   ContentType? _type;
+  DateToken? _date;
+  int _dateCount = 0;
   PanelTab _tab = PanelTab.all;
   List<ClipSummary> _clips = const [];
   Counts _counts = (total: 0, favourites: 0, byType: const {});
@@ -141,6 +143,14 @@ class PanelModel extends ChangeNotifier {
 
   String get query => _query;
   ContentType? get typeToken => _type;
+  DateToken? get dateToken => _date;
+
+  /// A type or date token is in the search box.
+  bool get hasToken => _type != null || _date != null;
+
+  /// The placeholder's count for the tokens set (P02-10 ~): the type's, or
+  /// with a date token, the clips matching both (plan 8 Call 4).
+  int get tokenCount => _date != null ? _dateCount : _type != null ? _counts.byType[_type] ?? 0 : _counts.total;
   PanelTab get tab => _tab;
   List<ClipSummary> get clips => _clips;
   Counts get counts => _counts;
@@ -171,7 +181,12 @@ class PanelModel extends ChangeNotifier {
   }
 
   ClipQuery get _clipQuery => ClipQuery(
-      text: _query, type: _type, favouritesOnly: _tab == PanelTab.favourites, previews: linkPreviews?.call() ?? false);
+      text: _query,
+      type: _type,
+      date: _date,
+      now: now(),
+      favouritesOnly: _tab == PanelTab.favourites,
+      previews: linkPreviews?.call() ?? false);
 
   /// Lists again. The selection stays on its clip while it's listed, else
   /// moves to the first (P02-11).
@@ -184,6 +199,7 @@ class PanelModel extends ChangeNotifier {
       _colourId = null;
     }
     _counts = db.counts();
+    _dateCount = _date == null ? 0 : db.countClips(ClipQuery(type: _type, date: _date, now: now()));
     if (_byId(_selected) == null) _selected = _clips.isEmpty ? null : _clips.first.id;
     _changed();
   }
@@ -199,8 +215,19 @@ class PanelModel extends ChangeNotifier {
     refresh();
   }
 
-  /// Backspace on an empty query (P02-08): false when there's no token.
+  /// The date token (plan 8 Call 4): one at a time, so another replaces it.
+  void setDate(DateToken? d) {
+    _date = d;
+    refresh();
+  }
+
+  /// Backspace on an empty query (P02-08): the date token first, then the
+  /// type; false when there's no token.
   bool removeLastToken() {
+    if (_date != null) {
+      setDate(null);
+      return true;
+    }
     if (_type == null) return false;
     setType(null);
     return true;
@@ -401,9 +428,10 @@ class PanelModel extends ChangeNotifier {
       clearChosen();
       return EscapeResult.cleared;
     }
-    if (_query.isNotEmpty || _type != null) {
+    if (_query.isNotEmpty || _type != null || _date != null) {
       _query = '';
       _type = null;
+      _date = null;
       refresh();
       return EscapeResult.cleared;
     }
@@ -430,7 +458,8 @@ class PanelModel extends ChangeNotifier {
     _overlay = null;
     _revealed.clear(); // secrets mask again
 
-    logLine('[panel] state q=$_query tok=${_type?.name ?? ''} sel=${_selected ?? ''}');
+    logLine('[panel] state q=$_query tok=${_type?.name ?? ''}${_date == null ? '' : ' date=${_date!.name}'} '
+        'sel=${_selected ?? ''}');
     _changed();
   }
 

@@ -105,6 +105,49 @@ void main() {
     expect(m.removeLastToken(), isFalse);
   });
 
+  group('the date token (plan 8 Call 4)', () {
+    late PanelModel d;
+    final noon = DateTime(2026, 11, 7, 12);
+    setUp(() => d = PanelModel(db: db, now: () => noon));
+    tearDown(() => d.dispose());
+    void addAt(String s, DateTime when, {ContentType type = ContentType.text}) =>
+        db.insertClip(type: type, content: utf8.encode(s), mime: 'text/plain', preview: s,
+            nowMs: when.millisecondsSinceEpoch);
+
+    test('it filters with the type, and the placeholder count follows both', () {
+      addAt('today text', DateTime(2026, 11, 7, 8));
+      addAt('https://today.example', DateTime(2026, 11, 7, 9), type: ContentType.link);
+      addAt('old text', DateTime(2026, 9, 1));
+      d.setDate(DateToken.today);
+      expect([for (final c in d.clips) c.preview], ['https://today.example', 'today text']);
+      expect(d.tokenCount, 2);
+      d.setType(ContentType.link);
+      expect([for (final c in d.clips) c.preview], ['https://today.example']);
+      expect(d.tokenCount, 1);
+    });
+
+    test('Backspace removes the date token, then the type; Esc clears both with the query', () {
+      d.setType(ContentType.link);
+      d.setDate(DateToken.week);
+      expect(d.removeLastToken(), isTrue);
+      expect((d.typeToken, d.dateToken), (ContentType.link, null));
+      expect(d.removeLastToken(), isTrue);
+      expect(d.removeLastToken(), isFalse);
+      d.setType(ContentType.text);
+      d.setDate(DateToken.today);
+      d.setQuery('x');
+      expect(d.escape(), EscapeResult.cleared);
+      expect((d.query, d.typeToken, d.dateToken), ('', null, null));
+    });
+
+    test('choosing another date replaces it; it stays through hide and show (P03-08)', () {
+      d.setDate(DateToken.today);
+      d.setDate(DateToken.month);
+      d.onHidden();
+      expect(d.dateToken, DateToken.month);
+    });
+  });
+
   test('escape clears the multi-selection, then the query and token, then asks to hide (PX-21 ~)', () {
     final a = add('alpha');
     m.refresh();

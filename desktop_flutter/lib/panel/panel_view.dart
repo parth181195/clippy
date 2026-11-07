@@ -372,7 +372,11 @@ class PanelViewState extends State<PanelView> {
               ]),
               if (overlay is TypeMenu) ...[
                 Positioned.fill(child: GestureDetector(onTap: m.closeOverlay, behavior: HitTestBehavior.opaque)),
-                Positioned(left: 44, top: 52, child: TypeMenuView(key: typeMenuKey, model: m)),
+                // Kept inside the column (420) as well as the strip (plan 8 Call 5).
+                Positioned(
+                    left: max(8.0, min(44.0, box.maxWidth - TypeMenuView.width - 8)),
+                    top: 52,
+                    child: TypeMenuView(key: typeMenuKey, model: m)),
               ],
               if (overlay is ContextMenu) ...[
                 Positioned.fill(child: GestureDetector(onTap: m.closeOverlay, behavior: HitTestBehavior.opaque)),

@@ -109,6 +109,24 @@ void main() {
     expect(model.typeToken, isNull);
   });
 
+  testWidgets('an empty date token says when, and its button removes the date first (plan 8 Call 4)', (t) async {
+    add('from 1970'); // long before today
+    await pump(t);
+    model.setDate(DateToken.today);
+    await t.pump();
+    expect(find.text('Nothing from today'), findsOneWidget);
+    model.setType(ContentType.link);
+    await t.pump();
+    expect(find.text('No links from today'), findsOneWidget);
+    await t.tap(find.text('Remove the date filter'));
+    await t.pump();
+    expect((model.dateToken, model.typeToken), (null, ContentType.link));
+    model.setDate(DateToken.week);
+    model.setQuery('zz');
+    await t.pump();
+    expect(find.text('Try a shorter word, or remove a filter.'), findsOneWidget);
+  });
+
   testWidgets('the first open shows tip 1; Next shows tip 2; Skip tips stores step 3 for good (Call 10)', (t) async {
     db.setSetting('ui_tip_step', '0');
     add('a');

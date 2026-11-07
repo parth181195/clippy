@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../data/clip.dart' show DateToken;
 import '../ui/primitives.dart';
 import '../ui/tokens.dart';
 import 'header.dart' show typeName;
@@ -21,17 +22,28 @@ class EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = model;
-    final token = m.typeToken;
+    final token = m.typeToken, date = m.dateToken;
     final (String title, String body, (String, String, VoidCallback)? button) = switch (()) {
       _ when m.query.isNotEmpty => (
           'No matches for “${m.query}”',
-          token == null ? 'Try a shorter word.' : 'Try a shorter word, or remove the ${typeName(token)} filter.',
+          switch ((token, date)) {
+            (null, null) => 'Try a shorter word.',
+            (final t?, null) => 'Try a shorter word, or remove the ${typeName(t)} filter.',
+            (null, _?) => 'Try a shorter word, or remove the date filter.',
+            _ => 'Try a shorter word, or remove a filter.',
+          },
           ('Clear search', 'Esc', () => m.setQuery('')),
         ),
       _ when m.tab == PanelTab.favourites => (
           'No favourites yet',
           'Select a clip and press Ctrl S to keep it here.',
           ('Show all clips', 'Alt', () => m.setTab(PanelTab.all)),
+        ),
+      // Backspace takes the date token first, so the button does too.
+      _ when date != null => (
+          '${token == null ? 'Nothing' : 'No ${_plural(typeName(token))}'} ${_when(date)}',
+          'Try a longer stretch of time, or remove the date filter.',
+          ('Remove the date filter', 'Backspace', () => m.setDate(null)),
         ),
       _ when token != null => (
           'No ${_plural(typeName(token))} yet',
@@ -82,5 +94,12 @@ class EmptyState extends StatelessWidget {
         'Code' => 'code clips',
         'Emoji' => 'emoji',
         _ => '${name.toLowerCase()}s',
+      };
+
+  static String _when(DateToken d) => switch (d) {
+        DateToken.today => 'from today',
+        DateToken.yesterday => 'from yesterday',
+        DateToken.week => 'in the last 7 days',
+        DateToken.month => 'in the last 30 days',
       };
 }

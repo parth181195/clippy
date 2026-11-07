@@ -32,12 +32,9 @@ String _noun(ContentType t, int n) => switch (t) {
 /// plan 2a Call 20).
 String placeholderFor(PanelModel m) {
   if (m.tab == PanelTab.favourites) return 'Search favourites…';
-  final t = m.typeToken;
-  if (t != null) {
-    final n = m.counts.byType[t] ?? 0;
-    return 'Search $n ${_noun(t, n)}…';
-  }
-  final n = m.counts.total;
+  final t = m.typeToken, n = m.tokenCount;
+  if (t != null) return 'Search $n ${_noun(t, n)}…';
+  if (m.dateToken != null) return 'Search $n ${n == 1 ? 'clip' : 'clips'}…';
   if (n == 0) return 'Search clips…'; // S8
   return 'Search $n ${n == 1 ? 'clip' : 'clips'}…';
 }
@@ -66,13 +63,17 @@ class Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = ClippyColors.of(context);
-    final token = model.typeToken;
+    final token = model.typeToken, date = model.dateToken;
     final tabH = vertical ? 44.0 : 56.0;
     final search = <Widget>[
         GlyphIcon(Glyph.search, size: 20, color: c.ink(c.t3)),
         SizedBox(width: vertical ? 12 : 14),
         if (token != null) ...[
           _Token(label: 'type', value: typeName(token), onRemove: () => model.setType(null)),
+          const SizedBox(width: 12),
+        ],
+        if (date != null) ...[
+          _Token(key: const ValueKey('date-token'), label: 'date', value: date.label, onRemove: () => model.setDate(null)),
           const SizedBox(width: 12),
         ],
         Expanded(
@@ -150,7 +151,7 @@ class Header extends StatelessWidget {
 }
 
 class _Token extends StatelessWidget {
-  const _Token({required this.label, required this.value, required this.onRemove});
+  const _Token({super.key, required this.label, required this.value, required this.onRemove});
   final String label, value;
   final VoidCallback onRemove;
 

@@ -184,6 +184,28 @@ void main() {
     expect(calls, isEmpty);
   });
 
+  testWidgets("the type menu's When group: arrows cross into it, Enter sets the date token and its chip shows",
+      (t) async {
+    add('a');
+    await pump(t);
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.sendKeyEvent(LogicalKeyboardKey.keyP);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await t.pump();
+    expect(find.text('When'), findsOneWidget);
+    for (var i = 0; i < 8; i++) {
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowDown); // the seven types, then Today → Yesterday
+    }
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.pump();
+    expect((model.typeToken, model.dateToken, model.overlay), (null, DateToken.yesterday, null));
+    expect(find.text('date'), findsOneWidget);
+    expect(find.text('Yesterday'), findsOneWidget);
+    await t.sendKeyEvent(LogicalKeyboardKey.backspace); // the query is empty: the token goes
+    await t.pump();
+    expect(model.dateToken, isNull);
+  });
+
   testWidgets('Alt alone toggles Favourites; Alt with another key does not (P02-09)', (t) async {
     add('a');
     await pump(t);

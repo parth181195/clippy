@@ -372,13 +372,13 @@ class _PanelKeysState extends State<PanelKeys> {
           PaletteIntent: _act<PaletteIntent>((_) => m.openOverlay(Palette(clipId: m.selectedId))),
           TypeMenuIntent: _act<TypeMenuIntent>((_) => m.openOverlay(const TypeMenu())),
           SheetIntent: _act<SheetIntent>((_) => m.overlay is Sheet ? m.closeOverlay() : m.openOverlay(const Sheet()),
-              enabled: (_) => m.overlay is Sheet || (m.query.isEmpty && m.typeToken == null)),
+              enabled: (_) => m.overlay is Sheet || (m.query.isEmpty && !m.hasToken)),
           SettingsIntent: _act<SettingsIntent>((_) => on.settings!(), enabled: (_) => on.settings != null),
           PreviewIntent: _act<PreviewIntent>((_) => m.openColour(_sel!.id),
               enabled: (i) =>
                   _sel?.type == ContentType.color &&
                   !m.multi &&
-                  (i.always || (m.query.isEmpty && m.typeToken == null && (widget.searchFocused?.call() ?? true)))),
+                  (i.always || (m.query.isEmpty && !m.hasToken && (widget.searchFocused?.call() ?? true)))),
           RevealIntent: _act<RevealIntent>((_) => _onTarget((c) => m.toggleReveal(c.id)),
               enabled: (_) => _target != null && isMaskedClip(_target!)),
           IncognitoIntent: _act<IncognitoIntent>((_) => on.incognito!(), enabled: (_) => on.incognito != null),
@@ -386,7 +386,7 @@ class _PanelKeysState extends State<PanelKeys> {
             if (m.escape() == EscapeResult.hide) on.hide();
           }),
           RemoveTokenIntent: _act<RemoveTokenIntent>((_) => m.removeLastToken(),
-              enabled: (_) => m.query.isEmpty && m.typeToken != null),
+              enabled: (_) => m.query.isEmpty && m.hasToken),
           if (inCodes) ..._codesActions(codes),
         },
         child: widget.child,

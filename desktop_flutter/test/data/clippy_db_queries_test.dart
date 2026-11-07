@@ -72,6 +72,25 @@ void main() {
     expect(previews(const ClipQuery(text: 'react', type: ContentType.link, favouritesOnly: true)), ['https://react.dev']);
   });
 
+  test('search, type and date combine; counts follow the type and date (plan 8 Call 4)', () {
+    final now = DateTime(2026, 11, 7, 12);
+    final today = DateTime(2026, 11, 7, 9).millisecondsSinceEpoch;
+    final yesterday = DateTime(2026, 11, 6, 22).millisecondsSinceEpoch;
+    final older = DateTime(2026, 10, 1).millisecondsSinceEpoch;
+    add('https://react.dev', today, type: ContentType.link);
+    add('react notes', today);
+    add('https://react.dev/learn', yesterday, type: ContentType.link);
+    add('https://reactjs.org', older, type: ContentType.link);
+    expect(previews(ClipQuery(text: 'react', type: ContentType.link, date: DateToken.today, now: now)),
+        ['https://react.dev']);
+    expect(previews(ClipQuery(text: 'react', type: ContentType.link, date: DateToken.yesterday, now: now)),
+        ['https://react.dev/learn']);
+    expect(previews(ClipQuery(type: ContentType.link, date: DateToken.month, now: now)),
+        ['https://react.dev', 'https://react.dev/learn']);
+    expect(db.countClips(ClipQuery(type: ContentType.link, date: DateToken.week, now: now)), 2);
+    expect(db.countClips(ClipQuery(date: DateToken.today, now: now)), 2);
+  });
+
   test('FTS syntax never throws (Review Focus 1)', () {
     add('say "hi" (now)', 1);
     for (final q in ['"', 'a"b', 'NEAR(', '-x', 'a:b', '^', '*', '(', ')', 'AND', 'OR', 'NOT', 'say "']) {

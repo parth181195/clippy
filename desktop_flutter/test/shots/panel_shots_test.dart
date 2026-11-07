@@ -85,6 +85,20 @@ void main() {
     });
   }, skip: shotsSkip != null);
 
+  testWidgets('panel-type-menu: Ctrl P with the When group (plan 8 Call 4)', (t) async {
+    seedShotHistory(db);
+    model.refresh();
+    model.openOverlay(const TypeMenu());
+    await shoot(t, panel(), const Size(1920, 380), 'panel-type-menu', settle: () => decode(t));
+  }, skip: shotsSkip != null);
+
+  testWidgets('panel-s1-date: type and date tokens, as S1 draws them', (t) async {
+    seedShotHistory(db);
+    model.setType(ContentType.link);
+    model.setDate(DateToken.today);
+    await shoot(t, panel(), const Size(1920, 380), 'panel-s1-date', settle: () => decode(t));
+  }, skip: shotsSkip != null);
+
   testWidgets('panel-s5: edit before paste', (t) async {
     seedShotHistory(db);
     model.refresh();

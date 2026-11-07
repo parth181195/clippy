@@ -89,7 +89,7 @@ class _SectionedState extends State<Sectioned> {
 
   List<_Section> _sections() {
     final clips = m.clips;
-    if (m.query.isNotEmpty || m.typeToken != null) return [(title: 'Results', clips: clips)];
+    if (m.query.isNotEmpty || m.hasToken) return [(title: 'Results', clips: clips)];
     final now = m.now();
     bool today(ClipSummary c) {
       final d = DateTime.fromMillisecondsSinceEpoch(c.createdAt);
