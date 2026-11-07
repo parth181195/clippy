@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'log_files.dart';
+
 /// PSS and USS (private pages) of this process, in MB: "pss=… uss=…".
 String memNow() {
   final s = File('/proc/self/smaps_rollup').readAsStringSync();
@@ -38,4 +40,5 @@ String memBreakdown() {
 
 void logLine(String s) {
   stdout.writeln('[clippy] $s');
+  LogFiles.current?.write(s);
 }
