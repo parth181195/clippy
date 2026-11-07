@@ -287,8 +287,8 @@ class UpdateCheck extends ChangeNotifier {
 
 ## Outcome
 
-- **Built:** Tasks 1–11 (ad14835..HEAD). Main's wiring is 3925064, the package 0255c80, the final-review fix pass 22f8c55, and the leak the 1-hour soak found 1026f6a.
-- **Tests:** 683 pass (30 skipped: the opt-in shot renders and a Linux-only guard), analyze is clean, `make -C extension test` passes.
+- **Built:** Tasks 1–11 (12e6e0d..6eed4ea). Main's wiring is 3925064, the package 0255c80, the final-review fix pass 22f8c55, and the leak the 1-hour soak found 1026f6a.
+- **Tests:** 683 pass (30 skipped: the opt-in shot renders, `CLIPPY_SHOTS=1`), analyze is clean, `make -C extension test` passes.
 - **Loops (1026f6a, alone):**
   - Every `tool/it` loop passes, including the new `a11y.sh`, `extension.sh` and `upgrade.sh`; shortcuts 10 of 10.
   - `sync.sh` matches its fixture's 36 lines in order. The extra lines are the isolated session's daemon stderr, `org.a11y.Bus`'s activation among them (A11yStatus asks for it).
@@ -299,8 +299,8 @@ class UpdateCheck extends ChangeNotifier {
   - paired 252 over 16 rounds (r3–r15 249–250; the 8-round run's slope failure is above); Mesa paired 187;
   - `--shots` 243 and 179.
 - **The soak (`soak.sh --hours 1`):** r25 251, slope +0.041 MB a round (before 1026f6a: r25 259, +0.61, FAIL).
-- **The package:** `desktop_flutter/build/clippy_0.5.0_amd64.deb`, built from this plan's closing commit and checked by `check-deb.sh` (the upgrade simulated in a scratch root). Not installed; publishing it is the owner's.
-- **The 24 h soak:** started detached after the closing commit; its log is `desktop_flutter/tool/mem/last-soak.log`.
+- **The package:** `desktop_flutter/build/clippy_0.5.0_amd64.deb`, built from 6eed4ea and checked by `check-deb.sh` (the upgrade simulated in a scratch root). Not installed; publishing it is the owner's.
+- **The 24 h soak:** started detached on 6eed4ea's bundle (2026-11-07 16:15 IST); its verdict is `desktop_flutter/tool/mem/last-soak-24h.log`, its run log `desktop_flutter/tool/mem/last-soak.log`.
 - **For the owner:**
   - an apt upgrade over a real 0.4.x install;
   - the real phones (0.3.1 and `mobile/` 0.4.0);

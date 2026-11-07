@@ -907,7 +907,7 @@ Every row the roadmap assigns to M5, ticked with the tests or loops that show it
 
 ## M7 evidence (plan 7, 2026-11-07)
 
-Every row the roadmap assigns to M7, ticked with the tests or loops that show it, or what plan 7 changed it to. Paths are under `desktop_flutter/` (the extension under `extension/`). 12 done, 9 changed on purpose. Still the owner's: an apt upgrade over a real 0.4.x install, and the 24 h soak on their PC.
+Every row the roadmap assigns to M7, ticked with the tests or loops that show it, or what plan 7 changed it to. Paths are under `desktop_flutter/` (the extension under `extension/`). 13 done, 8 changed on purpose. Still the owner's: an apt upgrade over a real 0.4.x install, and the 24 h soak on their PC.
 
 | Row | Status | Evidence |
 |---|---|---|
