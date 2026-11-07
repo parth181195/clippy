@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Clippy
+GenericName=Clipboard manager
+Comment=Clipboard history, two-factor codes and phone sync
+Exec=/usr/bin/clippy %U
+Icon=clippy
+Terminal=false
+Categories=Utility;
+Keywords=clipboard;history;paste;
+StartupWMClass=io.clippy.clippy_desktop
