@@ -215,6 +215,16 @@ Every critical, important and minor finding was fixed (6055db3, e0d308a). What's
 | The real-phone run: phone 0.3.1 and `mobile/` 0.4.0 against 0.5 on a LAN (the fake phone proves the wire only) | M7 (the upgrade test), the owner |
 | Mesa with a phone paired sits near its 190 MB budget and swings about 15 MB a run | Owner's call (see tool/mem/README.md) |
 
+## Carried from plan 6's final review
+
+Every critical and important finding was fixed (f9c247b). What's left:
+
+| Finding | Milestone |
+|---|---|
+| The fixed 128 KB mmap threshold costs an mmap per larger allocation; a 512 KB–1 MB threshold may do as well. Frame times on Mesa weren't measured | Owner's call |
+| NVIDIA legacy's slope (243 → 255 over rounds 3–7; r8 257, under budget) | Owner's call, with plan 3's edge |
+| The editor's focus right after GNOME's picker, on a real session | M7 (the owner's checks) |
+
 ## Not planned for 0.5 (ideas)
 
 - **Screenshots captured inside the shell** (plan 6 Tasks 1 and 8): `SelectArea` and `Shell.Screenshot.screenshot_area` in the extension, avoiding the portal's saved file and clipboard copy. It gives up GNOME's window and screen modes, so 0.5 ships the portal route (plan 6, settled question 1).

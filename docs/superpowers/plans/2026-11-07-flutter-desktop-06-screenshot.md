@@ -660,3 +660,36 @@ Esc gives the error `io.clippy.Shell.Error.Cancelled`. A test-only `CaptureRect(
 
 Not run. Settled question 1 put 0.5 on the portal route and deferred the shell spike (Tasks 1 and 8) to after 0.5; the
 roadmap's "Not planned for 0.5" carries it. Task 8 is not built.
+
+## Rulings made while building (from the ledger)
+
+- Task 1: Deferred to after 0.5 (settled question 1): 0.5 ships the portal route; Task 8 goes with it.
+- Task 2: clipboard.sh: a text read during a 2560x1440 image read answers in 9 ms; the decode-memory line still varies by run (23 MB kept), as before.
+- Task 3: Ruling: the portal round trip lives in lib/shell/portal_request.dart for both PickColor and Screenshot, and a timed-out Request is now closed (the M3 review's minor); the portal tests sit in test/shot/portal_shots_test.dart (no separate portal_request_test).
+- Task 4: Ruling: the size limits are read from the PNG's IHDR before anything is decoded (a 32768-wide shot never allocates); preview and render both refuse "too-large" and "unreadable". shot-render.sh passed first run: pen #FF453A exact, the highlighter base×0.62+yellow×0.38 within 1, the same where it crosses itself.
+- Task 5: Ruling: no editor screenshot test (test/shots/editor_shots_test.dart): there's no design frame to compare with, and the widget tests cover the states; the real-window look is checked in Task 9's loop — cost if wrong: a later shot.
+- Task 6: Ruling: the flow talks to the window through an EditorWindow interface (PanelWindow implements it), so its tests use a fake window; the root shows ShotEditorView while a session is open, under the same mount as the panel.
+- Task 7: Ruling: the sheet's screenshot chord is a PanelView parameter like the panel and paste-last chords (not read from the store); a cleared binding leaves the list only, as v0.4.2's removal does; dbus.sh's method check runs in Task 9's loops.
+- Task 9: Found by dbus.sh: a second image from the same owner was never read (M6 Task 2's targets-first read: a contents request made inside GTK's synchronous cached-targets callback fails at once). Fixed by deferring it to idle (a261cb7); bisected (a direct request and the deferred one both read it).
+- Task 9: Found by the --shots gates: 16 editor sessions held +54 MB on NVIDIA and grew ~15 MB a round on Mesa (r8 307 / 328). Diagnosed with CLIPPY_MEM_SHOTS_MODE (enter / esc / window / image) and a PSS breakdown by mapping: neither the window alone nor the image alone grew; Dart's heap was flat (12–21 MB); the growth was unnamed native memory in glibc's per-thread arenas (raster, IO, llvmpipe threads), then fragmentation in the main heap once glibc's dynamic mmap threshold rose. Ruling: the runner sets M_ARENA_MAX 2 and a fixed 128 KB M_MMAP_THRESHOLD before any thread starts; Enter-only Mesa went from 209→246 to 169–178 flat — cost if wrong: more malloc lock contention (an idle app; not measured as a problem).
+- Task 9: Ruling: the PanelWindow title goes back to "Clippy" on closeEditor (placement.sh finds the panel by it).
+- Task 9: Ruling: screenshot.sh gives runs 4 and 5 their own fixture image: an identical shot only bumps the earlier clip (history dedupes), which is right but can't show a new clip.
+- Final review (fresh agent): 1 critical (the window manager's close quit Clippy), 4 important (a click on the tool switch took the editor's keys; strokes up to ~8 image px off because the borders inset the canvas; a mark made during a copy or save counted as taken; a quick Esc kept no clip), 9 minor. Fixed all critical and important, and 7 minors (f9c247b).
+- Fix pass: Ruling: the 128 KB mmap threshold stays (the measured setting); the reviewer's 512 KB–1 MB alternative and frame-time evidence on Mesa are left for the owner — cost if wrong: more mmap/munmap during decodes on a mostly idle app.
+- Fix pass: Ruling: no `test/shots/editor_shots_test.dart` (Task 5's ruling stands); the editor's real-window look is checked by screenshot.sh, its pointer mapping and focus by widget tests.
+- Fix pass: Ruling: the Electron 0.4.x build's staging copying `extension/test/` isn't fixed (0.4.x isn't built for release any more); the Flutter bundle's CMake install excludes it.
+
+## Outcome
+
+- **Built:** Tasks 2–7 and 9 (8f9a05a..0717895). The fixes found by the loops and gates are a261cb7 (a second image from the same owner) and d527155 (malloc arenas). The final-review fix pass is f9c247b. Tasks 1 and 8 were deferred (settled question 1).
+- **Tests:** 675 pass and analyze is clean. `make -C extension test` passes.
+- **Loops:** every `tool/it` loop passes, including the new `screenshot.sh` (six runs, the window manager's close among them). The exception is `clipboard.sh`'s decode-memory line, which varies by run (23–24 MB), as it has since M3.
+- **Gates (with d527155, alone):**
+  - NVIDIA 244, Mesa 156, Mesa legacy 163;
+  - paired 254 and 183;
+  - `--shots` 247 and 189.
+
+  All pass. NVIDIA legacy is under budget at r8 (257) but fails the slope rule (243 → 255): left for the owner with plan 3's edge.
+- **For the owner (plan 6 Call 10):**
+  - the editor's focus after GNOME's picker on a real session;
+  - the shell route (Tasks 1 and 8), deferred to after 0.5.
