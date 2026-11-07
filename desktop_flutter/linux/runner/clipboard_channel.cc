@@ -204,7 +204,23 @@ void image_targets(GtkClipboard* cb, GdkAtom* atoms, gint n, gpointer data) {
     respond(call, none);
     return;
   }
-  gtk_clipboard_request_contents(cb, chosen, contents_received, data);
+  // Asked from an idle callback, never from inside this one: once GTK has the
+  // owner's targets cached it calls back synchronously, and a contents request
+  // made then fails at once (length -1), so the second image from the same
+  // owner was never read (tool/it/dbus.sh, ClipboardChanged; M6 final checks).
+  struct Deferred {
+    GtkClipboard* cb;
+    GdkAtom target;
+    gpointer call;
+  };
+  g_idle_add(
+      [](gpointer p) -> gboolean {
+        auto* d = static_cast<Deferred*>(p);
+        gtk_clipboard_request_contents(d->cb, d->target, contents_received, d->call);
+        delete d;
+        return G_SOURCE_REMOVE;
+      },
+      new Deferred{cb, chosen, data});
 }
 
 void targets_for_has(GtkClipboard*, GdkAtom* atoms, gint n, gpointer data) {
