@@ -14,6 +14,7 @@ import '../codes/manage_view.dart';
 import '../sync/sync_service.dart';
 import 'pair_view.dart';
 import 'sync_caption.dart';
+import 'transfers_pane.dart';
 import 'cards/clip_card.dart' show cardHeight;
 import 'incognito_banner.dart';
 import 'layouts/layout.dart';
@@ -200,6 +201,27 @@ class PanelViewState extends State<PanelView> {
 
   bool get _paused => widget.incognito?.on ?? false;
 
+  /// The transfers pane beside the list (or above the footer, docked)
+  /// while any transfer shows (P12-05); the layout gets the rest.
+  Widget _withTransfers(BoxConstraints box, bool vertical, Widget Function(BoxConstraints) body) {
+    final t = widget.sync?.transfers;
+    if (t == null) return body(box);
+    return ListenableBuilder(
+      listenable: t,
+      builder: (context, _) {
+        if (t.rows.isEmpty) return body(box);
+        if (vertical) {
+          return Column(children: [Expanded(child: body(box)), TransfersPane(transfers: t, vertical: true)]);
+        }
+        final rest = box.copyWith(maxWidth: (box.maxWidth - TransfersPane.width).clamp(0.0, double.infinity));
+        return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          TransfersPane(transfers: t),
+          Expanded(child: body(rest)),
+        ]);
+      },
+    );
+  }
+
   Widget _body(BoxConstraints box, Settings s) {
     final layout = _layout(s);
     final density = densityFrom(s.density);
@@ -292,9 +314,12 @@ class PanelViewState extends State<PanelView> {
                           ? CodesView(controller: widget.codes!)
                           : colourClip != null
                           ? ColourDetail(key: ValueKey(colourClip.id), model: m, clip: colourClip, on: widget.on)
-                          : m.clips.isEmpty
-                              ? EmptyState(model: m, on: widget.on, panelChord: widget.panelChord)
-                              : _body(box, s),
+                          : _withTransfers(
+                              box,
+                              vertical,
+                              (b) => m.clips.isEmpty
+                                  ? EmptyState(model: m, on: widget.on, panelChord: widget.panelChord)
+                                  : _body(b, s)),
                 ),
                 if (inCodes && !editing)
                   CodesFooter(controller: widget.codes!)
@@ -343,7 +368,12 @@ class PanelViewState extends State<PanelView> {
               if (m.toast case final toast?)
                 vertical
                     // The column is narrower than a toast can be.
-                    ? Positioned(left: 16, right: 16, bottom: 76, child: Center(child: ToastView(toast: toast)))
+                    ? Positioned(
+                        left: 16,
+                        right: 16,
+                        // Above the footer and any transfer rows (P12-09).
+                        bottom: 76 + 46.0 * (widget.sync?.transfers.rows.length ?? 0),
+                        child: Center(child: ToastView(toast: toast)))
                     : Positioned(right: 16, bottom: 48, child: ToastView(toast: toast)),
             ]));
   }

@@ -22,6 +22,9 @@ class PanelCallbacks {
     this.caption,
     this.retrySync,
     this.devices,
+    this.transferRows,
+    this.cancelTransfer,
+    this.retryTransfer,
     this.incognito,
     this.settings,
     this.runAction,
@@ -73,6 +76,10 @@ class PanelCallbacks {
 
   /// Settings → Devices.
   final VoidCallback? devices;
+
+  /// Ctrl K "Cancel sending X" and "Retry sending X" (P12-06).
+  final List<({String id, String name, bool failed})> Function()? transferRows;
+  final void Function(String id)? cancelTransfer, retryTransfer;
   final VoidCallback? incognito;
   final VoidCallback? settings;
 }

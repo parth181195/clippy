@@ -134,6 +134,17 @@ class _PaletteViewState extends State<PaletteView> {
           final msg = await retry();
           if (msg != null) m.showToast(msg);
         }),
+      for (final t in on.transferRows?.call() ?? const <({String id, String name, bool failed})>[])
+        if (t.failed && on.retryTransfer != null)
+          ClipMenuItem('Retry sending ${t.name}', () {
+            m.closeOverlay();
+            on.retryTransfer!(t.id);
+          })
+        else if (!t.failed && on.cancelTransfer != null)
+          ClipMenuItem('Cancel sending ${t.name}', () {
+            m.closeOverlay();
+            on.cancelTransfer!(t.id);
+          }),
       if (on.pair case final pair?)
         ClipMenuItem('Pair a phone…', () {
           m.closeOverlay();

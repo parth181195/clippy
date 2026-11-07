@@ -25,6 +25,25 @@ class Transfer {
       required this.size,
       required this.startedMs,
       this.clipId});
+  /// A row as the pane shows it, for widget tests.
+  @visibleForTesting
+  factory Transfer.forTest(String id,
+          {bool outbound = true,
+          String name = 'clip.png',
+          String deviceName = 'Pixel 8',
+          int size = 1000,
+          int moved = 0,
+          TransferStatus status = TransferStatus.running,
+          String? failure,
+          Duration? eta}) =>
+      Transfer._(
+          id: id, outbound: outbound, name: name, kind: 'image', deviceId: 'p1', deviceName: deviceName, size: size, startedMs: 0,
+          clipId: 1)
+        ..moved = moved
+        ..status = status
+        ..failure = failure
+        ..eta = eta;
+
   final String id, kind, deviceId, deviceName;
   final bool outbound;
   String name;
@@ -82,6 +101,10 @@ class Transfers extends ChangeNotifier {
   }
 
   Transfer? byId(String id) => _all[id];
+
+  /// Puts [t] on show, for widget tests.
+  @visibleForTesting
+  void debugShow(Transfer t) => _add(t);
 
   int get running => _all.values.where((t) => t.status == TransferStatus.running).length;
 

@@ -655,8 +655,18 @@ class SyncService extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool _disposed = false;
+
+  /// Late callbacks (a stop finishing, Avahi answering) after dispose stay quiet.
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
   @override
   void dispose() {
+    _disposed = true;
+    _stopping = true;
     transfers.dispose();
     _expiry?.cancel();
     unawaited(_stopServer());
