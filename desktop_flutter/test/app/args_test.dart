@@ -55,6 +55,7 @@ void main() {
     for (final argv in [
       ['--shot-render', '/tmp/r'],
       ['--shot-probe', '/tmp/p'],
+      ['--upgrade-probe', '/tmp/u'],
     ]) {
       final a = AppArgs.parse(argv);
       expect(testFlagGuard(a, const {}), 2, reason: '$argv');

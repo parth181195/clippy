@@ -20,6 +20,7 @@ import 'app/autostart.dart';
 import 'app/crash_reports.dart';
 import 'app/log_files.dart';
 import 'app/update_check.dart';
+import 'app/upgrade_probe.dart';
 import 'app/mem.dart';
 import 'app/state.dart';
 import 'capture/clipboard_channel.dart';
@@ -334,6 +335,7 @@ Future<void> main(List<String> argv) async {
   if (args.syncProbe case final dir?) unawaited(runSyncProbe(dir, sync));
   if (args.codesProbe case final dir?) unawaited(runCodesProbe(dir, codes: codes, view: codesView));
   if (args.shotProbe case final dir?) runShotProbe(dir, shotsFlow);
+  if (args.upgradeProbe case final dir?) unawaited(runUpgradeProbe(dir, db: db, codes: codes));
   // 5. The UI. Ctrl+O's copies of images and files are emptied at start.
   final runtimeDir = Platform.environment['XDG_RUNTIME_DIR'];
   if (runtimeDir != null) emptyOpenDir(runtimeDir);

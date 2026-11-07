@@ -9,7 +9,8 @@ class AppArgs {
       this.syncProbe,
       this.syncHost,
       this.shotRender,
-      this.shotProbe});
+      this.shotProbe,
+      this.upgradeProbe});
 
   /// `--rgba`: added by the runner when the window got an RGBA visual, so the
   /// panel can be translucent (plan 2b Call 10).
@@ -41,6 +42,10 @@ class AppArgs {
   /// (test only; tool/it/screenshot.sh).
   final String? shotProbe;
 
+  /// `--upgrade-probe <dir>`: what 0.5 makes of a v0.4.2 profile (test only;
+  /// tool/it/upgrade.sh).
+  final String? upgradeProbe;
+
   static AppArgs parse(List<String> argv) {
     String? after(String flag) {
       final i = argv.indexOf(flag);
@@ -57,6 +62,7 @@ class AppArgs {
       syncHost: after('--sync-host'),
       shotRender: after('--shot-render'),
       shotProbe: after('--shot-probe'),
+      upgradeProbe: after('--upgrade-probe'),
     );
   }
 }
@@ -71,6 +77,7 @@ int? testFlagGuard(AppArgs args, Map<String, String> env) {
       args.syncProbe != null ||
       args.syncHost != null ||
       args.shotRender != null ||
-      args.shotProbe != null;
+      args.shotProbe != null ||
+      args.upgradeProbe != null;
   return testOnly && env['CLIPPY_ISOLATED'] != '1' ? 2 : null;
 }

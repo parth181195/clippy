@@ -327,6 +327,13 @@ class ClippyDb {
     return r.isEmpty ? null : r.first;
   }
 
+  /// History's counts, for the upgrade test.
+  ({int clips, int favourites, int pinned, int images}) clipCounts() {
+    final r = _db.select("SELECT count(*) AS n, coalesce(sum(is_favorite), 0) AS f, coalesce(sum(is_pinned), 0) AS p, "
+        "coalesce(sum(content_type = 'image'), 0) AS i FROM clips").first;
+    return (clips: r['n'] as int, favourites: r['f'] as int, pinned: r['p'] as int, images: r['i'] as int);
+  }
+
   int clipCount() => _db.select('SELECT count(*) AS n FROM clips').first['n'] as int;
 
   int otpCount() => _db.select('SELECT count(*) AS n FROM otp_codes').first['n'] as int;
