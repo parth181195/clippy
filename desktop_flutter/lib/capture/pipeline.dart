@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'dart:convert';
 import 'dart:io';
 
@@ -65,6 +66,30 @@ class CapturePipeline {
       // A failed insert skips this copy; capture keeps running (P01-20).
       stderr.writeln('[clippy] capture insert failed: $e');
     }
+  }
+
+  /// An image Clippy made itself (a screenshot, plan 6 Call 2): stored,
+  /// thumbnailed, announced and pruned like a capture, whatever app has
+  /// focus. Null when it was already in history.
+  int? storeOwnImage(
+      {required Uint8List png,
+      required Uint8List thumb,
+      required int width,
+      required int height,
+      String? sha256,
+      required String sourceApp}) {
+    final r = db.insertClip(
+        type: ContentType.image,
+        content: png,
+        mime: 'image/png',
+        preview: 'Image $width×$height',
+        sourceApp: sourceApp,
+        nowMs: _now(),
+        contentHash: sha256);
+    if (!r.wasNew) return null;
+    db.setThumbnail(r.id, thumb);
+    _added(r.id, ContentType.image);
+    return r.id;
   }
 
   void _added(int id, ContentType type) {

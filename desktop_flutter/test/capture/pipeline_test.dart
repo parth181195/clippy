@@ -71,6 +71,18 @@ void main() {
     expect(db.listClips(), hasLength(1));
   });
 
+  test('storeOwnImage: stored from screenshot, announced, deduped, and pruned to the history size (plan 6)', () {
+    final p = pipeline(history: 2);
+    for (var i = 0; i < 3; i++) {
+      final id = p.storeOwnImage(
+          png: Uint8List.fromList([i]), thumb: Uint8List.fromList([9]), width: 4, height: 3, sourceApp: 'screenshot');
+      expect(id, isNotNull);
+    }
+    expect(p.storeOwnImage(png: Uint8List.fromList([2]), thumb: Uint8List(1), width: 4, height: 3, sourceApp: 'screenshot'), isNull);
+    final clips = db.listClips();
+    expect((clips.length, clips.first.sourceApp, clips.first.preview, added.length), (2, 'screenshot', 'Image 4×3', 3));
+  });
+
   test('a re-copy is not new and not announced', () {
     final p = pipeline();
     p.handle(const CapturedText('same', 'text/plain'));

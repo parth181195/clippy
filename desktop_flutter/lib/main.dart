@@ -35,6 +35,10 @@ import 'sync/sync_probe.dart';
 import 'sync/sync_service.dart';
 import 'sync/transfers.dart';
 import 'shell/colour_picker.dart';
+import 'shot/editor_view.dart';
+import 'shot/portal_shots.dart';
+import 'shot/screenshot_flow.dart';
+import 'shot/shot_channel.dart';
 import 'shot/shot_render_probe.dart';
 import 'shell/copy_feedback.dart';
 import 'shell/gnome_shortcuts.dart';
@@ -199,6 +203,20 @@ Future<void> main(List<String> argv) async {
     show: panel.show,
     sound: () => unawaited(feedback.picked()),
   );
+  // Screenshots (M6): GNOME's picker through the portal, then the editor in
+  // the same window.
+  final shotsFlow = ScreenshotFlow(
+    source: () async => PortalShots(bus),
+    watcher: watcher,
+    shots: ShotChannel(),
+    clipboard: clipboard,
+    pipeline: pipeline,
+    window: panel,
+    model: model,
+    incognito: () => incognito.on,
+    notify: dbusNotify(bus),
+    devicePixelRatio: WidgetsBinding.instance.platformDispatcher.views.first.devicePixelRatio,
+  );
   // Two-factor codes (M4): secrets in v0.4.2's keyring-held format, read and
   // generated only in lib/codes/. A missing Secret Service can't stall start.
   final storage = selftest == null
@@ -280,8 +298,18 @@ Future<void> main(List<String> argv) async {
     home: Scaffold(
       body: ValueListenableBuilder<bool>(
         valueListenable: panel.mounted,
-        builder: (context, mounted, _) => mounted
-            ? PanelView(
+        builder: (context, mounted, _) => !mounted
+            ? const SizedBox.shrink()
+            : ValueListenableBuilder<EditorSession?>(
+                valueListenable: shotsFlow.session,
+                builder: (context, shot, _) => shot != null
+                    ? ShotEditorView(
+                        key: ObjectKey(shot),
+                        model: shot.model,
+                        preview: shot.preview,
+                        hasOriginal: shot.hasOriginal,
+                        on: shotsFlow.actions)
+                    : PanelView(
                 model: model,
                 db: db,
                 controller: scroll,
@@ -342,8 +370,8 @@ Future<void> main(List<String> argv) async {
                   cancelTransfer: sync.transfers.cancel,
                   retryTransfer: (id) => unawaited(sync.transfers.retry(id)),
                 ),
-              )
-            : const SizedBox.shrink(),
+              ),
+              ),
       ),
     ),
   ));
