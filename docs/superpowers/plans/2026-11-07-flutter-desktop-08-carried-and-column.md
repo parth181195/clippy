@@ -186,7 +186,7 @@ Plan 7's Global Constraints apply unchanged, plus:
 - Task 5: The strip shots (32) are pixel-identical with and without Task 5's code.
 - Task 6: Baseline on 6eed4ea: 10 runs kept 10–11 MB every time (not flaky on this build). Hypothesis 1 (the start sample is taken before start-up finishes) held: with no images the heap grows 39 → 55 MB in 10 s, and five 2560×1440 reads end at or below that control. Hypothesis 2 wasn't needed.
 - Task 6: Ruling: medians of 5 settled one-second samples, limit 4 MB (8 runs: 0 ± 2), plus malloc's mmapped blocks, where the large buffers live since the 128 KB threshold. A raw PNG leaked on purpose fails the new check at +18 MB, while `[heap]` still passed.
-- Task 7: Ruling: Mesa paired failing (192 > 190) doesn't block the rebuild. A same-session A/B, alternating, gives 6eed4ea 193, 179, 194 and e2c10bd 194, 200, 193, so plan 8 didn't cause it. One probe, `CLIPPY_MEM_NO_TRANSFER=1`, ties the swing to the two 10 MiB transfers (`mmap=` flat at 11–16, r8 177). Its holder wasn't looked for further — cost if wrong: about 13 MB held for a while after a large phone transfer, on software GL only as measured.
+- Task 7: Ruling: Mesa paired failing (192 > 190) doesn't block the rebuild. A same-session A/B, alternating, gives 6eed4ea 193, 179, 194 and e2c10bd 194, 200, 193, so plan 8 didn't cause it. One probe, `CLIPPY_MEM_NO_TRANSFER=1`, ties the swing to the two 10 MiB transfers (one run: `mmap=` flat at 11–16, r8 177, while `heap=` moved instead). Its holder wasn't looked for further — cost if wrong: about 13 MB held for a while after a large phone transfer, on software GL only as measured.
 
 ## Outcome
 
@@ -202,10 +202,10 @@ Plan 7's Global Constraints apply unchanged, plus:
 - **Gates (e2c10bd, alone):**
   - NVIDIA 251; legacy 250, and 249 over 16 rounds (r3 246 → r15 247); paired 251; `--shots` 240.
   - Mesa 169; Mesa legacy 172; `--shots` 190, at the budget (r6 194).
-  - **Mesa paired 192, FAIL**, and plan 7's build fails it too. One block of about 13 MB, in malloc's mmapped blocks, comes and goes at rest after the two 10 MiB transfers; with no transfer the gate passes at 177. The numbers are in `tool/mem/README.md`; what holds it is for the owner.
+  - **Mesa paired 192, FAIL**, and plan 7's build fails it too. One block of about 13 MB, in malloc's mmapped blocks, comes and goes at rest after the two 10 MiB transfers; with no transfer (one run) that block didn't appear and r8 was 177. The numbers are in `tool/mem/README.md`; what holds it is for the owner.
 - **The soak (`soak.sh --hours 1`):** r25 241, slope +0.014 MB a round.
 - **The package:** `desktop_flutter/build/clippy_0.5.0_amd64.deb`, rebuilt from e2c10bd, sha256 `e4912758175acbe019a2adc299d7768ca0d235330483fcfe9a1660fbed2b2ad6`. `check-deb.sh` passes. Not installed; publishing it is the owner's.
-- **The 24 h soak:** started 2026-11-07 23:09 IST, detached in its own session (PID 775776). The verdict goes to `desktop_flutter/tool/mem/last-soak-24h.log` and the run log to `tool/mem/last-soak.log`; progress meanwhile is in `last-run-shots.log`. To stop it early: `kill -TERM -- -775776`. Don't build the bundle or run gates while it runs.
+- **The 24 h soak:** started 2026-11-07 23:09 IST, detached in its own session (PID 775776). The verdict goes to `desktop_flutter/tool/mem/last-soak-24h.log` and the run log to `tool/mem/last-soak.log`; progress meanwhile is in `last-run-shots.log`. To stop it early: `kill -TERM 775905` (the `timeout` process). It passes TERM to its group (mutter, the app, the portals), so `session.sh` unmounts and cleans up and `soak.sh` reports. Don't signal group 775776 or use SIGKILL: either would orphan the app or skip the cleanup. Don't build the bundle or run gates while it runs.
 - **Not built here:**
   - plan 6 Tasks 1 and 8, the shell screenshot route (deferred after 0.5; the owner wants to talk it through first);
   - Windows (0.6);
