@@ -30,10 +30,15 @@ class TestPhone {
   final inbox = <Envelope>[];
   final _closed = Completer<int?>();
 
+  StreamSubscription<dynamic>? _sub;
+
+  /// Stops reading: pings go unanswered, as a phone that fell off Wi-Fi.
+  void pause() => _sub?.pause();
+
   Future<void> connect(int port, Uint8List withPsk) async {
     psk = withPsk;
     ws = await WebSocket.connect('ws://127.0.0.1:$port');
-    ws.listen((m) {
+    _sub = ws.listen((m) {
       final plain = openFrame(psk, m as String);
       if (plain != null) inbox.add(Envelope.decode(utf8.decode(plain))!);
     }, onDone: () => _closed.isCompleted ? null : _closed.complete(ws.closeCode));

@@ -5,13 +5,17 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../app/mem.dart' show logLine;
+import '../data/clip.dart';
 import '../data/clippy_db.dart';
 import '../data/settings.dart';
 import '../native/sodium.dart';
 import 'advertiser.dart';
+import 'clipboard_sync.dart';
+import 'delivery.dart';
 import 'envelope.dart';
 import 'pairing_payload.dart';
 import 'server.dart';
+import 'syncable.dart';
 
 /// Where pairing stands (the Pair view, P11-01–P11-06).
 sealed class PairingState {
@@ -69,10 +73,14 @@ class SyncService extends ChangeNotifier {
       this.port = syncPort,
       this.hostOverride,
       Future<String?> Function()? lanAddress,
+      Brightness Function()? brightness,
+      this.inFlightWindow = const Duration(seconds: 20),
+      this.ping = const Duration(seconds: 10),
       int Function()? nowMs})
       : _advertiser = advertiser ?? AvahiAdvertiser.new,
         _bind = bindAddress ?? InternetAddress.anyIPv4,
         _lan = lanAddress ?? defaultLanAddress,
+        _brightness = brightness ?? (() => PlatformDispatcher.instance.platformBrightness),
         _now = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch);
 
   final ClippyDb db;
@@ -85,7 +93,22 @@ class SyncService extends ChangeNotifier {
   /// A test-only address for the QR (tool/it's loopback).
   final String? hostOverride;
   final Future<String?> Function() _lan;
+  final Brightness Function() _brightness;
   final int Function() _now;
+
+  /// How long an explicit send waits before it counts as sent: two ping
+  /// rounds (plan 5 Call 7).
+  final Duration inFlightWindow;
+
+  /// The server's ping: a phone that stops answering is closed after two.
+  final Duration ping;
+
+  /// The panel re-lists, and a link gets its preview.
+  void Function(int clipId, ContentType type)? onRemoteClip;
+
+  final _delivery = <int, Delivery>{};
+  final _inFlight = <String, List<({int clipId, int createdAt, int sentAt, String phone})>>{};
+  final _notResponding = <String>{};
 
   SyncServer? _server;
   Advertiser? _ads;
@@ -101,16 +124,54 @@ class SyncService extends ChangeNotifier {
   bool get discoverable => _ads?.active ?? false;
   Iterable<Session> get sessions => _server?.sessions ?? const [];
 
-  /// After a HELLO is accepted and ACKed (Task 7: backfill, outbox).
+  /// After the ACK, in this order: THEME, the backfill to this phone only
+  /// (v0.4.2 sent it to every phone), then its outbox.
   @protected
-  void afterHello(Session s) {}
+  void afterHello(Session s) {
+    _notResponding.remove(s.deviceId);
+    s.send(_theme());
+    _drain(s.deviceId!, carried: _backfill(s));
+  }
 
   /// Envelopes other than HELLO and UNPAIR, from a session that said HELLO.
   @protected
-  void handle(Session s, Envelope e) {}
+  void handle(Session s, Envelope e) {
+    if (e.plugin == 'core' && e.type == 'SYNC_REQUEST') {
+      _backfill(s);
+      return;
+    }
+    if (e.plugin == 'clipboard' && e.type == 'CLIP_NEW') return _incoming(s, e);
+    handleFile(s, e);
+  }
 
+  /// FILE_* (Task 8).
   @protected
-  void sessionClosed(Session s) {}
+  void handleFile(Session s, Envelope e) {}
+
+  /// A session ended: a send still in its window either counts as sent (the
+  /// phone closed it, as it does going to the background) or goes back to
+  /// the outbox, and the phone isn't responding (plan 5 Call 7).
+  @protected
+  void sessionClosed(Session s) {
+    final id = s.deviceId;
+    if (id == null || _stopping) return; // our own stop: nothing to judge
+    if (!db.pairedDevices().any((d) => d.deviceId == id)) return; // unpaired meanwhile
+    final now = _now();
+    final pending = _inFlight.remove(id) ?? const [];
+    final live = [for (final p in pending) if (now - p.sentAt < inFlightWindow.inMilliseconds) p];
+    if (live.isEmpty || s.peerClosed) {
+      for (final p in live) {
+        _delivery[p.clipId] = SentTo(p.phone, now);
+      }
+      return;
+    }
+    _notResponding.add(id);
+    for (final p in live) {
+      db.enqueueResend(id, p.clipId, nowMs: now, createdAt: p.createdAt);
+      _delivery[p.clipId] = NotDelivered(p.phone, '${p.phone} isn\'t responding · will retry');
+    }
+    logLine('[sync] $id stopped responding: ${live.length} back in the outbox');
+  }
 
   @protected
   int nowMs() => _now();
@@ -119,6 +180,8 @@ class SyncService extends ChangeNotifier {
   void touch(String deviceId) => _activity[deviceId] = _now();
 
   Future<void> start() async {
+    _stopping = false;
+    db.purgeOutbox(_now()); // older than 24 h (v0.4.2, at every launch)
     if (db.pairedDevices().isEmpty) return;
     try {
       await _bringUp();
@@ -133,11 +196,13 @@ class SyncService extends ChangeNotifier {
         candidates: _candidates,
         onEnvelope: _onEnvelope,
         onClosed: (s) {
+          if (_stopping) return;
           sessionClosed(s);
           notifyListeners();
         },
         address: _bind,
-        port: port);
+        port: port,
+        ping: ping);
     await server.start();
     _server = server;
     port = server.port;
@@ -217,11 +282,200 @@ class SyncService extends ChangeNotifier {
           ),
       ];
 
+  /// Its outbox, plus what the next backfill will carry (at most 50).
   @protected
-  int waitingFor(String deviceId) => db.outboxCount(deviceId);
+  int waitingFor(String deviceId) {
+    final queued = db.outboxCount(deviceId);
+    if (sessions.any((s) => s.deviceId == deviceId)) return queued;
+    final seen = db.pairedDevices().where((d) => d.deviceId == deviceId).firstOrNull?.lastSeen ?? 0;
+    return queued + (settings().autoSyncOutgoing ? backfillIds(db, sinceMs: seen).length : 0);
+  }
 
   @protected
-  bool notResponding(String deviceId) => false;
+  bool notResponding(String deviceId) => _notResponding.contains(deviceId);
+
+  Delivery? deliveryOf(int clipId) => _delivery[clipId];
+
+  Iterable<Session> _connected() => sessions.where((s) => s.deviceId != null);
+
+  String _labelOf(String deviceId) =>
+      db.pairedDevices().where((d) => d.deviceId == deviceId).firstOrNull?.label ?? 'your phone';
+
+  Envelope _theme() {
+    final t = themePayload(settings(), _brightness());
+    return Envelope('core', 'THEME', {'mode': t.mode, 'accent': t.accent});
+  }
+
+  /// When the resolved theme or accent changes (main compares them).
+  void pushTheme() {
+    final e = _theme();
+    for (final s in _connected()) {
+      s.send(e);
+    }
+  }
+
+  /// The backfill; returns what it carried, so the drain doesn't send it
+  /// twice (v0.4.2 did).
+  Set<int> _backfill(Session s) {
+    if (!settings().autoSyncOutgoing) return const {};
+    final sent = <int>{};
+    for (final id in backfillIds(db)) {
+      final c = db.syncContent(id);
+      if (c == null) continue;
+      s.send(clipNew(c));
+      sent.add(id);
+    }
+    touch(s.deviceId!);
+    return sent;
+  }
+
+  /// A new local capture (only the capture pipeline calls this, P11-12):
+  /// every connected phone, inlined up to 4 KB, never a masked clip.
+  void onLocalClip(int id, ContentType type) {
+    if (!settings().autoSyncOutgoing || !textShaped(type)) return;
+    final summary = db.summaryOf(id);
+    if (summary == null) return;
+    if (!syncable(summary)) {
+      _delivery[id] = const NeverSyncs();
+      return;
+    }
+    final c = db.syncContent(id);
+    if (c == null) return;
+    final phones = _connected().toList();
+    if (c.content.length > inlineLimit) _delivery[id] = const TooBigToAutoSync();
+    if (phones.isEmpty) return;
+    final e = clipNew(c);
+    for (final s in phones) {
+      s.send(e);
+      touch(s.deviceId!);
+    }
+    if (c.content.length <= inlineLimit) _delivery[id] = SentTo(_labelOf(phones.first.deviceId!), _now());
+    notifyListeners();
+  }
+
+  void _incoming(Session s, Envelope e) {
+    if (!settings().autoSyncIncoming) return;
+    final c = incomingClip(e);
+    if (c == null) return;
+    final deviceId = e.from?.deviceId ?? s.deviceId!;
+    final name = e.from?.name.isNotEmpty ?? false ? e.from!.name : (s.deviceName ?? 'phone');
+    // Stored whatever incognito says (P06-05): the phone's deliberate copy.
+    final r = db.insertClip(
+        type: c.type,
+        content: Uint8List.fromList(c.content),
+        mime: c.mime,
+        preview: c.preview,
+        sourceApp: 'from $name',
+        nowMs: _now(),
+        sourceDeviceId: deviceId,
+        sourceDeviceName: name);
+    if (r.wasNew) onRemoteClip?.call(r.id, c.type);
+  }
+
+  /// The phone Send goes to: the most recently active connected one, else
+  /// the most recently seen.
+  String? defaultTarget() {
+    final connected = _connected().map((s) => s.deviceId!).toSet();
+    final phones = db.pairedDevices();
+    if (phones.isEmpty) return null;
+    int act(String id) => _activity[id] ?? 0;
+    final live = phones.where((d) => connected.contains(d.deviceId)).toList()
+      ..sort((a, b) => act(b.deviceId).compareTo(act(a.deviceId)));
+    if (live.isNotEmpty) return live.first.deviceId;
+    return (phones.toList()..sort((a, b) => b.lastSeen.compareTo(a.lastSeen))).first.deviceId;
+  }
+
+  /// Send to phone (P11-19): a text-shaped clip in full to one phone, or
+  /// into its outbox while it's away. Masked clips never.
+  Future<SendResult> send(int clipId, {String? deviceId}) async {
+    final summary = db.summaryOf(clipId);
+    if (summary == null) return const Refused('That clip is gone');
+    if (isMaskedClipOrSecret(summary)) return const Refused('Hidden clips never sync to your phone');
+    final target = deviceId ?? defaultTarget();
+    if (target == null) return const Refused('No phone paired');
+    final name = _labelOf(target);
+    if (!textShaped(summary.type)) return sendFile(clipId, target, name);
+    final session = _connected().where((s) => s.deviceId == target).firstOrNull;
+    if (session == null) {
+      db.enqueueResend(target, clipId, nowMs: _now());
+      _delivery[clipId] = WaitingFor(name);
+      notifyListeners();
+      return Queued(name);
+    }
+    _sendLive(session, clipId, _now(), name);
+    return Sent(name);
+  }
+
+  /// Images and files (Task 8).
+  @protected
+  Future<SendResult> sendFile(int clipId, String deviceId, String name) async => const Refused('Files arrive with M5 Task 8');
+
+  @protected
+  bool isMaskedClipOrSecret(ClipSummary c) => textShaped(c.type) && !syncable(c);
+
+  bool _sendLive(Session s, int clipId, int createdAt, String name, {bool alreadySent = false}) {
+    final c = db.syncContent(clipId);
+    if (c == null) return false;
+    if (!alreadySent) s.send(clipNew(c, inlineAll: true));
+    final now = _now();
+    (_inFlight[s.deviceId!] ??= []).add((clipId: clipId, createdAt: createdAt, sentAt: now, phone: name));
+    _delivery[clipId] = Sending(name);
+    touch(s.deviceId!);
+    Timer(inFlightWindow, () {
+      if (_stopping) return;
+      final list = _inFlight[s.deviceId];
+      if (list == null) return;
+      list.removeWhere((p) {
+        if (p.clipId != clipId || p.sentAt != now) return false;
+        if (_delivery[clipId] is Sending) _delivery[clipId] = SentTo(name, _now());
+        return true;
+      });
+      notifyListeners();
+    });
+    notifyListeners();
+    return true;
+  }
+
+  /// A phone's outbox, FIFO; it stops at the first error (v0.4.2). What
+  /// the backfill just [carried] isn't sent again, only watched.
+  void _drain(String deviceId, {Set<int> carried = const {}}) {
+    final name = _labelOf(deviceId);
+    for (final e in db.outboxFor(deviceId)) {
+      final s = _connected().where((x) => x.deviceId == deviceId).firstOrNull;
+      if (s == null) {
+        db.bumpOutbox(e.id, 'the phone went away');
+        return;
+      }
+      final id = e.clipId;
+      if (id == null || db.syncContent(id) == null) {
+        db.removeOutbox(e.id);
+        continue;
+      }
+      final summary = db.summaryOf(id);
+      if (summary != null && isMaskedClipOrSecret(summary)) {
+        db.removeOutbox(e.id); // queued before it read as a secret: never
+        continue;
+      }
+      _sendLive(s, id, e.createdAt, name, alreadySent: carried.contains(id));
+      db.removeOutbox(e.id);
+    }
+  }
+
+  /// The caption's Retry: drains now what's connected; for a phone that's
+  /// away, says what's true (the desktop can't call a phone).
+  Future<String?> retry() async {
+    String? message;
+    for (final d in db.pairedDevices()) {
+      if (_connected().any((s) => s.deviceId == d.deviceId)) {
+        _notResponding.remove(d.deviceId);
+        _drain(d.deviceId);
+      } else if (waitingFor(d.deviceId) > 0 || _notResponding.contains(d.deviceId)) {
+        message ??= 'Clips go when ${d.label} reconnects. Open Clippy on the phone.';
+      }
+    }
+    notifyListeners();
+    return message;
+  }
 
   void rename(String deviceId, String label) {
     db.renameDevice(deviceId, label);
@@ -244,8 +498,12 @@ class SyncService extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool _stopping = false;
+
   Future<void> stop() async {
+    _stopping = true;
     _expiry?.cancel();
+    _inFlight.clear();
     await _stopServer();
   }
 

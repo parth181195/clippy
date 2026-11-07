@@ -83,8 +83,17 @@ class RawClient {
     socket.add([for (var i = 0; i < payload.length; i++) payload[i] ^ mask[i % 4]]);
   }
 
-  void pause() => _sub.pause();
-  void resume() => _sub.resume();
+  /// Idempotent: pauses are counted, and timers drifting under load would
+  /// otherwise leave the reader paused for good.
+  void pause() {
+    if (!_sub.isPaused) _sub.pause();
+  }
+
+  void resume() {
+    while (_sub.isPaused) {
+      _sub.resume();
+    }
+  }
 }
 
 void main() {

@@ -70,6 +70,9 @@ class Session {
 
   bool get keyed => _psk != null;
 
+  /// What dart:io read as the close code (null while open).
+  int? get closeCode => _ws.closeCode;
+
   /// Bytes the peer sent before proving a key.
   int get bytesBeforeKey => _guard.bytesBeforeKey;
 
