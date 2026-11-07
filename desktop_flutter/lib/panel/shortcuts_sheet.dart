@@ -15,7 +15,11 @@ class ShortcutsSheet extends StatefulWidget {
     required this.panelChord,
     required this.pasteLastChord,
     this.screenshotChord = '',
+    this.vertical = false,
   });
+
+  /// Docked: one scrolling column of the six groups (plan 8 Call 5).
+  final bool vertical;
 
   final PanelModel model;
   final String panelChord;
@@ -111,9 +115,70 @@ class _ShortcutsSheetState extends State<ShortcutsSheet> {
     ),
   ];
 
+  Widget _group(ClippyColors c, String head, List<(String, String)> rows) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(height: 24, child: Text(head, style: ClippyText.sans(12, color: c.ink(c.t3)))),
+          for (final (label, key) in rows)
+            Container(
+              height: 26,
+              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.ink(0.08)))),
+              child: Row(children: [
+                Expanded(
+                  child: Text(label,
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: ClippyText.sans(13, color: c.ink(c.t2))),
+                ),
+                const SizedBox(width: 12),
+                Text(key, style: ClippyText.sans(13, color: c.fg)),
+              ]),
+            ),
+        ],
+      );
+
   @override
   Widget build(BuildContext context) {
     final c = ClippyColors.of(context);
+    final title = Text('Keyboard shortcuts', style: ClippyText.sans(18, weight: FontWeight.w600, color: c.fg));
+    final intro = Text('Typing always searches. Every other action uses a chord.',
+        style: ClippyText.sans(12, color: c.ink(c.t3)));
+    final close = Text('Esc to close', style: ClippyText.sans(12, color: c.ink(c.t3)));
+    final body = widget.vertical
+        ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+              title,
+              const Spacer(),
+              close,
+            ]),
+            const SizedBox(height: 4),
+            intro,
+            const SizedBox(height: 10),
+            Expanded(
+              child: ListView(children: [
+                for (final (i, (head, rows)) in _groups.indexed) ...[
+                  if (i > 0) const SizedBox(height: 14),
+                  _group(c, head, rows),
+                ],
+              ]),
+            ),
+          ])
+        : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+              title,
+              const SizedBox(width: 14),
+              intro,
+              const Spacer(),
+              close,
+            ]),
+            const SizedBox(height: 14),
+            Expanded(
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                for (final (i, (head, rows)) in _groups.indexed) ...[
+                  if (i > 0) const SizedBox(width: 32),
+                  Expanded(child: _group(c, head, rows)),
+                ],
+              ]),
+            ),
+          ]);
     return Focus(
       focusNode: _focus,
       onKeyEvent: _onKey,
@@ -121,90 +186,8 @@ class _ShortcutsSheetState extends State<ShortcutsSheet> {
         onTap: model.closeOverlay,
         child: Container(
           color: c.pop,
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  Text(
-                    'Keyboard shortcuts',
-                    style: ClippyText.sans(
-                      18,
-                      weight: FontWeight.w600,
-                      color: c.fg,
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Text(
-                    'Typing always searches. Every other action uses a chord.',
-                    style: ClippyText.sans(12, color: c.ink(c.t3)),
-                  ),
-                  const Spacer(),
-                  Text(
-                    'Esc to close',
-                    style: ClippyText.sans(12, color: c.ink(c.t3)),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Expanded(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    for (final (i, (head, rows)) in _groups.indexed) ...[
-                      if (i > 0) const SizedBox(width: 32),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            SizedBox(
-                              height: 24,
-                              child: Text(
-                                head,
-                                style: ClippyText.sans(12, color: c.ink(c.t3)),
-                              ),
-                            ),
-                            for (final (label, key) in rows)
-                              Container(
-                                height: 26,
-                                decoration: BoxDecoration(
-                                  border: Border(
-                                    bottom: BorderSide(color: c.ink(0.08)),
-                                  ),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        label,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: ClippyText.sans(
-                                          13,
-                                          color: c.ink(c.t2),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Text(
-                                      key,
-                                      style: ClippyText.sans(13, color: c.fg),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
+          padding: EdgeInsets.symmetric(horizontal: widget.vertical ? 16 : 24, vertical: 16),
+          child: body,
         ),
       ),
     );

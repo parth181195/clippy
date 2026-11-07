@@ -14,8 +14,12 @@ import 'otp.dart';
 /// (Alt+↑/↓), delete (Del, then Del or Enter). The list re-reads the store
 /// after every change (P09-39).
 class ManageView extends StatefulWidget {
-  const ManageView({super.key, required this.controller});
+  const ManageView({super.key, required this.controller, this.vertical = false});
   final CodesController controller;
+
+  /// Docked: the list fills the column, its commands wrapped above it (plan 8
+  /// Call 5).
+  final bool vertical;
 
   @override
   State<ManageView> createState() => _ManageViewState();
@@ -235,29 +239,91 @@ class _ManageViewState extends State<ManageView> {
               : confirming == null
                   ? null
                   : 'Delete ${confirming.issuer}? Press Del or Enter again.';
+          final title = Text('Manage codes',
+              maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: ClippyText.sans(14, weight: FontWeight.w600, color: c.fg));
+          final count = Text('${l.length} ${l.length == 1 ? 'code' : 'codes'}',
+              style: ClippyText.sans(12, tabular: true, color: c.ink(c.t3)));
+          // Add and Import are buttons; the rest say which key does what.
+          final commands = <(String, String, VoidCallback?)>[
+            ('Add', 'Ctrl Shift A', () => _open(PanelScreen.codesAdd)),
+            ('Import', 'Ctrl Shift O', () => _open(PanelScreen.codesImport)),
+            ('Rename', 'F2', null),
+            ('Pin', 'Ctrl Shift P', null),
+            ('Move', 'Alt ↑↓', null),
+            ('Delete', 'Del', null),
+            ('Back', 'Esc', null),
+          ];
+          final list = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (banner != null)
+              Container(
+                height: 34,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                alignment: Alignment.centerLeft,
+                color: c.ink(0.06),
+                child: Text(banner,
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: ClippyText.sans(13, color: c.warnt)),
+              ),
+            Expanded(
+              child: l.isEmpty
+                  ? Center(child: Text('No codes', style: ClippyText.sans(13, color: c.ink(c.t3))))
+                  : ListView.builder(
+                      controller: _scroll,
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      itemExtent: _rowHeight,
+                      itemCount: l.length,
+                      itemBuilder: (context, n) => _row(c, l[n], n == i),
+                    ),
+            ),
+          ]);
+          if (widget.vertical) {
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Container(
+                padding: const EdgeInsets.fromLTRB(16, 12, 12, 10),
+                decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.ink(c.hl)))),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+                    Flexible(child: title),
+                    const SizedBox(width: 10),
+                    count,
+                  ]),
+                  const SizedBox(height: 8),
+                  Wrap(spacing: 6, runSpacing: 2, children: [
+                    for (final (label, keys, tap) in commands)
+                      Pressable(
+                        onPressed: tap ?? () {},
+                        builder: (context, hover) => Container(
+                          height: 22,
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          decoration: BoxDecoration(
+                              color: hover && tap != null ? c.ink(0.06) : null, borderRadius: BorderRadius.circular(4)),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            Text(label,
+                                style: ClippyText.sans(12,
+                                    weight: tap != null ? FontWeight.w500 : FontWeight.w400,
+                                    color: tap != null ? c.fg : c.ink(c.t2))),
+                            const SizedBox(width: 6),
+                            Text(keys, style: ClippyText.sans(11, color: c.ink(c.t3))),
+                          ]),
+                        ),
+                      ),
+                  ]),
+                ]),
+              ),
+              Expanded(child: list),
+            ]);
+          }
           return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Container(
               width: 220,
               padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
               decoration: BoxDecoration(border: Border(right: BorderSide(color: c.ink(c.hl)))),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Manage codes',
-                    maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: ClippyText.sans(14, weight: FontWeight.w600, color: c.fg)),
+                title,
                 const SizedBox(height: 4),
-                Text('${l.length} ${l.length == 1 ? 'code' : 'codes'}',
-                    style: ClippyText.sans(12, tabular: true, color: c.ink(c.t3))),
+                count,
                 const SizedBox(height: 12),
-                // Add and Import are buttons; the rest say which key does what.
-                for (final (label, keys, tap) in <(String, String, VoidCallback?)>[
-                  ('Add', 'Ctrl Shift A', () => _open(PanelScreen.codesAdd)),
-                  ('Import', 'Ctrl Shift O', () => _open(PanelScreen.codesImport)),
-                  ('Rename', 'F2', null),
-                  ('Pin', 'Ctrl Shift P', null),
-                  ('Move', 'Alt ↑↓', null),
-                  ('Delete', 'Del', null),
-                  ('Back', 'Esc', null),
-                ])
+                for (final (label, keys, tap) in commands)
                   Pressable(
                     onPressed: tap ?? () {},
                     builder: (context, hover) => Container(
@@ -283,30 +349,7 @@ class _ManageViewState extends State<ManageView> {
                   ),
               ]),
             ),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                if (banner != null)
-                  Container(
-                    height: 34,
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    alignment: Alignment.centerLeft,
-                    color: c.ink(0.06),
-                    child: Text(banner,
-                        maxLines: 1, overflow: TextOverflow.ellipsis, style: ClippyText.sans(13, color: c.warnt)),
-                  ),
-                Expanded(
-                  child: l.isEmpty
-                      ? Center(child: Text('No codes', style: ClippyText.sans(13, color: c.ink(c.t3))))
-                      : ListView.builder(
-                          controller: _scroll,
-                          padding: const EdgeInsets.symmetric(vertical: 6),
-                          itemExtent: _rowHeight,
-                          itemCount: l.length,
-                          itemBuilder: (context, n) => _row(c, l[n], n == i),
-                        ),
-                ),
-              ]),
-            ),
+            Expanded(child: list),
           ]);
         },
       ),

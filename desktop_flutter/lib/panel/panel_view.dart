@@ -308,7 +308,7 @@ class PanelViewState extends State<PanelView> {
                     readOnly: editing || colour || m.isCodesScreen || m.view == PanelScreen.pair,
                     vertical: vertical,
                     incognito: _paused),
-                if (_paused && !editing) IncognitoBanner(incognito: widget.incognito!),
+                if (_paused && !editing) IncognitoBanner(incognito: widget.incognito!, vertical: vertical),
                 Expanded(
                   child: editing
                       ? EditView(
@@ -316,13 +316,14 @@ class PanelViewState extends State<PanelView> {
                           model: m,
                           db: widget.db,
                           pasteNew: (id) => widget.on.paste(id, PasteMode.normal),
+                          vertical: vertical,
                         )
                       : m.view == PanelScreen.codesAdd && widget.codes != null
                           ? AddCodeView(controller: widget.codes!)
                           : m.view == PanelScreen.codesImport && widget.codes != null
-                          ? ImportView(controller: widget.codes!)
+                          ? ImportView(controller: widget.codes!, downloads: widget.codes!.downloads)
                           : m.view == PanelScreen.codesManage && widget.codes != null
-                          ? ManageView(controller: widget.codes!)
+                          ? ManageView(controller: widget.codes!, vertical: vertical)
                           : m.view == PanelScreen.pair && widget.sync != null
                           ? PairView(
                               model: m,
@@ -335,9 +336,10 @@ class PanelViewState extends State<PanelView> {
                                 m.openSettings();
                               })
                           : inCodes
-                          ? CodesView(controller: widget.codes!)
+                          ? CodesView(controller: widget.codes!, vertical: vertical)
                           : colourClip != null
-                          ? ColourDetail(key: ValueKey(colourClip.id), model: m, clip: colourClip, on: widget.on)
+                          ? ColourDetail(
+                              key: ValueKey(colourClip.id), model: m, clip: colourClip, on: widget.on, vertical: vertical)
                           : _withTransfers(
                               box,
                               vertical,
@@ -348,7 +350,7 @@ class PanelViewState extends State<PanelView> {
                 if (inCodes && !editing)
                   CodesFooter(controller: widget.codes!)
                 else if (m.multi && !editing)
-                  MultiFooter(model: m, on: widget.on)
+                  MultiFooter(model: m, on: widget.on, vertical: vertical)
                 else
                   Footer(
                       model: m,
@@ -388,14 +390,29 @@ class PanelViewState extends State<PanelView> {
               ],
               if (overlay is Palette)
                 Positioned.fill(child: PaletteView(model: m, db: widget.db, on: widget.on, clipId: overlay.clipId)),
-              if (overlay is Tip) Positioned(left: 12, top: 58, child: OnboardingTip(model: m, step: overlay.step)),
+              // Docked, under the two 44 h header rows and across the column
+              // (plan 8 Call 5); in the strip, under the search row (X§3.11).
+              if (overlay is Tip)
+                vertical
+                    ? Positioned(
+                        key: const ValueKey('onboarding-tip'),
+                        left: 16,
+                        right: 16,
+                        top: 106,
+                        child: OnboardingTip(model: m, step: overlay.step, width: null))
+                    : Positioned(
+                        key: const ValueKey('onboarding-tip'),
+                        left: 12,
+                        top: 58,
+                        child: OnboardingTip(model: m, step: overlay.step)),
               if (overlay is Sheet)
                 Positioned.fill(
                   child: ShortcutsSheet(
                       model: m,
                       panelChord: widget.panelChord,
                       pasteLastChord: widget.pasteLastChord,
-                      screenshotChord: widget.screenshotChord),
+                      screenshotChord: widget.screenshotChord,
+                      vertical: vertical),
                 ),
               if (m.toast case final toast?)
                 vertical

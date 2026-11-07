@@ -14,10 +14,14 @@ import 'panel_model.dart';
 /// four formats (1–4 copy), the shades, contrast on black and white, and
 /// Copy as. Esc goes back to the clips; Enter pastes the colour clip.
 class ColourDetail extends StatefulWidget {
-  const ColourDetail({super.key, required this.model, required this.clip, required this.on});
+  const ColourDetail({super.key, required this.model, required this.clip, required this.on, this.vertical = false});
   final PanelModel model;
   final ClipSummary clip;
   final PanelCallbacks on;
+
+  /// Docked: the four parts stack and scroll down the column, the swatch
+  /// across it (plan 8 Call 5).
+  final bool vertical;
 
   @override
   State<ColourDetail> createState() => _ColourDetailState();
@@ -124,127 +128,134 @@ class _ColourDetailState extends State<ColourDetail> {
       );
     }
 
+    final vertical = widget.vertical;
+    // 1. The swatch, with the HEX and where it came from (P07-01).
+    final swatch = Container(
+      key: const ValueKey('colour-swatch'),
+      width: vertical ? double.infinity : 220,
+      height: vertical ? 140 : 256,
+      padding: const EdgeInsets.all(14),
+      alignment: Alignment.bottomLeft,
+      decoration: BoxDecoration(color: colour, borderRadius: BorderRadius.circular(4)),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(f.hex, style: ClippyText.mono(18, weight: FontWeight.w600, color: onSwatch)),
+        Text([if (source != null) 'from $source', when].join(' · '),
+            style: ClippyText.sans(12, color: onSwatch.withValues(alpha: 0.72))),
+      ]),
+    );
+    // 2. Formats.
+    final formatList = SizedBox(
+      width: vertical ? null : 320,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        label('Formats · press 1–4 to copy'),
+        for (final (i, (name, value)) in formats.indexed)
+          Pressable(
+            key: ValueKey('format-$name'),
+            onPressed: () {
+              setState(() => _row = i);
+              _copy(name, value);
+            },
+            builder: (context, hover) => Container(
+              height: 40,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                color: i == _row ? c.ink(c.sf) : (hover ? c.ink(0.04) : null),
+                borderRadius: BorderRadius.circular(4),
+                border: Border.all(color: i == _row ? c.sel : const Color(0x00000000)),
+              ),
+              child: Row(children: [
+                SizedBox(width: 12, child: Text('${i + 1}', style: ClippyText.sans(12, color: c.ink(c.t3)))),
+                const SizedBox(width: 12),
+                SizedBox(width: 56, child: Text(name, style: ClippyText.sans(12, color: c.ink(c.t3)))),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: ClippyText.mono(14, color: i == _row ? c.fg : c.ink(c.t2))),
+                ),
+              ]),
+            ),
+          ),
+      ]),
+    );
+    // 3. Shades and contrast.
+    final shadesAndContrast = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      label('Shades', height: 18),
+      const SizedBox(height: 6),
+      Row(children: [
+        for (final (i, s) in shades(colour).indexed) ...[
+          if (i > 0) const SizedBox(width: 4),
+          Pressable(
+            key: ValueKey('shade-${hexOf(s.colour)}'),
+            onPressed: () => _copy('HEX', hexOf(s.colour)),
+            builder: (context, hover) => Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(color: s.colour, borderRadius: BorderRadius.circular(4)),
+              foregroundDecoration: s.self
+                  ? BoxDecoration(
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: c.sel, strokeAlign: BorderSide.strokeAlignOutside + 2))
+                  : null,
+            ),
+          ),
+        ],
+      ]),
+      const SizedBox(height: 12),
+      label('Contrast', height: 18),
+      const SizedBox(height: 6),
+      Row(children: [
+        tile('On black', const Color(0xFF000000), const Color(0xFFECECF1)),
+        const SizedBox(width: 8),
+        tile('On white', const Color(0xFFFFFFFF), const Color(0xFF222222)),
+      ]),
+    ]);
+    // 4. Copy as, then Pick another (P07-07).
+    final copyAsList = SizedBox(
+      width: vertical ? null : 360,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        label('Copy as', height: 18),
+        for (final (name, value) in copyAs(colour))
+          Pressable(
+            onPressed: () => _copy(name, value),
+            builder: (context, hover) => SizedBox(
+              height: 34,
+              child: Row(children: [
+                SizedBox(width: 64, child: Text(name, style: ClippyText.sans(12, color: c.ink(c.t3)))),
+                Expanded(
+                  child: Text(value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: ClippyText.mono(13, color: hover ? c.fg : c.ink(c.t2))),
+                ),
+              ]),
+            ),
+          ),
+        if (widget.on.pickColour case final pick?) ...[
+          const SizedBox(height: 8),
+          TextBtn('Pick another', onPressed: pick),
+        ],
+      ]),
+    );
+    final parts = [swatch, formatList, shadesAndContrast, copyAsList];
     return Focus(
       focusNode: _focus,
       onKeyEvent: _onKey,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          // 1. The swatch, with the HEX and where it came from (P07-01).
-          Container(
-            key: const ValueKey('colour-swatch'),
-            width: 220,
-            height: 256,
-            padding: const EdgeInsets.all(14),
-            alignment: Alignment.bottomLeft,
-            decoration: BoxDecoration(color: colour, borderRadius: BorderRadius.circular(4)),
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(f.hex, style: ClippyText.mono(18, weight: FontWeight.w600, color: onSwatch)),
-              Text([if (source != null) 'from $source', when].join(' · '),
-                  style: ClippyText.sans(12, color: onSwatch.withValues(alpha: 0.72))),
-            ]),
-          ),
-          const SizedBox(width: 32),
-          // 2. Formats.
-          SizedBox(
-            width: 320,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              label('Formats · press 1–4 to copy'),
-              for (final (i, (name, value)) in formats.indexed)
-                Pressable(
-                  key: ValueKey('format-$name'),
-                  onPressed: () {
-                    setState(() => _row = i);
-                    _copy(name, value);
-                  },
-                  builder: (context, hover) => Container(
-                    height: 40,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    decoration: BoxDecoration(
-                      color: i == _row ? c.ink(c.sf) : (hover ? c.ink(0.04) : null),
-                      borderRadius: BorderRadius.circular(4),
-                      border: Border.all(color: i == _row ? c.sel : const Color(0x00000000)),
-                    ),
-                    child: Row(children: [
-                      SizedBox(width: 12, child: Text('${i + 1}', style: ClippyText.sans(12, color: c.ink(c.t3)))),
-                      const SizedBox(width: 12),
-                      SizedBox(width: 56, child: Text(name, style: ClippyText.sans(12, color: c.ink(c.t3)))),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(value,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: ClippyText.mono(14, color: i == _row ? c.fg : c.ink(c.t2))),
-                      ),
-                    ]),
-                  ),
-                ),
-            ]),
-          ),
-          const SizedBox(width: 32),
-          // 3. Shades and contrast.
-          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            label('Shades', height: 18),
-            const SizedBox(height: 6),
-            Row(children: [
-              for (final (i, s) in shades(colour).indexed) ...[
-                if (i > 0) const SizedBox(width: 4),
-                Pressable(
-                  key: ValueKey('shade-${hexOf(s.colour)}'),
-                  onPressed: () => _copy('HEX', hexOf(s.colour)),
-                  builder: (context, hover) => Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(color: s.colour, borderRadius: BorderRadius.circular(4)),
-                    foregroundDecoration: s.self
-                        ? BoxDecoration(
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: c.sel, strokeAlign: BorderSide.strokeAlignOutside + 2))
-                        : null,
-                  ),
-                ),
-              ],
-            ]),
-            const SizedBox(height: 12),
-            label('Contrast', height: 18),
-            const SizedBox(height: 6),
-            Row(children: [
-              tile('On black', const Color(0xFF000000), const Color(0xFFECECF1)),
-              const SizedBox(width: 8),
-              tile('On white', const Color(0xFFFFFFFF), const Color(0xFF222222)),
-            ]),
-          ]),
-          const SizedBox(width: 32),
-          // 4. Copy as, then Pick another (P07-07).
-          SizedBox(
-            width: 360,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              label('Copy as', height: 18),
-              for (final (name, value) in copyAs(colour))
-                Pressable(
-                  onPressed: () => _copy(name, value),
-                  builder: (context, hover) => SizedBox(
-                    height: 34,
-                    child: Row(children: [
-                      SizedBox(width: 64, child: Text(name, style: ClippyText.sans(12, color: c.ink(c.t3)))),
-                      Expanded(
-                        child: Text(value,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: ClippyText.mono(13, color: hover ? c.fg : c.ink(c.t2))),
-                      ),
-                    ]),
-                  ),
-                ),
-              if (widget.on.pickColour case final pick?) ...[
-                const SizedBox(height: 8),
-                TextBtn('Pick another', onPressed: pick),
-              ],
-            ]),
-          ),
-        ]),
-      ),
+      child: vertical
+          ? SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                for (final (i, part) in parts.indexed) ...[if (i > 0) const SizedBox(height: 16), part],
+              ]),
+            )
+          : SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                for (final (i, part) in parts.indexed) ...[if (i > 0) const SizedBox(width: 32), part],
+              ]),
+            ),
     );
   }
 }

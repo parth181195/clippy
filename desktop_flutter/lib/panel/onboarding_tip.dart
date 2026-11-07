@@ -14,16 +14,19 @@ const onboardingTips = [
 /// A tip under the header (design extract §3.11). It never takes focus:
 /// typing still searches.
 class OnboardingTip extends StatelessWidget {
-  const OnboardingTip({super.key, required this.model, required this.step});
+  const OnboardingTip({super.key, required this.model, required this.step, this.width = 380});
   final PanelModel model;
   final int step;
+
+  /// 380 in the strip; null fills the column (plan 8 Call 5).
+  final double? width;
 
   @override
   Widget build(BuildContext context) {
     final c = ClippyColors.of(context);
     final (title, body) = onboardingTips[step.clamp(0, 2)];
     return Popover(
-      width: 380,
+      width: width,
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(title, style: ClippyText.sans(14, weight: FontWeight.w600, color: c.fg)),

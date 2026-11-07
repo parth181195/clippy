@@ -192,7 +192,7 @@ Each lands in the milestone named; its plan must include it.
 | Shortcut capture accepts Shift-only chords (Shift+A), as v0.4.2 does; GNOME would then take every capital A | M7 ✓ (plan 7 Task 7: refused, "Add Ctrl, Alt or Super"; changed on purpose) |
 | A clip starting with `-` reaches a custom action's command as an option, as in v0.4.2 | Plan 8 ✓ (Task 3: asks first; changed on purpose) |
 | Auto with a dark OS still asks for the RGBA visual: its memory without translucency (measured within budget) | M7 ✓ (accepted: measured within budget, plan 7 Call 10) |
-| Settings, the sheet, the palette, the editor and empty states have no column (Vertical) design; they keep their strip forms | When designed |
+| Settings, the sheet, the palette, the editor and empty states have no column (Vertical) design; they keep their strip forms | Plan 8 ✓ (Task 5: the sheet, editor, colour detail, tip, multi-select, incognito banner, codes and Manage codes have column forms; Settings, the palette and empty states already fit; `test/panel/column_test.dart` checks every surface at 420 px) |
 
 ## Carried from plan 3's final review
 

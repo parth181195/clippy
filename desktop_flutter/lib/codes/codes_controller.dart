@@ -18,6 +18,7 @@ class CodesController extends ChangeNotifier {
     required this.pasteText,
     this.screenSharing,
     this.focusedAppName,
+    this.downloads,
     int Function()? nowMs,
   }) : _now = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch) {
     codes.addListener(_changed);
@@ -27,6 +28,10 @@ class CodesController extends ChangeNotifier {
 
   final CodesService codes;
   final PanelModel model;
+
+  /// Where Ente import offers recent exports from (~/Downloads when null);
+  /// tests point it at a fixture so they never list the real folder.
+  final String? downloads;
   final Settings Function() settings;
 
   /// Pastes text as Clippy's own write and hides the panel (P09-06).

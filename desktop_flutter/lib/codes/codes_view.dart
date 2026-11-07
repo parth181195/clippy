@@ -12,8 +12,11 @@ import 'codes_service.dart';
 /// The Codes segment (P09-01–P09-18): a note bar, then a row of code cards
 /// refreshed every second, or the empty state.
 class CodesView extends StatefulWidget {
-  const CodesView({super.key, required this.controller});
+  const CodesView({super.key, required this.controller, this.vertical = false});
   final CodesController controller;
+
+  /// Docked: full-width rows down the column (plan 8 Call 5).
+  final bool vertical;
 
   @override
   State<CodesView> createState() => _CodesViewState();
@@ -51,7 +54,8 @@ class _CodesViewState extends State<CodesView> {
     final i = v.indexWhere((e) => e.id == id);
     if (i < 0 || !_scroll.hasClients) return;
     final p = _scroll.position;
-    final left = i * (codeCardWidth + 12), right = left + codeCardWidth + 32;
+    final extent = widget.vertical ? codeRowHeight : codeCardWidth;
+    final left = i * (extent + 12), right = left + extent + 32;
     var to = p.pixels;
     if (left < to) {
       to = left;
@@ -73,29 +77,42 @@ class _CodesViewState extends State<CodesView> {
           if (mounted) _reveal(visible, sel);
         });
         final nows = {for (final n in k.codes.now(k.nowMs())) n.id: n};
-        final note = Container(
-          height: 32,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.ink(c.hl)))),
-          child: Row(children: [
-            if (k.sharing) ...[
-              const StateDot(DotState.warn),
-              const SizedBox(width: 8),
-              Text('Masked: screen sharing', style: ClippyText.sans(12, color: c.warnt)),
-              const SizedBox(width: 12),
-            ],
-            Expanded(
-              child: Text('Generated on this computer · never saved to history or sent to your phone',
-                  maxLines: 1, overflow: TextOverflow.ellipsis, style: ClippyText.sans(12, color: c.ink(c.t3))),
-            ),
-            if (k.total > 0)
-              TextBtn('Manage', keys: 'Ctrl Shift E', height: 24,
-                  onPressed: () => k.model.openCodesScreen(PanelScreen.codesManage)),
-            if (k.codes.storage.available)
-              TextBtn('Import', keys: 'Ctrl Shift O', height: 24,
-                  onPressed: () => k.model.openCodesScreen(PanelScreen.codesImport)),
-          ]),
-        );
+        final sharing = [
+          const StateDot(DotState.warn),
+          const SizedBox(width: 8),
+          Text('Masked: screen sharing', style: ClippyText.sans(12, color: c.warnt)),
+          const SizedBox(width: 12),
+        ];
+        final about = Text('Generated on this computer · never saved to history or sent to your phone',
+            maxLines: widget.vertical ? 2 : 1,
+            overflow: TextOverflow.ellipsis,
+            style: ClippyText.sans(12, color: c.ink(c.t3)));
+        final buttons = [
+          if (k.total > 0)
+            TextBtn('Manage', keys: 'Ctrl Shift E', height: 24,
+                onPressed: () => k.model.openCodesScreen(PanelScreen.codesManage)),
+          if (k.codes.storage.available)
+            TextBtn('Import', keys: 'Ctrl Shift O', height: 24,
+                onPressed: () => k.model.openCodesScreen(PanelScreen.codesImport)),
+        ];
+        final border = BoxDecoration(border: Border(bottom: BorderSide(color: c.ink(c.hl))));
+        // Docked, the note takes its own lines and the buttons go under it.
+        final note = widget.vertical
+            ? Container(
+                padding: const EdgeInsets.fromLTRB(16, 8, 10, 6),
+                decoration: border,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  about,
+                  const SizedBox(height: 4),
+                  Row(children: [if (k.sharing) ...sharing, const Spacer(), ...buttons]),
+                ]),
+              )
+            : Container(
+                height: 32,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                decoration: border,
+                child: Row(children: [if (k.sharing) ...sharing, Expanded(child: about), ...buttons]),
+              );
         if (k.total == 0) {
           return Column(children: [note, Expanded(child: _empty(c))]);
         }
@@ -107,10 +124,13 @@ class _CodesViewState extends State<CodesView> {
                     child: Text('No codes match “${k.model.query}”', style: ClippyText.sans(14, color: c.ink(c.t2))))
                 : ListView.separated(
                     controller: _scroll,
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                    scrollDirection: widget.vertical ? Axis.vertical : Axis.horizontal,
+                    padding: widget.vertical
+                        ? const EdgeInsets.fromLTRB(12, 10, 12, 10)
+                        : const EdgeInsets.fromLTRB(16, 12, 16, 12),
                     itemCount: visible.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 12),
+                    separatorBuilder: (_, _) =>
+                        widget.vertical ? const SizedBox(height: 12) : const SizedBox(width: 12),
                     itemBuilder: (context, i) {
                       final e = visible[i];
                       return Align(
@@ -126,6 +146,7 @@ class _CodesViewState extends State<CodesView> {
                           status: k.statusOf(e.id),
                           onTap: () => k.select(e.id),
                           onNext: e.id == sel ? k.hotpNext : null,
+                          wide: widget.vertical,
                         ),
                       );
                     },

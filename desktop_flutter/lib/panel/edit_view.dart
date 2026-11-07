@@ -25,10 +25,13 @@ class _CancelIntent extends Intent {
 /// the original stays in history. The draft lives in the model, so it
 /// survives the panel hiding (plan 2a Call 17).
 class EditView extends StatefulWidget {
-  const EditView({super.key, required this.model, required this.db, required this.pasteNew});
+  const EditView({super.key, required this.model, required this.db, required this.pasteNew, this.vertical = false});
 
   final PanelModel model;
   final ClippyDb db;
+
+  /// Docked: the counts get their own line above the buttons (plan 8 Call 5).
+  final bool vertical;
 
   /// Save & paste pastes the new copy, not the original (Call 12, P05-05).
   final void Function(int id) pasteNew;
@@ -128,6 +131,17 @@ class _EditViewState extends State<EditView> {
         onChanged: m.setDraft,
       ),
     );
+    final counts = Text('$lines ${lines == 1 ? 'line' : 'lines'} · ${value.characters.length} characters',
+        style: ClippyText.sans(12, tabular: true, color: c.ink(c.t3)));
+    final buttons = [
+      const Spacer(),
+      TextBtn('Cancel', keys: 'Esc', onPressed: m.endEdit),
+      const SizedBox(width: 4),
+      TextBtn('Save', keys: 'Ctrl S', onPressed: _loaded ? () => _save(paste: false) : null),
+      const SizedBox(width: 8),
+      PrimaryBtn(_loaded ? 'Save & paste' : 'Loading…',
+          keys: 'Ctrl ↵', onPressed: _loaded ? () => _save(paste: true) : null),
+    ];
     return Shortcuts(
       shortcuts: const {
         SingleActivator(LogicalKeyboardKey.keyS, control: true, includeRepeats: false): _SaveIntent(paste: false),
@@ -144,29 +158,25 @@ class _EditViewState extends State<EditView> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
               if (mark != null) ...[AppTile(mark: mark, size: 14), const SizedBox(width: 8)],
-              Text(
-                "${clip == null ? '' : relativeTime(clip.createdAt, m.now())} · "
-                "you're editing a copy, and the original stays in history",
-                style: ClippyText.sans(12, color: c.ink(c.t3)),
+              Flexible(
+                child: Text(
+                  "${clip == null ? '' : relativeTime(clip.createdAt, m.now())} · "
+                  "you're editing a copy, and the original stays in history",
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: ClippyText.sans(12, color: c.ink(c.t3)),
+                ),
               ),
             ]),
             const SizedBox(height: 12),
             Flexible(child: editor),
             const SizedBox(height: 12),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 960),
-              child: Row(children: [
-                Text('$lines ${lines == 1 ? 'line' : 'lines'} · ${value.characters.length} characters',
-                    style: ClippyText.sans(12, tabular: true, color: c.ink(c.t3))),
-                const Spacer(),
-                TextBtn('Cancel', keys: 'Esc', onPressed: m.endEdit),
-                const SizedBox(width: 4),
-                TextBtn('Save', keys: 'Ctrl S', onPressed: _loaded ? () => _save(paste: false) : null),
-                const SizedBox(width: 8),
-                PrimaryBtn(_loaded ? 'Save & paste' : 'Loading…',
-                    keys: 'Ctrl ↵', onPressed: _loaded ? () => _save(paste: true) : null),
-              ]),
-            ),
+            if (widget.vertical) ...[counts, const SizedBox(height: 8), Row(children: buttons)]
+            else
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 960),
+                child: Row(children: [counts, ...buttons]),
+              ),
           ]),
         ),
       ),
