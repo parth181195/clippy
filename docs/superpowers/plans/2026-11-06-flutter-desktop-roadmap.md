@@ -14,13 +14,13 @@ Each milestone gets its own plan, written when the one before it lands, so it ca
 | # | Milestone | Ships | Needs |
 |---|---|---|---|
 | M0 | **Mockups** in Claude Design, from the brief | Approved frames for every surface | Owner review |
-| M1 | **Foundation**: [plan 1](2026-11-06-flutter-desktop-01-foundation.md) | Capture into the existing DB, the D-Bus contract, the panel on the pointer's monitor, a bare strip, paste, and the memory gate | — |
-| M2a | **The panel, v2** | Cards with the stage, search with type tokens, favourites/pins/delete, paste modes, edit before paste, multi-select, the Ctrl+K palette and right-click menu (running custom actions), footer, toasts, empty states, onboarding tips, shortcuts sheet. Colour detail is M3 | M0 (Panel v2), M1 |
-| M2b | **Layouts, themes and Settings** | Mosaic, Sectioned, Spotlight and Vertical; themes, accent, density, position, translucency; Settings (designed by Claude in v2's style), Shortcuts with GNOME binding upkeep, editing custom actions | M2a |
-| M3 | **Privacy, colour, links, sound** | Incognito, exclusions UI, masked secrets, screen-share, colour detail and picker, link previews, sound and notifications | M2 |
-| M4 | **Two-factor codes** | Every 2FA capability, safeStorage-compatible secrets, Ente import | M2 |
-| M5 | **Pairing, sync, file transfer** | Wire-compatible sync with phone 0.3.1 and `mobile/` 0.4.0, visible delivery failure, secrets never sync | M2 |
-| M6 | **Screenshot tool** | Capture → pen/highlighter → copy or save (spec §7) | M2 |
+| M1 | **Foundation**: [plan 1](2026-11-06-flutter-desktop-01-foundation.md) ✓ | Capture into the existing DB, the D-Bus contract, the panel on the pointer's monitor, a bare strip, paste, and the memory gate | — |
+| M2a | **The panel, v2**: [plan](2026-11-06-flutter-desktop-02a-panel.md) ✓ | Cards with the stage, search with type tokens, favourites/pins/delete, paste modes, edit before paste, multi-select, the Ctrl+K palette and right-click menu (running custom actions), footer, toasts, empty states, onboarding tips, shortcuts sheet. Colour detail is M3 | M0 (Panel v2), M1 |
+| M2b | **Layouts, themes and Settings**: [plan](2026-11-06-flutter-desktop-02b-layouts-settings.md) ✓ | Mosaic, Sectioned, Spotlight and Vertical; themes, accent, density, position, translucency; Settings (designed by Claude in v2's style), Shortcuts with GNOME binding upkeep, editing custom actions | M2a |
+| M3 | **Privacy, colour, links, sound**: [plan](2026-11-07-flutter-desktop-03-privacy-colour-links.md) ✓ | Incognito, exclusions UI, masked secrets, screen-share, colour detail and picker, link previews, sound and notifications | M2 |
+| M4 | **Two-factor codes**: [plan](2026-11-07-flutter-desktop-04-two-factor-codes.md) ✓ | Every 2FA capability, safeStorage-compatible secrets, Ente import | M2 |
+| M5 | **Pairing, sync, file transfer**: [plan](2026-11-07-flutter-desktop-05-pairing-sync.md) ✓ | Wire-compatible sync with phone 0.3.1 and `mobile/` 0.4.0, visible delivery failure, secrets never sync | M2 |
+| M6 | **Screenshot tool**: [plan](2026-11-07-flutter-desktop-06-screenshot.md) ✓ | Capture → pen/highlighter → copy or save (spec §7) | M2 |
 | M7 | **Housekeeping and ship 0.5** | Extension upkeep, autostart, update check, crash reports, About, packaging as `clippy` 0.5.0, the upgrade test, the 24 h soak | M1–M6 |
 | 0.6 | **Windows** | The `W` rows, with a real PC or VM | 0.5 |
 
@@ -136,6 +136,7 @@ The inventory found four places where spec §4.1 describes more than v0.4.2 does
 
 ## Packaging notes for M7
 
+- **Screenshots (M6):** Recommends `xdg-desktop-portal-gnome` (GNOME's picker; without a portal, Take screenshot says "Screenshots need the desktop portal"). The extension is 0.5.0 (Introspect for the menu item); M7's extension upkeep installs it. The 24 h soak's 50 screenshots run as `CLIPPY_MEM_SHOTS` (tool/mem/run.sh `--shots`) with longer rests.
 - **Sync (M5):** `libsodium23` serves sync too (secretbox, ed25519); `avahi-daemon` is a Recommends: without it phones still connect by the QR's address.
 - **Native libraries loaded at run time (M4):** `libsodium23` (Ente import's Argon2id and XChaCha20-Poly1305 secretstream) and `libssl3` (`libcrypto.so.3`, safeStorage's AES-128-CBC) go in the package's Depends. Codes also need a Secret Service (gnome-keyring, or KWallet 6 serving it): a Recommends. Without one, codes say "No system keyring".
 
@@ -143,9 +144,9 @@ The inventory found four places where spec §4.1 describes more than v0.4.2 does
 
 Spec §5.1 promises the same extension and contract for 0.4.x and 0.5. Each addition below has to keep that true.
 
-- **M6 adds `io.clippy.App.TakeScreenshot()`** for the top-bar menu's "Take screenshot…".
-  - **Effect on old apps:** Electron 0.4.x answers UnknownMethod, so the extension shows the item only when the app's introspection lists the method.
-  - **Effect on tests:** plan 1's "exactly the v0.4.2 methods" test gains this name in M6.
+- **M6 adds `io.clippy.App.TakeScreenshot()`** for the top-bar menu's "Take screenshot…". ✓ Landed (plan 6 Task 7); no `CaptureArea` (Task 8 not built).
+  - **Effect on old apps:** Electron 0.4.x answers UnknownMethod, so the extension shows the item only when the app's introspection lists the method (Introspect on each menu open and with the status check; `make -C extension test`).
+  - **Effect on tests:** plan 1's "exactly the v0.4.2 methods" test, and `tool/it/dbus.sh`'s method list, gained this name in M6.
 
 ## Carried from plan 1's final review (deferred minors)
 
@@ -159,7 +160,7 @@ Each lands in the milestone named; its plan must include it.
 | An image already on the clipboard at launch is never captured (v0.4.2's first poll did) | M2a ✓ (plan 2a Task 1) |
 | Reads queue without limit and have no timeout; an xclip-style INCR owner stalls the queue up to GTK's 30 s | M3 |
 | Ownership is checked once per read, not again before the image read; native readText/readImage should return null while owned | M3 |
-| Screenshots are re-encoded on the GTK main thread and hashed twice in Dart | M6 |
+| Screenshots are re-encoded on the GTK main thread and hashed twice in Dart | M6 ✓ (plan 6 Task 2: a GTask decodes and hashes once; a text read during a 2560×1440 image read answers in 9 ms) |
 | clipboard.sh's native-heap check flakes: after two 2560×1440 reads the `[heap]` keeps 8–9 MB usually and ~20–24 MB sometimes, on plan 1's build too (found in plan 2a, Task 13). Find why `malloc_trim` sometimes keeps it, then tighten the check | M3 |
 | paste.sh's "own write not captured" check can't fail (dedupe keeps the count at 1): paste an image with a different encoder | M2a ✓ (plan 2a Task 1: counts reads instead) |
 | Three wrong comments: clipboard_channel.cc (same-owner re-own), session.sh and the Task 4 note (mutter bridging, unverified) | M2a ✓ (plan 2a Task 1; the ledger note went with plan 1's workspace) |
@@ -185,9 +186,9 @@ Each lands in the milestone named; its plan must include it.
 | Finding | Milestone |
 |---|---|
 | The Mesa legacy gate's slope check compares two single rounds, so one spike on r7 fails it (twice on 2d47fa6; 16 rounds plateau, r16 180). Comparing medians of three rounds would not | Owner's call (measurement rule) |
-| Shortcut capture accepts Shift-only chords (Shift+A), as v0.4.2 does; GNOME would then take every capital A | M7 |
+| Shortcut capture accepts Shift-only chords (Shift+A), as v0.4.2 does; GNOME would then take every capital A | M7 ✓ (plan 7 Task 7: refused, "Add Ctrl, Alt or Super"; changed on purpose) |
 | A clip starting with `-` reaches a custom action's command as an option, as in v0.4.2 | M3 (with exclusions and privacy) |
-| Auto with a dark OS still asks for the RGBA visual: its memory without translucency (measured within budget) | M7 |
+| Auto with a dark OS still asks for the RGBA visual: its memory without translucency (measured within budget) | M7 ✓ (accepted: measured within budget, plan 7 Call 10) |
 | Settings, the sheet, the palette, the editor and empty states have no column (Vertical) design; they keep their strip forms | When designed |
 
 ## Carried from plan 3's final review
@@ -195,17 +196,29 @@ Each lands in the milestone named; its plan must include it.
 | Finding | Milestone |
 |---|---|
 | NVIDIA legacy memory sits at the 260 edge after M3 (about 4 MB of Dart garbage a major GC clears; see tool/mem/README.md) | Owner's call, then a heap profile if needed |
-| Drop isn't supported in the Ente import (needs a plugin); a path, recent Downloads and paste cover it | M7 |
+| Drop isn't supported in the Ente import (needs a plugin); a path, recent Downloads and paste cover it | Not planned for 0.5 (plan 7 Call 10) |
 
 ## Carried from plan 4's final review
 
 | Finding | Milestone |
 |---|---|
-| The duplicate check misses a code added with no issuer (stored as its account or "Unnamed"); v0.4.2 has the same bug | M7 |
+| The duplicate check misses a code added with no issuer (stored as its account or "Unnamed"); v0.4.2 has the same bug | M7 ✓ (plan 7 Task 7: compared as stored) |
 | KeePassXC and a locked-at-login GNOME keyring were proven only against a fake Secret Service | M7 (the upgrade test) |
+
+## Carried from plan 5's final review
+
+Every critical, important and minor finding was fixed (6055db3, e0d308a). What's left:
+
+| Finding | Milestone |
+|---|---|
+| A replayed HELLO for a keyless legacy row (v0.1's) can't be told apart: it sends no nonce. The phone's first HELLO stores its key, and nonces are checked from then on | Accepted (a window until that phone's first connect after upgrading) |
+| The real-phone run: phone 0.3.1 and `mobile/` 0.4.0 against 0.5 on a LAN (the fake phone proves the wire only) | M7 (the upgrade test), the owner |
+| Mesa with a phone paired sits near its 190 MB budget and swings about 15 MB a run | Owner's call (see tool/mem/README.md) |
 
 ## Not planned for 0.5 (ideas)
 
 - **Screenshots captured inside the shell** (plan 6 Tasks 1 and 8): `SelectArea` and `Shell.Screenshot.screenshot_area` in the extension, avoiding the portal's saved file and clipboard copy. It gives up GNOME's window and screen modes, so 0.5 ships the portal route (plan 6, settled question 1).
+
+- **Drag and drop into the Ente import** (needs a plugin): a path, recent Downloads and paste cover it (plan 7 Call 10).
 
 - **From the survey's "later" list:** OCR, paste-next stack, time-based retention, encryption at rest, sound off by default, the Flathub name clash.

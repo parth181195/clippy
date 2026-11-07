@@ -15,3 +15,17 @@ the same fake phone in a private network. Every difference is one of plan 5's Ca
 | 8 a code waits | the paired phone's PSK is replaced by the code's | it reconnects as itself | Call 5 |
 | 9 THEME | the host's fixed `dark` / `#FF6B6B` | the resolved theme (`light` in the isolated session) and no accent for Bone | Call 9 |
 | 10 mDNS | bonjour-service, `version=0.4.2` | Avahi (`_clippy._tcp`), `version=0.5.0` | Call 1 |
+
+## After plan 5's final review (not in the transcript; tested in `test/sync/`)
+
+The fix pass (6055db3, e0d308a) changed behaviour the fake phone's steps don't provoke. The v0.4.2 column is what
+the review found in its code, or "not measured":
+
+| Case | v0.4.2 | 0.5 | Why | Test |
+|---|---|---|---|---|
+| A request that isn't an upgrade, or an odd one | `ws` behind Node's HTTP server (not measured) | 404 for a plain request, 400 for anything odd; at most 8 KiB of head, within 10 s of connecting | review C1 | `server_test.dart` "before the upgrade" |
+| Many silent connections from one host | not measured | 4 waiting per host, 32 in all; the 5th from a host gets 503 | review C1, M1 | the same |
+| The phone back on a new socket before the old one times out | not measured | the newer replaces the older: its in-flight sends go to the outbox ahead of the new drain | review I1 | `delivery_test.dart` "a quick reconnect" |
+| A recorded HELLO sent again | accepted: nothing remembers nonces (the review) | closed with 1008; the real session stays | review I2 | `delivery_test.dart` "a replayed HELLO" |
+| A file whose phone goes mid-way | not measured | back in the outbox, offered again on reconnect | review M3, Call 7 | `transfers_test.dart` "offered again" |
+| An incoming clip whose `from` names another phone | stored as from the phone `from` names (the review) | stored as from the session's phone | review M9 | `clipboard_sync_test.dart` "incoming" |

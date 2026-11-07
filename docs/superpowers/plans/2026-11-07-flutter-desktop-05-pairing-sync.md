@@ -959,3 +959,45 @@ Plan 3's Global Constraints apply unchanged, plus:
 - PX-23 (Devices);
 - PX-40 (the accent pushed to the phone);
 - PX-52 and PX-53 (the switches and their reads).
+
+## Rulings made while building (from the ledger)
+
+- Task 2: Ruling: the steps live in tool/it/sync_driver.py (Python, run with -I) behind tool/it/sync.sh, and it seeds the DB itself with sqlite3 after the host made the schema; no seed_sync_db.dart — cost if wrong: none, the same rows.
+- Task 2: Ruling: tool/it/fake-avahi.js moves to Task 5, with the Avahi advertiser it fakes; the Electron host records bonjour's publish instead of sending it (the namespace has only lo).
+- Task 2: Found in v0.4.2: a stranger holding a used QR's PSK makes v0.4.2 "heal" the paired phone's row (one with a 32-byte pubkey) to the stranger's id before refusing its signature. Flutter heals only keyless legacy rows; step 8 checks the row stays.
+- Task 2: The v0.4.2 baseline (tool/it/fixtures/sync-electron-v0.4.2.txt): secrets sync; refusals (bad signature, skew) leave the socket open; no signature with a stored key is accepted; a paired phone reconnecting while a code waits loses its PSK to the code's; a damaged inbound file is silent; os is empty at pairing.
+- Task 3: Ruling: the v0.4.2 fixture rows are written in the tests with v0.4.2's own statements on the same file (sqlite3), not a binary fixture DB; deletePairing also drops that phone's outbox rows (v0.4.2 left them to the 24 h purge) — cost if wrong: none.
+- Task 4: Ruling: backpressure is measured where the socket takes bytes (GuardedSocket counts what Socket.addStream pulls, which it does only as the OS accepts them), not with a StreamController bound by addStream: dart:io's WebSocket buffers without limit in front of the socket and never paused that stream (the test passed with nothing bounded). A frame counts as written once its wire bytes are taken; `writable` waits while 2+ are out. The test now also asserts the sender really waited. Session.close never meets a bound sink — cost if wrong: none.
+- Task 4: Ruling: a 9th unkeyed connection gets HTTP 503 before the upgrade (cheaper than upgrading and closing); fromUpgradedSocket takes the GuardedSocket, so no fallback was needed.
+- Task 6: Ruling: envelopes other than HELLO are ignored until the session's HELLO is accepted (v0.4.2 dispatched them on any keyed session); every phone sends HELLO first — cost if wrong: a phone that doesn't would sync nothing until it does.
+- Task 6: Ruling: the refusal for a HELLO naming another id with a keyed row reads "Refused: a phone using <label>'s key called itself something else. Pair it again."; a missing signature reads as a key mismatch.
+- Task 7: Observed, not assumed: dart:io reads closeCode 1001 after a ping timeout and 1000 after the phone's own close; Session.peerClosed rests on that (test prints both).
+- Task 7: Ruling: the drain skips what the backfill just carried (v0.4.2 sent such clips twice), watching it in the window instead; the delivery state for a queued clip is WaitingFor (Waiting is the pairing state); retry() returns the message to show — cost if wrong: none.
+- Task 7: Ruling: the drain's only error in Flutter is the phone going away mid-drain (bump, stop), which the tests don't provoke; a NULL or hidden clip's row is removed.
+- Task 8: Ruling: an invalid inbound offer or chunk is answered with FILE_CANCEL reason "invalid" (phones drop the transfer on any cancel); slots are counted for outbound sends, and an inbound transfer runs at once — cost if wrong: a 5th inbound transfer isn't queued.
+- Task 8: Found: after our close a dart:io WebSocket still reads open but its sink refuses add; Session.send now checks our own close first.
+- Task 9: Ruling: the Pair view draws its own key line ("New code Ctrl R · Back Esc" / "Done ↵ · Rename F2") at its foot; the footer's sync caption joins it with Task 10. F2 sets Settings' section to devices and leaves PanelModel.renameDeviceRequest for Devices (Task 12) — cost if wrong: none.
+- Task 10: Ruling: with two or more phones the menu and Ctrl K list a row per phone ("Send to Tab", note "offline · queue") instead of a "Send to ›" submenu: the same choice without a submenu component — cost if wrong: a submenu later.
+- Task 10: Ruling: Spotlight's secondary stays "Send to Pixel 8" while a clip waits or failed (Ctrl Shift S sends it again); the caption's Retry and Ctrl K "Retry sending to …" drain the outbox. retrySync returns the message to toast.
+- Task 10: The multi footer's "Pasted in the order shown" gives way (Flexible) now that Send joins its row.
+- Task 11: Ruling: Transfer.forTest and Transfers.debugShow (@visibleForTesting) let the pane's tests show rows without sockets; the transfer flows themselves are tested in test/sync/transfers_test.dart. Done rows' 1.5 s lifetime is tested there.
+- Task 11: Found: SyncService.dispose stopped the server asynchronously and the stop then notified a disposed notifier; late notifies are now quiet.
+- Task 12: Ruling: F2 and Del act on the selected phone (a click selects; the first by default); General's "Phone" group shows when sync exists; the Devices tests live in test/settings/devices_section_test.dart with General's switches (no separate general_test change).
+- Task 13: The wire replayed: tool/it/sync.sh passes against the release build (full run, the 61 s expiry included); every difference from v0.4.2's transcript names a Call (tool/it/fixtures/sync-diff.md).
+- Task 13: Ruling: no seed_sync_db.dart for the gate either; run.sh --paired seeds the fixture with python (a keyless paired row, a 10 MiB file clip) and connects tool/it/fake_phone.dart throughout; CLIPPY_MEM_NO_TRANSFER=1 leaves the transfers out (an A/B knob).
+- Task 13: Found by the gates: every card, the stage and the caption called sync.phones(), a SQL read, on each build: about 7 MB at rest on NVIDIA (same-session A/B against M4). phones() is now cached per change; NVIDIA r8 254. The native heap is trimmed after each transfer (fresh-hidden on Mesa paired 138 → 126).
+- Task 13: Open for the owner: Mesa with a phone paired reads 184–203 at r8 (budget 190) and swings ~15 MB a run; NVIDIA legacy 261 (plan 3's edge). Every loop passes except clipboard.sh's decode-memory line (varies by run, as before).
+- Final review (fresh agent): 1 critical (before the upgrade, dart:io's HttpServer buffered up to 1 MiB of headers per connection with no connection cap: 40 unfinished heads cost 363 MiB; a listed or repeated Connection header threw and left the socket open), 5 important (a phone back on a new socket before the old one timed out had its sends swallowed by the stale session; a recorded HELLO could be replayed; "waiting" counted from the last HELLO; a repeated transfer id broke the pane until restart; waiting sends held their bytes), 9 minor. All fixed (6055db3, e0d308a), with tests for each.
+- Fix pass: Ruling: keyless legacy rows (v0.1's) send no nonce, so a replayed HELLO for one can't be told apart; the phone's first HELLO stores its key, after which nonces are checked — cost if wrong: a window until that phone's first connect after upgrading.
+- Fix pass: Ruling: an outbound file whose phone goes mid-way goes back to the outbox and its row goes (it starts again on reconnect); an inbound one fails (the phone offers it again).
+- Fix pass: Ruling: a replayed HELLO is closed quietly (1008) without a "Refused" on the real phone's Devices row; superseded sessions close with 1001.
+
+## Outcome
+
+- **Built:** Tasks 1–13 (e7d00e0..15c9c0a), then the final-review fix pass (6055db3, e0d308a), on `feat/flutter-desktop`.
+- **The wire:**
+  - `tool/it/sync.sh` passes against the fixed build, and its transcript is unchanged.
+  - Every difference from v0.4.2's transcript names a Call (`tool/it/fixtures/sync-diff.md`).
+  - The fix pass's behaviour (bounded requests, a reconnect replacing a stale session, replays refused) is in that file's second table, and tested in `test/sync/`.
+- **Gates:** with plan 6's arena fix (d527155), NVIDIA paired is r8 254 and Mesa paired r8 183. Both pass (Mesa paired read 184–203 before it).
+- **For the owner:** the real-phone run (phone 0.3.1 and `mobile/` 0.4.0 against 0.5 on a LAN), roadmap "Carried from plan 5".
