@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:clippy_desktop/sync/delivery.dart';
 import 'package:clippy_desktop/actions/run_action.dart';
 import 'package:clippy_desktop/data/clip.dart';
 import 'package:clippy_desktop/app/incognito.dart';
@@ -54,7 +55,8 @@ void main() {
             showTips: tips,
             settings: store,
             on: PanelCallbacks(paste: (_, _) {}, hide: () {}, open: (_) {}, copyOnly: (_) {}, incognito: () {},
-                settings: () {}, send: (_) {}, sendLabel: 'Send to Pixel 8',
+                settings: () {}, send: (_, {deviceId}) async => const Sent('Pixel 8'),
+                phones: () => const [(deviceId: 'p1', name: 'Pixel 8', connected: true)],
                 runAction: (_, _) async => const ActionOk()),
           ),
         ),

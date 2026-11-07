@@ -13,6 +13,8 @@ import 'header.dart' show typeName;
 import 'menu_parts.dart';
 import 'panel_callbacks.dart';
 import 'panel_model.dart';
+import 'send_to_phone.dart';
+import 'sync_caption.dart';
 
 class _MoveIntent extends Intent {
   const _MoveIntent(this.delta);
@@ -96,8 +98,19 @@ class _PaletteViewState extends State<PaletteView> {
               m.showToast('Copied');
             }, keys: 'Ctrl ↵'),
           ClipMenuItem('Paste with Ctrl+Shift+V', () => on.paste(c.id, PasteMode.shiftedChord)),
-          if (on.send case final send? when !isMaskedClip(c))
-            ClipMenuItem(on.sendLabel ?? 'Send to phone', () => send(c.id), keys: 'Ctrl Shift S'),
+          if (on.send != null && !isMaskedClip(c)) ...[
+            if ((on.phones?.call() ?? const []).length < 2)
+              ClipMenuItem(sendLabel(on, c), () {
+                m.closeOverlay();
+                sendToPhone(m, on, c.id);
+              }, keys: 'Ctrl Shift S')
+            else
+              for (final p in on.phones!())
+                ClipMenuItem('Send to ${p.name}', () {
+                  m.closeOverlay();
+                  sendToPhone(m, on, c.id, deviceId: p.deviceId);
+                }, note: p.connected ? 'connected' : 'offline · queue'),
+          ],
           ...clipStateItems(m, c, edit: 'Edit before pasting'),
           ClipMenuItem('Delete', () => m.delete(c.id), keys: 'Del'),
         ],
@@ -105,11 +118,21 @@ class _PaletteViewState extends State<PaletteView> {
       final typed = typeActionItems(m, on, widget.db, c);
       if (typed.isNotEmpty) groups.add(('This ${typeName(c.type).toLowerCase()}', typed));
     }
+    final retryable = switch (on.caption?.call()) {
+      CaptionFailure() || CaptionOffline(waiting: > 0) => true,
+      _ => false,
+    };
     groups.add(('Clippy', [
       if (on.pickColour case final pick?)
         ClipMenuItem('Pick colour from screen', () {
           m.closeOverlay();
           pick();
+        }),
+      if (on.retrySync case final retry? when retryable)
+        ClipMenuItem('Retry sending to ${_phoneName(on)}', () async {
+          m.closeOverlay();
+          final msg = await retry();
+          if (msg != null) m.showToast(msg);
         }),
       if (on.pair case final pair?)
         ClipMenuItem('Pair a phone…', () {
@@ -125,6 +148,11 @@ class _PaletteViewState extends State<PaletteView> {
             when kept.isNotEmpty)
           (head, kept),
     ];
+  }
+
+  static String _phoneName(PanelCallbacks on) {
+    final p = on.phones?.call() ?? const [];
+    return p.length == 1 ? p.first.name : 'your phone';
   }
 
   List<ClipMenuItem> get _items => [for (final (_, items) in _groups) ...items];

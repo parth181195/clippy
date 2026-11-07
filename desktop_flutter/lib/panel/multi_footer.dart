@@ -5,6 +5,7 @@ import '../ui/primitives.dart';
 import '../ui/tokens.dart';
 import 'panel_callbacks.dart';
 import 'panel_model.dart';
+import 'send_to_phone.dart';
 
 /// The footer while clips are multi-selected (design extract §3.4, S6):
 /// the count, then merge, send (M5), delete and clear, then the one primary,
@@ -34,8 +35,15 @@ class MultiFooter extends StatelessWidget {
       child: Row(children: [
         Text('$n selected', style: ClippyText.sans(13, weight: FontWeight.w500, tabular: true, color: c.fg)),
         const SizedBox(width: 16),
-        Text('Pasted in the order shown', style: ClippyText.sans(12, color: c.ink(c.t3))),
+        Flexible(
+          child: Text('Pasted in the order shown',
+              maxLines: 1, overflow: TextOverflow.ellipsis, style: ClippyText.sans(12, color: c.ink(c.t3))),
+        ),
         const Spacer(),
+        if (on.send != null) ...[
+          action('Send to phone', 'Ctrl Shift S', () => sendChosen(model, on)),
+          const SizedBox(width: 16),
+        ],
         action('Merge into a new clip', 'Ctrl M', model.mergeChosen),
         const SizedBox(width: 16),
         action('Delete', 'Del', model.deleteChosen, note: '· keeps pinned and favourites'),

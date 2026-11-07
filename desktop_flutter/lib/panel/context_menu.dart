@@ -8,6 +8,7 @@ import '../ui/primitives.dart';
 import 'menu_parts.dart';
 import 'panel_callbacks.dart';
 import 'panel_model.dart';
+import 'send_to_phone.dart';
 
 /// One thing a clip menu (right-click or Ctrl+K) can do.
 class ClipMenuItem {
@@ -66,12 +67,19 @@ class ContextMenuState extends State<ContextMenuView> implements MenuNav {
     final m = widget.model;
     final c = widget.db.summaryOf(widget.clipId);
     if (c == null) return const [];
-    final send = widget.on.send;
+    final on = widget.on;
+    final phones = on.phones?.call() ?? const [];
+    final canSend = on.send != null && !isMaskedClip(c);
     return [
       typeActionItems(m, widget.on, widget.db, c),
       [
-        if (send != null && !isMaskedClip(c))
-          ClipMenuItem(widget.on.sendLabel ?? 'Send to phone', () => send(c.id), keys: 'Ctrl Shift S'),
+        if (canSend && phones.length < 2)
+          ClipMenuItem(sendLabel(on, c), () => sendToPhone(m, on, c.id), keys: 'Ctrl Shift S'),
+        // Several phones (P11-14): each, with what happens.
+        if (canSend && phones.length >= 2)
+          for (final p in phones)
+            ClipMenuItem('Send to ${p.name}', () => sendToPhone(m, on, c.id, deviceId: p.deviceId),
+                note: p.connected ? 'connected' : 'offline · queue'),
         ...clipStateItems(m, c),
       ],
       [ClipMenuItem('Delete', () => m.delete(c.id), keys: 'Del')],

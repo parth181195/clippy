@@ -138,7 +138,8 @@ void main() {
     }
     expect(find.text('Reveal hidden'), findsNothing); // M3
     expect(find.text('Next code'), findsNothing); // M4
-    expect(find.text('Send to phone'), findsNothing); // M5
+    expect(find.text('Send to phone'), findsOneWidget); // M5: "Phone and codes"
+    expect(find.text('Pair a phone'), findsOneWidget);
     expect(find.text('Incognito'), findsNothing); // M3
   });
 

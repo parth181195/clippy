@@ -7,6 +7,7 @@ import '../cards/clip_card.dart';
 import '../cards/stage.dart';
 import '../panel_callbacks.dart';
 import '../panel_model.dart';
+import '../send_to_phone.dart';
 
 /// A click on a clip, in any layout (P04-09): Ctrl toggles it in the
 /// multi-selection, Shift adds the range, a plain click selects it.
@@ -34,7 +35,8 @@ ClipCardActions cardActions(PanelModel m, PanelCallbacks on, ClipSummary c) {
   // A secret never syncs, revealed or not.
   final send = m.isSecret(c) ? null : on.send;
   return ClipCardActions(
-    onSend: send == null ? null : () => send(c.id),
+    onSend: send == null ? null : () => sendToPhone(m, on, c.id),
+    sendLabel: sendLabel(on, c),
     onFavourite: () => m.toggleFavourite(c.id),
     onPin: () => m.togglePin(c.id),
     onEdit: () => m.startEdit(c.id),
@@ -62,7 +64,7 @@ StageActions stageActions(PanelModel m, PanelCallbacks on, ClipSummary c) {
   return StageActions(
     onPaste: () => on.paste(c.id, PasteMode.normal),
     secondary: s == null || run == null ? null : (label: s.label, keys: s.keys, run: run),
-    send: on.send == null ? null : (label: on.sendLabel ?? 'Send to phone', run: () => on.send!(c.id)),
+    send: on.send == null ? null : (label: sendLabel(on), run: () => sendToPhone(m, on, c.id)),
   );
 }
 

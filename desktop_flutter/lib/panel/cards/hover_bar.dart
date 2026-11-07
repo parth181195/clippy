@@ -8,8 +8,12 @@ import '../../ui/tokens.dart';
 /// What a card's hover bar (and the stage's, plan 2a Call 9) can do. A null
 /// callback hides its button: Send until M5, Edit for clips it can't edit.
 class ClipCardActions {
-  const ClipCardActions({this.onSend, required this.onFavourite, required this.onPin, this.onEdit, required this.onDelete});
+  const ClipCardActions(
+      {this.onSend, this.sendLabel = 'Send to phone', required this.onFavourite, required this.onPin, this.onEdit, required this.onDelete});
   final VoidCallback? onSend;
+
+  /// "Send to Pixel 8", with " · up to 10 MB" on images and files.
+  final String sendLabel;
   final VoidCallback onFavourite;
   final VoidCallback onPin;
   final VoidCallback? onEdit;
@@ -39,7 +43,7 @@ class HoverBar extends StatelessWidget {
         boxShadow: [BoxShadow(color: c.ink(c.hl), spreadRadius: 1)],
       ),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        if (actions.onSend != null) btn(Glyph.phone, 'Send to phone', 'Ctrl Shift S', actions.onSend!),
+        if (actions.onSend != null) btn(Glyph.phone, actions.sendLabel, 'Ctrl Shift S', actions.onSend!),
         btn(Glyph.star, clip.isFavorite ? 'Remove from favourites' : 'Favourite', 'Ctrl S', actions.onFavourite,
             on: clip.isFavorite),
         btn(Glyph.pin, clip.isPinned ? 'Unpin' : 'Pin to front', 'Ctrl Shift P', actions.onPin, on: clip.isPinned),

@@ -93,7 +93,7 @@ class _ShortcutsSheetState extends State<ShortcutsSheet> {
         ('Delete', 'Del'),
       ],
     ),
-    ('Phone and codes', const [('Open link', 'Ctrl O')]),
+    ('Phone and codes', const [('Open link', 'Ctrl O'), ('Send to phone', 'Ctrl Shift S'), ('Pair a phone', 'Ctrl K')]),
     (
       'Everything else',
       [

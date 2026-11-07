@@ -8,6 +8,7 @@ import 'package:clippy_desktop/panel/cards/clip_card.dart';
 import 'package:clippy_desktop/panel/cards/hover_bar.dart';
 import 'package:clippy_desktop/panel/cards/stage.dart';
 import 'package:clippy_desktop/panel/panel_model.dart';
+import 'package:clippy_desktop/sync/delivery.dart';
 import 'package:clippy_desktop/panel/panel_view.dart';
 import 'package:clippy_desktop/capture/secret.dart';
 import 'package:clippy_desktop/ui/tokens.dart';
@@ -49,7 +50,7 @@ void main() {
       theme: clippyTheme(ClippyColors.oled()),
       home: Scaffold(
         body: PanelView(model: model, db: db, controller: ScrollController(), panelChord: '', settings: store,
-            on: PanelCallbacks(paste: (id, _) => pasted.add(db.textOf(id)!), hide: () {}, send: (_) {})),
+            on: PanelCallbacks(paste: (id, _) => pasted.add(db.textOf(id)!), hide: () {}, send: (_, {deviceId}) async => const Sent('Pixel 8'))),
       ),
     ));
     await t.pump();

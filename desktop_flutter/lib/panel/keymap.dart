@@ -8,6 +8,7 @@ import '../data/clip.dart';
 import '../paste/paste_service.dart';
 import 'panel_callbacks.dart';
 import 'panel_model.dart';
+import 'send_to_phone.dart';
 import 'menu_parts.dart';
 
 /// Panel v2's keys (design extract §5, plan 2a Calls 5–8). Typing always
@@ -42,6 +43,11 @@ class PickIntent extends Intent {
 
 class FavouriteIntent extends Intent {
   const FavouriteIntent();
+}
+
+/// Ctrl Shift S: Send to phone (plan 5 Call 12; Ctrl S is Favourite in v2).
+class SendIntent extends Intent {
+  const SendIntent();
 }
 
 class PinIntent extends Intent {
@@ -160,6 +166,7 @@ final Map<ShortcutActivator, Intent> panelShortcuts = {
     SingleActivator(d, control: true, includeRepeats: false): PickIntent(i + 1),
   const SingleActivator(LogicalKeyboardKey.keyS, control: true, includeRepeats: false): const FavouriteIntent(),
   const SingleActivator(LogicalKeyboardKey.keyP, control: true, shift: true, includeRepeats: false): const PinIntent(),
+  const SingleActivator(LogicalKeyboardKey.keyS, control: true, shift: true, includeRepeats: false): const SendIntent(),
   const SingleActivator(LogicalKeyboardKey.keyE, control: true, includeRepeats: false): const EditIntent(),
   const SingleActivator(LogicalKeyboardKey.delete, includeRepeats: false): const DeleteIntent(),
   const SingleActivator(LogicalKeyboardKey.delete, shift: true, includeRepeats: false): const DeleteIntent(force: true),
@@ -292,6 +299,7 @@ class _PanelKeysState extends State<PanelKeys> {
       CopyOnlyIntent: off<CopyOnlyIntent>(),
       PickIntent: off<PickIntent>(),
       FavouriteIntent: off<FavouriteIntent>(),
+      SendIntent: off<SendIntent>(),
       EditIntent: off<EditIntent>(),
       DeleteIntent: off<DeleteIntent>(),
       OpenIntent: off<OpenIntent>(),
@@ -347,6 +355,9 @@ class _PanelKeysState extends State<PanelKeys> {
           FavouriteIntent: _act<FavouriteIntent>((_) => _onTarget((c) => m.toggleFavourite(c.id)),
               enabled: (_) => _target != null),
           PinIntent: _act<PinIntent>((_) => _onTarget((c) => m.togglePin(c.id)), enabled: (_) => _target != null),
+          SendIntent: _act<SendIntent>(
+              (_) => m.multi ? sendChosen(m, on) : _onTarget((c) => sendToPhone(m, on, c.id)),
+              enabled: (_) => on.send != null && (_target != null || m.multi)),
           EditIntent: _act<EditIntent>((_) => _onTarget((c) => m.startEdit(c.id)), enabled: (_) => _target != null),
           DeleteIntent: _act<DeleteIntent>(
               (i) => m.multi && m.overlay is! ContextMenu

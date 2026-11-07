@@ -13,6 +13,8 @@ import '../clip_meta.dart';
 import '../header.dart' show typeName;
 import '../panel_callbacks.dart';
 import '../panel_model.dart';
+import '../send_to_phone.dart';
+import '../sync_caption.dart' show agoText;
 import 'interactions.dart';
 import 'layout.dart';
 import 'list_row.dart';
@@ -23,8 +25,9 @@ const spotlightInfoWidth = 380.0;
 
 /// One line of the info block: the key 96 wide, then the value (X§3.3).
 class InfoRow extends StatelessWidget {
-  const InfoRow({super.key, required this.label, required this.value});
+  const InfoRow({super.key, required this.label, required this.value, this.warn = false});
   final String label, value;
+  final bool warn;
 
   @override
   Widget build(BuildContext context) {
@@ -36,7 +39,7 @@ class InfoRow extends StatelessWidget {
         Expanded(
           child: Text(value,
               maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: ClippyText.sans(13, height: 20, tabular: true, color: c.ink(c.t2))),
+              style: ClippyText.sans(13, height: 20, tabular: true, color: warn ? c.warnt : c.ink(c.t2))),
         ),
       ]),
     );
@@ -167,6 +170,8 @@ class _SpotlightState extends State<Spotlight> {
       if (source != null) InfoRow(label: 'Source', value: source),
       InfoRow(label: 'Type', value: '${typeName(clip.type)} · ${clipSize(widget.db, clip)}'),
       InfoRow(label: 'Copied', value: relativeTime(clip.createdAt, now)),
+      if (phoneRow(widget.on, clip, (ms) => agoText(ms, now)) case final r?)
+        InfoRow(key: const ValueKey('phone-row'), label: 'Phone', value: r.text, warn: r.warn),
     ];
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       for (final (i, r) in rows.indexed) ...[if (i > 0) const SizedBox(height: 6), r],

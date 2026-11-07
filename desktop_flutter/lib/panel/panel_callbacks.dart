@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart';
 import '../actions/run_action.dart';
 import '../data/clip.dart';
 import '../paste/paste_service.dart';
+import '../sync/delivery.dart';
+import 'sync_caption.dart';
 
 /// What the panel asks of the rest of the app. A null callback hides its
 /// control (plan 2a Global Constraints): Send until M5, incognito until M3,
@@ -15,7 +17,11 @@ class PanelCallbacks {
     this.copyOnly,
     this.open,
     this.send,
-    this.sendLabel,
+    this.phones,
+    this.delivery,
+    this.caption,
+    this.retrySync,
+    this.devices,
     this.incognito,
     this.settings,
     this.runAction,
@@ -49,9 +55,24 @@ class PanelCallbacks {
   /// Ctrl+O: a link, image or file in its app (Call 15).
   final void Function(int id)? open;
 
-  /// Send to the paired phone (M5), and its label: "Send to Pixel 8".
-  final void Function(int id)? send;
-  final String? sendLabel;
+  /// Send to phone (M5, P11-19): one clip to one phone, the default one
+  /// unless [deviceId] names another.
+  final Future<SendResult> Function(int id, {String? deviceId})? send;
+
+  /// The paired phones, for "Send to Pixel 8" and the menu's phone rows.
+  final List<({String deviceId, String name, bool connected})> Function()? phones;
+
+  /// What's known about a clip and the phone (Spotlight's Phone row).
+  final Delivery? Function(int id)? delivery;
+
+  /// The footer's sync caption (X§3.4).
+  final SyncCaption Function()? caption;
+
+  /// The caption's Retry: drains, or says what happens next.
+  final Future<String?> Function()? retrySync;
+
+  /// Settings → Devices.
+  final VoidCallback? devices;
   final VoidCallback? incognito;
   final VoidCallback? settings;
 }

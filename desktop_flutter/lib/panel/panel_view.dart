@@ -13,6 +13,7 @@ import '../codes/import_view.dart';
 import '../codes/manage_view.dart';
 import '../sync/sync_service.dart';
 import 'pair_view.dart';
+import 'sync_caption.dart';
 import 'cards/clip_card.dart' show cardHeight;
 import 'incognito_banner.dart';
 import 'layouts/layout.dart';
@@ -306,7 +307,19 @@ class PanelViewState extends State<PanelView> {
                       actionsOff: editing,
                       colourView: colour,
                       vertical: vertical,
-                      caption: _paused ? const PausedCaption() : null),
+                      caption: widget.on.caption != null
+                          ? SyncCaptionView(
+                              caption: widget.on.caption!,
+                              listenable: widget.sync,
+                              onDevices: widget.on.devices,
+                              onPair: widget.on.pair,
+                              onRetry: widget.on.retrySync == null
+                                  ? null
+                                  : () async {
+                                      final msg = await widget.on.retrySync!();
+                                      if (msg != null) m.showToast(msg);
+                                    })
+                          : (_paused ? const PausedCaption() : null)),
               ]),
               if (overlay is TypeMenu) ...[
                 Positioned.fill(child: GestureDetector(onTap: m.closeOverlay, behavior: HitTestBehavior.opaque)),
