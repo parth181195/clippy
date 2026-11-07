@@ -22,8 +22,8 @@ class RawClient {
   final _buf = BytesBuilder();
   bool closed = false;
 
-  static Future<RawClient> connect(int port, {Map<String, String> extra = const {}}) async {
-    final s = await Socket.connect(InternetAddress.loopbackIPv4, port);
+  static Future<RawClient> connect(int port, {Map<String, String> extra = const {}, String from = '127.0.0.1'}) async {
+    final s = await Socket.connect(InternetAddress.loopbackIPv4, port, sourceAddress: from);
     final k = base64.encode(List.generate(16, (_) => _rnd.nextInt(256)));
     s.write('GET / HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
         'Sec-WebSocket-Key: $k\r\nSec-WebSocket-Version: 13\r\n'
@@ -167,9 +167,10 @@ void main() {
     expect(quiet.isClosed, true);
     await server.stop();
     await start();
-    final crowd = [for (var i = 0; i < 8; i++) await RawClient.connect(server.port)];
-    final ninth = await RawClient.connect(server.port);
-    expect(ninth.response, startsWith('HTTP/1.1 503'));
+    // Four may wait per host (M5 review, M1); a fifth from it is turned away.
+    final crowd = [for (var i = 0; i < 4; i++) await RawClient.connect(server.port)];
+    final fifth = await RawClient.connect(server.port);
+    expect(fifth.response, startsWith('HTTP/1.1 503'));
     for (final c in crowd) {
       c.socket.destroy();
     }
@@ -266,5 +267,89 @@ void main() {
         candidates: () => const [], onEnvelope: (_, _) {}, onClosed: (_) {}, address: InternetAddress.loopbackIPv4, port: port);
     await expectLater(third.start(), throwsA(isA<SocketException>()));
     await again.stop();
+  });
+
+  // The M5 review's C1: the HTTP stage is ours, bounded from the first byte.
+  group('before the upgrade', () {
+    Future<(Socket, Future<String>)> raw(String head, {String from = '127.0.0.1'}) async {
+      final s = await Socket.connect(InternetAddress.loopbackIPv4, server.port, sourceAddress: from);
+      final got = BytesBuilder();
+      final done = Completer<String>();
+      s.listen(got.add, onDone: () => done.complete(latin1.decode(got.toBytes())), onError: (_) {
+        if (!done.isCompleted) done.complete(latin1.decode(got.toBytes()));
+      });
+      s.write(head);
+      return (s, done.future);
+    }
+
+    String upgrade(List<String> lines) => 'GET /x HTTP/1.1\r\nHost: x\r\n${lines.map((l) => '$l\r\n').join()}\r\n';
+    const k = 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==', v = 'Sec-WebSocket-Version: 13';
+
+    test('more than 8 KiB of head is cut at once; a head that never ends is cut at the deadline', () async {
+      await start(keyWithin: const Duration(milliseconds: 600));
+      final big = await raw('GET / HTTP/1.1\r\nX-A: ${'a' * 9000}');
+      final t0 = DateTime.now();
+      await big.$2.timeout(const Duration(seconds: 2));
+      expect(DateTime.now().difference(t0), lessThan(const Duration(milliseconds: 500)));
+      final slow = await raw('GET / HTTP/1.1\r\nHost: x\r\n');
+      await slow.$2.timeout(const Duration(seconds: 2));
+      expect(server.sessions, isEmpty);
+    });
+
+    test("Connection as a list or repeated is an upgrade; odd requests get 400, plain ones 404", () async {
+      await start();
+      Future<String> first(String head) async => (await (await raw(head)).$2.timeout(const Duration(seconds: 3))).split('\r\n').first;
+      // Firefox's list, and the same header twice: both upgrade (the 101 keeps them open).
+      for (final c in [
+        ['Connection: keep-alive, Upgrade'],
+        ['Connection: keep-alive', 'Connection: Upgrade'],
+      ]) {
+        final h = await raw(upgrade(['Upgrade: websocket', ...c, v, k]));
+        await until(() => server.sessions.isNotEmpty);
+        expect(server.sessions, isNotEmpty, reason: '$c');
+        h.$1.destroy();
+        await until(() => server.sessions.isEmpty);
+      }
+      expect(await first(upgrade(['Upgrade: websocket', 'Connection: Upgrade', v, k, k])), 'HTTP/1.1 400 Bad Request');
+      expect(await first(upgrade(['Upgrade: websocket', 'Connection: Upgrade', 'Sec-WebSocket-Version: 8', k])),
+          'HTTP/1.1 400 Bad Request');
+      expect(await first('GET / HTTP/1.1\r\nno colon here\r\n\r\n'), 'HTTP/1.1 400 Bad Request');
+      expect(await first('POST / HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n$v\r\n$k\r\n\r\n'),
+          'HTTP/1.1 400 Bad Request');
+      expect(await first('GET / HTTP/1.1\r\nHost: x\r\n\r\n'), 'HTTP/1.1 404 Not Found');
+    });
+
+    test('the request and the first frame in one write: the frame is read', () async {
+      await start();
+      final s = await Socket.connect(InternetAddress.loopbackIPv4, server.port);
+      s.listen((_) {}, onError: (_) {});
+      final payload = utf8.encode(hello(key(1), 'p1'));
+      final mask = [1, 2, 3, 4];
+      final frame = BytesBuilder()
+        ..addByte(0x81)
+        ..addByte(0x80 | 126)
+        ..add([payload.length >> 8, payload.length & 255])
+        ..add(mask)
+        ..add([for (var i = 0; i < payload.length; i++) payload[i] ^ mask[i % 4]]);
+      s.add([...utf8.encode(upgrade(['Upgrade: websocket', 'Connection: Upgrade', v, k])), ...frame.toBytes()]);
+      await until(() => got.isNotEmpty);
+      expect(got.single.$1.keyDeviceId, 'p1');
+      s.destroy();
+    });
+
+    test('four may wait per host: a fifth from it gets 503, another host still gets in; stop drops the waiting', () async {
+      await start();
+      final quiet = [for (var i = 0; i < 4; i++) await raw('GET / HTTP/1.1\r\n')];
+      final fifth = await raw(upgrade(['Upgrade: websocket', 'Connection: Upgrade', v, k]));
+      expect((await fifth.$2.timeout(const Duration(seconds: 3))).split('\r\n').first, 'HTTP/1.1 503 Service Unavailable');
+      final other = await RawClient.connect(server.port, from: '127.0.0.2');
+      expect(other.response, startsWith('HTTP/1.1 101'));
+      other.socket.destroy();
+      await server.stop();
+      for (final q in quiet) {
+        await q.$2.timeout(const Duration(seconds: 2));
+      }
+      await start();
+    });
   });
 }

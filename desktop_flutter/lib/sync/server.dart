@@ -94,9 +94,47 @@ class Session {
   }
 }
 
+/// What a request head asks for (M5 review C1): 101 with the client's key
+/// for a WebSocket upgrade, 404 for any other plain request, 400 for
+/// anything odd. Any path is taken, as v0.4.2's `ws` server did.
+({int status, String? key}) parseUpgrade(Uint8List head) {
+  final lines = latin1.decode(head).split('\r\n');
+  final request = lines.first.split(' ');
+  final headers = <String, List<String>>{};
+  for (final line in lines.skip(1)) {
+    if (line.isEmpty) continue;
+    final colon = line.indexOf(':');
+    // No obsolete line folding, no names with spaces: odd, so refused.
+    if (colon <= 0 || line.startsWith(' ') || line.startsWith('\t') || line.substring(0, colon).contains(' ')) {
+      return (status: 400, key: null);
+    }
+    (headers[line.substring(0, colon).toLowerCase()] ??= []).add(line.substring(colon + 1).trim());
+  }
+  Set<String> tokens(String name) =>
+      {for (final v in headers[name] ?? const <String>[]) for (final t in v.split(',')) t.trim().toLowerCase()};
+  if (request.length != 3 || !request[2].startsWith('HTTP/1.')) return (status: 400, key: null);
+  if (!headers.containsKey('upgrade')) return (status: request[0] == 'GET' ? 404 : 400, key: null);
+  final keys = headers['sec-websocket-key'] ?? const [];
+  if (request[0] != 'GET' ||
+      !tokens('upgrade').contains('websocket') ||
+      !tokens('connection').contains('upgrade') ||
+      (headers['sec-websocket-version'] ?? const []).join(',') != '13' ||
+      keys.length != 1 ||
+      keys.single.isEmpty) {
+    return (status: 400, key: null);
+  }
+  return (status: 101, key: keys.single);
+}
+
+const _reasons = {400: 'Bad Request', 404: 'Not Found', 503: 'Service Unavailable'};
+List<int> _plain(int status) =>
+    latin1.encode('HTTP/1.1 $status ${_reasons[status]}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
+
 /// The phones' WebSocket server on 0.0.0.0:43117 (P11-07), closed to
-/// strangers: a connection must open its first frame with a known key within
-/// [keyWithin] and [preKeyBytes], and at most [maxUnkeyed] may wait.
+/// strangers: a connection must send its request within [headLimit] bytes
+/// and open its first frame with a known key within [preKeyBytes], all
+/// within [keyWithin] of connecting; at most [maxUnkeyedPerHost] may wait
+/// from one host and [maxUnkeyed] in all (M5 review C1, M1).
 class SyncServer {
   SyncServer(
       {required this.candidates,
@@ -108,7 +146,9 @@ class SyncServer {
       this.ping = const Duration(seconds: 10),
       this.keyWithin = const Duration(seconds: 10),
       this.preKeyBytes = 65536,
-      this.maxUnkeyed = 8})
+      this.headLimit = 8192,
+      this.maxUnkeyed = 32,
+      this.maxUnkeyedPerHost = 4})
       : address = address ?? InternetAddress.anyIPv4;
 
   final List<Candidate> Function() candidates;
@@ -118,33 +158,37 @@ class SyncServer {
   final InternetAddress address;
   int port;
   final Duration ping, keyWithin;
-  final int preKeyBytes, maxUnkeyed;
+  final int preKeyBytes, headLimit, maxUnkeyed, maxUnkeyedPerHost;
 
-  HttpServer? _http;
+  ServerSocket? _listener;
   final _sessions = <Session>{};
+  final _upgrading = <GuardedSocket>{};
+  final _unkeyed = <String, int>{};
   final _rnd = Random.secure();
 
   Iterable<Session> get sessions => _sessions;
-  bool get running => _http != null;
+  bool get running => _listener != null;
 
   /// Binds; a taken port throws [SocketException].
   Future<void> start() async {
-    if (_http != null) return;
-    final http = await HttpServer.bind(address, port);
-    http.autoCompress = false;
-    port = http.port;
-    _http = http;
-    http.listen(_onRequest, onError: (_) {});
+    if (_listener != null) return;
+    final l = await ServerSocket.bind(address, port);
+    port = l.port;
+    _listener = l;
+    l.listen(_onSocket, onError: (_) {});
     logLine('[sync] listening on ${address.address}:$port');
   }
 
   Future<void> stop() async {
-    final http = _http;
-    _http = null;
+    final l = _listener;
+    _listener = null;
+    for (final g in _upgrading.toList()) {
+      g.destroy();
+    }
     for (final s in _sessions.toList()) {
       s.close(WebSocketStatus.goingAway);
     }
-    await http?.close(force: true);
+    await l?.close();
   }
 
   void sendTo(String deviceId, Envelope e) {
@@ -167,49 +211,68 @@ class SyncServer {
 
   String _id() => [for (var i = 0; i < 8; i++) _rnd.nextInt(256).toRadixString(16).padLeft(2, '0')].join();
 
-  Future<void> _onRequest(HttpRequest req) async {
-    final h = req.headers;
-    final upgrade = (h.value('upgrade') ?? '').toLowerCase() == 'websocket' &&
-        (h.value('connection') ?? '').toLowerCase().contains('upgrade') &&
-        h.value('sec-websocket-version') == '13' &&
-        h.value('sec-websocket-key') != null;
-    if (!upgrade) {
-      req.response.statusCode = HttpStatus.notFound;
-      await req.response.close();
+  /// A connection takes one of its host's waiting slots until it's keyed or
+  /// gone; [release] gives it back once.
+  void Function() _slot(String host) {
+    _unkeyed[host] = (_unkeyed[host] ?? 0) + 1;
+    var held = true;
+    return () {
+      if (!held) return;
+      held = false;
+      final n = (_unkeyed[host] ?? 1) - 1;
+      n <= 0 ? _unkeyed.remove(host) : _unkeyed[host] = n;
+    };
+  }
+
+  Future<void> _onSocket(Socket raw) async {
+    final host = raw.remoteAddress.address;
+    final waiting = _unkeyed.values.fold(0, (a, b) => a + b);
+    if ((_unkeyed[host] ?? 0) >= maxUnkeyedPerHost || waiting >= maxUnkeyed) {
+      // Answered without reading; whatever it sent is drained, then dropped.
+      raw.listen((_) {}, onError: (_) {}, onDone: raw.destroy);
+      raw.add(_plain(503));
+      unawaited(raw.close().catchError((_) {}));
+      Timer(const Duration(seconds: 1), raw.destroy);
       return;
     }
-    final unkeyed = _sessions.where((s) => !s.keyed).length;
-    if (unkeyed >= maxUnkeyed) {
-      req.response.statusCode = HttpStatus.serviceUnavailable;
-      await req.response.close();
-      return;
-    }
-    // RFC 6455 §4.2.2 by hand, so the socket can be guarded; no extensions,
-    // as v0.4.2's `ws` (no permessage-deflate).
-    final accept = base64.encode(sha1.convert(utf8.encode('${h.value('sec-websocket-key')!.trim()}'
-            '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'))
-        .bytes);
-    req.response
-      ..statusCode = HttpStatus.switchingProtocols
-      ..headers.set('upgrade', 'websocket')
-      ..headers.set('connection', 'Upgrade')
-      ..headers.set('sec-websocket-accept', accept);
-    final Socket raw;
-    try {
-      raw = await req.response.detachSocket();
-    } catch (_) {
-      return;
-    }
+    final release = _slot(host);
     late final Session session;
-    final guard = GuardedSocket(raw, limit: preKeyBytes, onOverLimit: () => logLine('[sync] ${session.id}: too much before a key'));
+    var upgraded = false;
+    final guard = GuardedSocket(raw,
+        limit: preKeyBytes,
+        headLimit: headLimit,
+        onOverLimit: () => logLine(upgraded ? '[sync] ${session.id}: too much before a key' : '[sync] $host: request too large'));
+    _upgrading.add(guard);
+    // One deadline from the first byte: the request, the upgrade and a key.
+    final deadline = Timer(keyWithin, () {
+      if (!upgraded || !session.keyed) guard.destroy();
+    });
+    final head = await guard.head;
+    _upgrading.remove(guard);
+    if (head == null || _listener == null) {
+      deadline.cancel();
+      release();
+      guard.destroy();
+      return;
+    }
+    final req = parseUpgrade(head);
+    if (req.status != 101) {
+      deadline.cancel();
+      release();
+      guard.refuse(_plain(req.status));
+      return;
+    }
+    // RFC 6455 §4.2.2 by hand, so the socket is guarded throughout; no
+    // extensions, as v0.4.2's `ws` (no permessage-deflate).
+    final accept = base64.encode(sha1.convert(utf8.encode('${req.key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11')).bytes);
+    raw.add(latin1.encode('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
+        'Sec-WebSocket-Accept: $accept\r\n\r\n'));
+    upgraded = true;
     final ws = WebSocket.fromUpgradedSocket(guard, serverSide: true, compression: CompressionOptions.compressionOff)
       ..pingInterval = ping;
-    session = Session._(_id(), req.connectionInfo?.remoteAddress ?? InternetAddress.loopbackIPv4, ws, guard);
+    session = Session._(_id(), raw.remoteAddress, ws, guard);
     _sessions.add(session);
     guard.onWritten = session._onWritten;
-    final keyTimer = Timer(keyWithin, () {
-      if (!session.keyed) session.close(1008);
-    });
     ws.listen((data) {
       if (data is! String) return; // binary frames are ignored, as v0.4.2
       final psk = session._psk;
@@ -227,16 +290,21 @@ class SyncServer {
           ..keyedBy = c.source
           ..keyDeviceId = c.deviceId;
         guard.keyed = true;
-        keyTimer.cancel();
+        deadline.cancel();
+        release();
         onKeyed?.call(session);
         _deliver(session, plain);
         return;
       }
       // No key opens it: a forgotten phone or a stranger. v0.4.2 left it
-      // open, so a forgotten phone looked connected forever.
+      // open, so a forgotten phone looked connected forever. Its slot is
+      // free at once, and the socket goes if it doesn't close in a second.
+      release();
       session.close(1008);
+      Timer(const Duration(seconds: 1), guard.destroy);
     }, onDone: () {
-      keyTimer.cancel();
+      deadline.cancel();
+      release();
       _sessions.remove(session);
       session._drained?.complete();
       session._drained = null;
