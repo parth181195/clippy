@@ -932,3 +932,28 @@ Every row the roadmap assigns to M7, ticked with the tests or loops that show it
 | PN-08 | done | test/shell/extension_upkeep_test.dart::not GNOME: nothing at all; tool/it/extension.sh (off GNOME, and the re-login notice after an update) |
 | PN-09 | done | plan 2b's binding (`gtk-launch clippy` in the toggle command); the package keeps the id (tool/pkg/check-deb.sh) |
 | PN-13 | changed on purpose | tool/pkg/build-deb.sh and check-deb.sh: `clippy` 0.5.0 amd64, Utility, the extension in the bundle's `data/gnome-extension`, no `--no-sandbox` (no Chromium), 53 MB installed (plan 7 Call 7) |
+
+## Later evidence (plan 8 audit, 2026-11-07)
+
+M1 ticked these rows as "hook only" or "holds by construction": the setting or rule existed, and the behaviour came in a later milestone. The audit of plans 1–7 found each one built. Paths are under `desktop_flutter/`. 24 rows: 21 done, 3 changed on purpose.
+
+| Row | Status | Evidence |
+|---|---|---|
+| P01-05 | done | test/capture/watcher_test.dart::nothing is read while paused; tool/it/capture.sh (nothing kept while incognito, nor after Resume); plan 8 Task 1: a read queued while paused never runs after Resume |
+| P02-18 | done (quirk kept) | only `CapturePipeline` prunes (lib/capture/pipeline.dart); phone clips (lib/main.dart `onRemoteClip`), merges, edits and colour picks insert without pruning |
+| PX-37 | done | lib/ui/theme_choice.dart; test/ui/theme_choice_test.dart; test/settings/layout_section_test.dart (applies live) |
+| PX-38 | done | lib/panel/layouts/layout.dart; test/panel/layout_choice_test.dart; test/settings/settings_view_test.dart |
+| PX-39 | done | test/panel/layout_choice_test.dart; test/settings/layout_section_test.dart (every layout scales) |
+| PX-40 | changed on purpose | Bone is the default (roadmap P03-17); test/ui/theme_choice_test.dart; test/sync/clipboard_sync_test.dart (pushed to the phone) |
+| PX-42, PX-43, PX-44, PX-45, PX-46 | done | lib/shell/gnome_shortcuts.dart (each chord's GNOME binding, applied live); test/settings/shortcuts_test.dart; test/shell/gnome_shortcuts_test.dart; tool/it/shortcuts.sh (10 checks) |
+| PX-49, PX-50 | done | lib/shell/copy_feedback.dart reads both on every copy; test/shell/copy_feedback_test.dart; test/settings/general_test.dart |
+| PX-51 | done | lib/main.dart reads it at each fetch; test/panel/link_preview_view_test.dart |
+| PX-52, PX-53 | done | test/sync/clipboard_sync_test.dart; test/settings/devices_section_test.dart (M5 evidence) |
+| PX-54 | changed on purpose | read each time incognito turns on (roadmap P06-03); test/app/incognito_test.dart |
+| PX-55 | changed on purpose | written at every launch while on, removed when off (M7 P14-01); test/app/autostart_test.dart; test/settings/general_test.dart |
+| PX-56 | done | applies at the next start, as in v0.4.2 (plan 2b Call 10); test/shell/window_visual_test.dart; test/settings/layout_section_test.dart |
+| PX-58 | done | test/codes/codes_service_test.dart (cleared only if the clipboard still holds the code); tool/it/codes.sh (cleared 30 s after the paste) |
+| PX-59 | done | test/settings/codes_section_test.dart; test/codes/codes_view_test.dart (masked codes: "Select to reveal") |
+| PX-60 | done | test/codes/codes_service_test.dart; test/settings/codes_section_test.dart |
+| PX-62 | done | lib/main.dart; test/app/update_check_test.dart::daily (off asks nothing) |
+| PX-63 | done | test/app/update_check_test.dart (the `update_info` JSON v0.4.2 reads) |

@@ -70,15 +70,15 @@ Plan 7's Global Constraints apply unchanged, plus:
 **Interfaces:**
 - Produces: `ClipboardWatcher(..., {Duration callTimeout = const Duration(seconds: 5), Duration imageTimeout = const Duration(seconds: 15)})`.
 
-- [ ] **Tests** (fake channel whose calls can hang, `fakeAsync`):
+- [x] **Tests** (fake channel whose calls can hang, `fakeAsync`):
   - `a hung read leaves one read waiting: 100 ticks call readText once`;
   - `a read that times out logs it and the next change event reads at once`;
   - `after a timeout, ticks wait until the hung call answers, then reading resumes`;
   - `a change event while a text read waits widens it to an image read`;
   - `the image read checks ownership again: owned by then → no image`;
   - the existing watcher tests still pass.
-- [ ] **Implement** Call 1 and the Dart half of Call 2.
-- [ ] Commit `fix(flutter): one clipboard read waits at most, and every read times out`.
+- [x] **Implement** Call 1 and the Dart half of Call 2.
+- [x] Commit `fix(flutter): one clipboard read waits at most, and every read times out`.
 
 ### Task 2: Native reads refuse Clippy's own clipboard, and a stalled owner loop
 
@@ -88,13 +88,13 @@ Plan 7's Global Constraints apply unchanged, plus:
 - Create: `desktop_flutter/tool/it/stall_owner.c` (Xlib: owns CLIPBOARD, answers TARGETS with `UTF8_STRING`, never answers the data request, as a stuck INCR owner does; exits after N s). It refuses to run unless `CLIPPY_ISOLATED=1` and `XDG_RUNTIME_DIR` is session.sh's, so it can never take the owner's real clipboard.
 - Modify: `desktop_flutter/tool/it/session.sh` (builds it, as it builds `clip_offer`), `desktop_flutter/tool/it/capture.sh` (runs it)
 
-- [ ] **Loop (`capture.sh`), failing first:**
+- [x] **Loop (`capture.sh`), failing first:**
   - `stall_owner` holds the clipboard for 10 s: the app logs one `[capture] clipboard read timed out`, and nothing from it is captured;
   - a copy made after it exits is captured within 3 s (before: only after GTK gave the hung retrieval up, 30 s);
   - Clippy's own write followed at once by a read is never captured (the existing checks still pass).
-- [ ] **Unit:** `CodesService`'s clear-after-timeout still clears its own code (it reads without `foreign`).
-- [ ] **Implement** Call 2's native half: for a foreign read, `owned_by_us()` is checked in `method_call_cb`, and again in `text_received`, `targets_for_has`, `image_targets` and `contents_received`.
-- [ ] Commit `fix(flutter): native reads answer nothing while Clippy owns the clipboard; a stalled-owner loop`.
+- [x] **Unit:** `CodesService`'s clear-after-timeout still clears its own code (it reads without `foreign`).
+- [x] **Implement** Call 2's native half: for a foreign read, `owned_by_us()` is checked in `method_call_cb`, and again in `text_received`, `targets_for_has`, `image_targets` and `contents_received`.
+- [x] Commit `fix(flutter): native reads answer nothing while Clippy owns the clipboard; a stalled-owner loop`.
 
 ### Task 3: Ask before a clip starting with `-` reaches a command
 
@@ -106,14 +106,14 @@ Plan 7's Global Constraints apply unchanged, plus:
 **Interfaces:**
 - Produces: `class DashGuard { DashGuard({DateTime Function()? now, Duration window = const Duration(seconds: 10)}); bool allows(int clipId, int actionId, String content); }`; `class ActionAsk extends ActionOutcome { final String message; }`.
 
-- [ ] **Tests:**
+- [x] **Tests:**
   - `a clip not starting with - always runs`;
   - `" -rf" asks once, then runs on the second try within 10 s`;
   - `after 10 s it asks again`; `another clip or another action asks for itself`;
   - the menu shows the warn toast and doesn't hide on `ActionAsk`.
-- [ ] **Implement** Call 3.
-- [ ] **The roadmap:** plan 2b's row gets "plan 8 ✓", with the change in "Changed on purpose".
-- [ ] Commit `feat(flutter): ask before a clip starting with - reaches an action's command`.
+- [x] **Implement** Call 3.
+- [x] **The roadmap:** plan 2b's row gets "plan 8 ✓", with the change in "Changed on purpose".
+- [x] Commit `feat(flutter): ask before a clip starting with - reaches an action's command`.
 
 ### Task 4: The date token
 
@@ -124,14 +124,14 @@ Plan 7's Global Constraints apply unchanged, plus:
 **Interfaces:**
 - Produces: `enum DateToken { today, yesterday, week, month }` with `String label` and `(DateTime, DateTime) range(DateTime now)`; `PanelModel.dateToken`, `setDate(DateToken?)`.
 
-- [ ] **Tests:**
+- [x] **Tests:**
   - the ranges in local time, Yesterday across midnight;
   - `queryClips` with a type, a query and a date together;
   - the menu's When group: arrows cross from the types into it, Enter sets the token;
   - Backspace removes the date, then the type; Esc clears both;
   - the token survives hide and show (P03-08); the placeholder counts follow it.
-- [ ] **Implement** Call 4.
-- [ ] Commit `feat(flutter): the date token (Today, Yesterday, Last 7 days, Last 30 days)`.
+- [x] **Implement** Call 4.
+- [x] Commit `feat(flutter): the date token (Today, Yesterday, Last 7 days, Last 30 days)`.
 
 ### Task 5: The column's forms
 
@@ -139,31 +139,74 @@ Plan 7's Global Constraints apply unchanged, plus:
 - Modify: `desktop_flutter/lib/panel/palette.dart`, `shortcuts_sheet.dart`, `edit_view.dart`, `colour_detail.dart`, `onboarding_tip.dart`, `panel_view.dart`; `desktop_flutter/lib/codes/codes_view.dart`, `code_card.dart`, `manage_view.dart`
 - Create: `desktop_flutter/test/panel/column_test.dart`; `desktop_flutter/test/shots/column_shots_test.dart` (for review)
 
-- [ ] **Tests (`column_test.dart`):** at 420 × 1000, docked left and right, in OLED and Light: the palette, sheet, editor, colour detail, tip, codes, add, import, manage, pair, transfers, multi-select, incognito and every Settings section lay out with no exception. Each surface's key text is found: the palette's groups, the sheet's six heads, the editor's Save and Paste, colour detail's HEX row and contrast, a code's digits.
-- [ ] **The palette's Clip group in the column:** opened the way the app opens it (show, then Ctrl K, no explicit select), it lists the Clip group. The first render showed only "Clippy"; if the column leaves nothing selected on show, that's a bug to fix here.
-- [ ] **The shots use fixtures only:** the import view's recent Downloads come from a fixture directory, never the real `~/Downloads`.
-- [ ] **Implement** Call 5.
-- [ ] **Shots:** `CLIPPY_SHOTS=1 flutter test test/shots` renders every column state, and the strip shots are unchanged.
-- [ ] **The roadmap:** plan 2b's column row gets "plan 8 ✓".
-- [ ] Commit `feat(flutter): the column's own forms for the palette, sheet, editor, colour detail, tip and codes`.
+- [x] **Tests (`column_test.dart`):** at 420 × 1000, docked left and right, in OLED and Light: the palette, sheet, editor, colour detail, tip, codes, add, import, manage, pair, transfers, multi-select, incognito and every Settings section lay out with no exception. Each surface's key text is found: the palette's groups, the sheet's six heads, the editor's Save and Paste, colour detail's HEX row and contrast, a code's digits.
+- [x] **The palette's Clip group in the column:** opened the way the app opens it (show, then Ctrl K, no explicit select), it lists the Clip group. The first render showed only "Clippy"; if the column leaves nothing selected on show, that's a bug to fix here.
+- [x] **The shots use fixtures only:** the import view's recent Downloads come from a fixture directory, never the real `~/Downloads`.
+- [x] **Implement** Call 5.
+- [x] **Shots:** `CLIPPY_SHOTS=1 flutter test test/shots` renders every column state, and the strip shots are unchanged.
+- [x] **The roadmap:** plan 2b's column row gets "plan 8 ✓".
+- [x] Commit `feat(flutter): the column's own forms for the palette, sheet, editor, colour detail, tip and codes`.
 
 ### Task 6: Why the decode memory varies (diagnose)
 
 **Files:** `desktop_flutter/tool/it/clipboard.sh`, and whatever the cause points to.
 
-- [ ] **Loop:** run `clipboard.sh` 10 times on 6eed4ea's bundle, before Task 2 touches the native reads; record the decode-memory line each time.
-- [ ] **Time-box:** if two ranked hypotheses don't settle it, it becomes a recorded measurement rule.
-- [ ] **Hypotheses:** list them ranked, each with its prediction (in the ledger).
-- [ ] **Probe** one at a time (tagged `[DEBUG-dm]` logs, removed after).
-- [ ] **Fix or rule:** a fix with the check tightened, or a recorded measurement rule if the cause is outside our code.
-- [ ] Commit, and the roadmap's row gets its outcome.
+- [x] **Loop:** run `clipboard.sh` 10 times on 6eed4ea's bundle, before Task 2 touches the native reads; record the decode-memory line each time.
+- [x] **Time-box:** if two ranked hypotheses don't settle it, it becomes a recorded measurement rule.
+- [x] **Hypotheses:** list them ranked, each with its prediction (in the ledger).
+- [x] **Probe** one at a time (tagged `[DEBUG-dm]` logs, removed after).
+- [x] **Fix or rule:** a fix with the check tightened, or a recorded measurement rule if the cause is outside our code.
+- [x] Commit, and the roadmap's row gets its outcome.
 
 ### Task 7: Bookkeeping, verify, ship, soak
 
-- [ ] **The inventory:** the 22 rows M1 left as "hook only" or "holds by construction" get a "Later evidence" table naming the code and tests that now do them.
-- [ ] **Plans 1 and 2a** get an Outcome section from their commits and the inventory.
-- [ ] **Verify:** `flutter analyze`, `flutter test`, `make -C extension test`, every `tool/it` loop, `python3 docs/superpowers/plans/roadmap_check.py`.
-- [ ] **Gates, alone:** NVIDIA and Mesa, plain, legacy, paired and `--shots`.
-- [ ] **Ship:** `tool/pkg/build-deb.sh`, `tool/pkg/check-deb.sh`; record the new sha256; update plan 7's Outcome and `tool/mem/README.md`.
-- [ ] **Soak:** start the 24 h soak on this build.
-- [ ] Commit `docs: plan 8's evidence and outcome`.
+- [x] **The inventory:** the 24 rows M1 left as "hook only" or "holds by construction" get a "Later evidence" table naming the code and tests that now do them.
+- [x] **Plans 1 and 2a** get an Outcome section from their commits and the inventory.
+- [x] **Verify:** `flutter analyze`, `flutter test`, `make -C extension test`, every `tool/it` loop, `python3 docs/superpowers/plans/roadmap_check.py`.
+- [x] **Gates, alone:** NVIDIA and Mesa, plain, legacy, paired and `--shots`. Seven of eight pass. **Mesa paired fails (192 > 190), as it did before plan 8:** see the Outcome.
+- [x] **Ship:** `tool/pkg/build-deb.sh`, `tool/pkg/check-deb.sh`; record the new sha256; update plan 7's Outcome and `tool/mem/README.md`.
+- [x] **Soak:** start the 24 h soak on this build.
+- [x] Commit `docs: plan 8's evidence and outcome`.
+
+## Rulings made while building (from the ledger)
+
+- Task 1: Real-time tests with short timeouts instead of `fakeAsync`, as the existing watcher tests are. Four of the six new tests fail on the old watcher (pile-up, timeout, ownership, the paused read); the other two pin the new policy.
+- Task 1: Ruling: a timeout drops a waiting read that only poll ticks asked for; a change event's read stays — cost if wrong: one extra read.
+- Task 1: Ruling: a change-event read that completes resets the hung count, so polling resumes even if a hung call never answers — cost if wrong: none (GTK's 30 s ends it anyway on X11).
+- Task 1: Found while writing the tests: a read queued while paused could run after Resume, before Resume's skip, and capture what was copied while paused. Resume now starts a new epoch, and that read is dropped.
+- Task 2: Correction to Call 2: GTK on X11 makes a fresh widget for each clipboard request, so requests don't wait on each other. The loop's bound is 3 s, not 40 s; measured 134 ms. The old build fails both new checks (no timeout logged; the next copy waited for GTK's 30 s).
+- Task 2: Ruling: the foreign flag is the call's argument (a bool, or `[target, foreign]` for hasTarget), so other readers are unchanged — `CodesService` reads its own code back to clear it (P09-08/09; codes.sh "cleared 30 s after the paste" passes on the new build) and Ente import pastes.
+- Task 3: Ruling: only the last question is remembered: "Run it again" means the action just asked about — cost if wrong: one more press.
+- Task 4: Ruling: When is a column beside the types: one column (types, a head, four dates) is ~350 px and runs past the 380 px strip. Arrows still run through the types and on into When. Its counts are whole-history, as the type counts are.
+- Task 4: Ruling: every "no token" rule now means neither token (`PanelModel.hasToken`): Backspace, `?` for the sheet, Space for colour detail, and Sectioned's one Results column.
+- Task 4: Ruling: an empty date filter says when ("Nothing from today", "No links in the last 7 days"), and its button removes the date first, as Backspace does.
+- Task 5: Ruling: `column_test.dart` measures text in the system's fonts (as the shots do): the test font draws every glyph a full em wide, and with it codes, Settings and incognito showed overflows that real text doesn't have.
+- Task 5: The palette, Settings, the empty states and both popovers already fit the column; the type menu is clamped inside it. The pair view and the transfers pane have their own column tests (pair_view_test, transfers_pane_test).
+- Task 5: Not in Call 5's list: the multi-select footer (1009 px too wide) and the incognito banner (its message squeezed out) got column forms too.
+- Task 5: The strip shots (32) are pixel-identical with and without Task 5's code.
+- Task 6: Baseline on 6eed4ea: 10 runs kept 10–11 MB every time (not flaky on this build). Hypothesis 1 (the start sample is taken before start-up finishes) held: with no images the heap grows 39 → 55 MB in 10 s, and five 2560×1440 reads end at or below that control. Hypothesis 2 wasn't needed.
+- Task 6: Ruling: medians of 5 settled one-second samples, limit 4 MB (8 runs: 0 ± 2), plus malloc's mmapped blocks, where the large buffers live since the 128 KB threshold. A raw PNG leaked on purpose fails the new check at +18 MB, while `[heap]` still passed.
+- Task 7: Ruling: Mesa paired failing (192 > 190) doesn't block the rebuild. A same-session A/B, alternating, gives 6eed4ea 193, 179, 194 and e2c10bd 194, 200, 193, so plan 8 didn't cause it. One probe, `CLIPPY_MEM_NO_TRANSFER=1`, ties the swing to the two 10 MiB transfers (`mmap=` flat at 11–16, r8 177). Its holder wasn't looked for further — cost if wrong: about 13 MB held for a while after a large phone transfer, on software GL only as measured.
+
+## Outcome
+
+- **Built:** Tasks 1–7 (aa5df5e..e2c10bd, then this commit):
+  - 5557671: one clipboard read waits at most, every read times out, and capture never reads Clippy's own clipboard;
+  - 44b1550: a clip starting with `-` asks before an action's command;
+  - b60b954: the date token;
+  - ad388dc: the column's forms;
+  - e2c10bd: the decode-memory check, measuring settled medians and malloc's mmapped blocks.
+- **Bookkeeping:** the inventory's "Later evidence" table (24 rows: 21 done, 3 changed on purpose), and Outcome sections for plans 1 and 2a.
+- **Tests:** 774 pass (53 skipped: the opt-in shot renders), analyze is clean, `make -C extension test` passes, the roadmap check assigns all 334 rows.
+- **Loops (e2c10bd, alone):** every `tool/it` loop passes. That includes `capture.sh`'s stalled owner (the next copy lands in 134 ms; it waited out GTK's 30 s before) and `clipboard.sh`'s new decode-memory check, which no longer flakes. Shortcuts 10 of 10, `sync.sh` rc 0.
+- **Gates (e2c10bd, alone):**
+  - NVIDIA 251; legacy 250, and 249 over 16 rounds (r3 246 → r15 247); paired 251; `--shots` 240.
+  - Mesa 169; Mesa legacy 172; `--shots` 190, at the budget (r6 194).
+  - **Mesa paired 192, FAIL**, and plan 7's build fails it too. One block of about 13 MB, in malloc's mmapped blocks, comes and goes at rest after the two 10 MiB transfers; with no transfer the gate passes at 177. The numbers are in `tool/mem/README.md`; what holds it is for the owner.
+- **The soak (`soak.sh --hours 1`):** r25 241, slope +0.014 MB a round.
+- **The package:** `desktop_flutter/build/clippy_0.5.0_amd64.deb`, rebuilt from e2c10bd, sha256 `e4912758175acbe019a2adc299d7768ca0d235330483fcfe9a1660fbed2b2ad6`. `check-deb.sh` passes. Not installed; publishing it is the owner's.
+- **The 24 h soak:** started 2026-11-07 23:09 IST, detached in its own session (PID 775776). The verdict goes to `desktop_flutter/tool/mem/last-soak-24h.log` and the run log to `tool/mem/last-soak.log`; progress meanwhile is in `last-run-shots.log`. To stop it early: `kill -TERM -- -775776`. Don't build the bundle or run gates while it runs.
+- **Not built here:**
+  - plan 6 Tasks 1 and 8, the shell screenshot route (deferred after 0.5; the owner wants to talk it through first);
+  - Windows (0.6);
+  - the roadmap's "Not planned for 0.5" ideas.

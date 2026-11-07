@@ -299,8 +299,8 @@ class UpdateCheck extends ChangeNotifier {
   - paired 252 over 16 rounds (r3–r15 249–250; the 8-round run's slope failure is above); Mesa paired 187;
   - `--shots` 243 and 179.
 - **The soak (`soak.sh --hours 1`):** r25 251, slope +0.041 MB a round (before 1026f6a: r25 259, +0.61, FAIL).
-- **The package:** `desktop_flutter/build/clippy_0.5.0_amd64.deb`, built from 6eed4ea and checked by `check-deb.sh` (the upgrade simulated in a scratch root). Not installed; publishing it is the owner's.
-- **The 24 h soak:** started detached on 6eed4ea's bundle (2026-11-07 16:15 IST); its verdict is `desktop_flutter/tool/mem/last-soak-24h.log`, its run log `desktop_flutter/tool/mem/last-soak.log`.
+- **The package:** `desktop_flutter/build/clippy_0.5.0_amd64.deb`, built from 6eed4ea (sha256 `7fb26b88…`) and checked by `check-deb.sh` (the upgrade simulated in a scratch root). Not installed; publishing it is the owner's. **Superseded:** plan 8 rebuilt it at the same path from e2c10bd (see plan 8's Outcome).
+- **The 24 h soak:** started detached on 6eed4ea's bundle (2026-11-07 16:15 IST). The owner stopped it at 19:49, after 3 rounds (253 MB each), so plan 8 could build. Plan 8 started a new one on e2c10bd; `last-soak-24h.log` and `last-soak.log` are now that run's.
 - **For the owner:**
   - an apt upgrade over a real 0.4.x install;
   - the real phones (0.3.1 and `mobile/` 0.4.0);

@@ -815,3 +815,12 @@ Task 13 records the evidence for every row in the inventory.
   - In the inventory's evidence section, add an "M2a evidence (plan 2a)" table: every row in the disposition table, with `done` or `replaced` and the test names that prove it.
   - Then run `python3 -I docs/superpowers/plans/roadmap_check.py` from the repo root.
 - [ ] **Step 6: Commit.** `feat(flutter): the v2 panel, wired in; M2a evidence and memory gates`
+
+## Outcome
+
+Written by plan 8's audit (2026-11-07); progress was tracked in the ledger, so the boxes above stay unticked.
+
+- **Built:** Tasks 1–13, 166f806..940d6c3. The final-review fix pass is 9a6d101 (focus on Linux, menu targets, Enter, CRLF code, no blob reads in the list), and the deferred minors landed in plan 2b as a2631e8.
+- **Gates** (after 9a6d101, `tool/mem/README.md`): NVIDIA r8 254, legacy 252: OK. Mesa r8 180 OK, legacy 183. The owner then raised Mesa's budget to 190 for Panel v2 (c8828ba).
+- **Evidence:** the inventory's "M2a evidence": 30 done, 2 done with a v0.4.2 quirk fixed, and 38 changed on purpose.
+- **Deferred:** the date token (Call 8) was built in plan 8, Task 4.

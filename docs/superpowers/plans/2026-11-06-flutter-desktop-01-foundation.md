@@ -697,3 +697,12 @@ Expected: `334 inventory rows, 334 assigned` and exit 0.
 git add docs/superpowers/specs/2026-11-06-flutter-parity-inventory.md
 git commit -m "docs(flutter): tick M1 parity rows with their evidence"
 ```
+
+## Outcome
+
+Written by plan 8's audit (2026-11-07); progress was tracked in the ledger, so the boxes above stay unticked.
+
+- **Built:** Tasks 1–9, 2ff0568..d1c8f0f. The final-review fixes are 076ef6c..2520ffd: a hidden second launch, minimising, the heap trim after an image read, two privacy holes carried over from v0.4.2, Electron's full-size thumbnails, and a memory gate that sees leaks.
+- **Gates** (`tool/mem/README.md`): NVIDIA r8 248, legacy 250; Mesa r8 169, legacy 169. All OK.
+- **Evidence:** the inventory's "M1 evidence": 57 done, 6 changed on purpose, 22 hook only and 2 holds by construction. Those 24 were built in later milestones, and plan 8's "Later evidence" table names their tests.
+- **Carried:** the review's deferred minors went into the roadmap (bf3a51f). Plan 2a fixed six, plan 6 one, and plan 8 the last three: read limits, ownership, and the decode-memory check.
