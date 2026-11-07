@@ -19,6 +19,17 @@ tool/mem/run.sh --gate     # exit 1 if over budget or still growing
 measures an upgraded Electron history (full-size "thumbnails"). A deliberate
 leak (`CLIPPY_MEM_LEAK_MB=6`) fails the gate.
 
+- **`--paired`** (plan 5): a phone connected throughout, in `tool/it/netns.sh`, with 10 MiB each way first.
+- **`--shots`** (plan 6): two screenshot editor sessions each round after the hide, Enter with a mark and then Esc, on
+  a UI-like 2560×1440 shot (`make_shot_fixtures.py`, ~0.35 MB); round 1 adds a 5120×1440 one.
+- **Diagnosis:**
+  - `CLIPPY_MEM_SHOTS_MODE` (`enter`, `esc`, `window` for the editor's window alone, `image` for the preview alone);
+  - with `--shots`, every round's line adds PSS by mapping: `heap` (main arena), `dart` (Dart's named spaces),
+    `anon` (other arenas and large mallocs), `gpu`, `libs`;
+  - `GLIBC_TUNABLES` reaches the app (e.g. `glibc.malloc.arena_max=2`).
+- **`tool/mem/soak.sh [--hours N]`** (plan 7): §8's 24 h soak, 25 rounds with `--shots` (50 screenshots); the
+  least-squares slope over rounds 3–25 must stay at or under 0.1 MB a round.
+
 On Intel/AMD integrated GPUs PSS misses GPU buffers (GEM/GTT); measuring
 there must add `drm-total-*` from `/proc/<pid>/fdinfo` (spec §2).
 
@@ -41,3 +52,5 @@ there must add `drm-total-*` from `/proc/<pid>/fdinfo` (spec §2).
 | 2026-11-07 | plan 4 end (two-factor codes), run alone | r8 **247** (248 → 247) OK; legacy r8 **259** (261 → 260) OK, rounds 3 and 6 at 261–262 | r8 **170** (164 → 171) OK; legacy r8 **177** (171 → 177) OK | Codes add a service and controller at rest; the self-test skips the keyring. NVIDIA legacy still at the 260 edge (as plan 3) |
 | 2026-11-07 | plan 5 (M5) wired, run alone | r8 261 FAIL, legacy 266 FAIL; a same-session A/B against the M4 bundle: M4 243–252, M5 246–260 at rest: M5 costs about 7 MB once the panel is used | r8 **172** OK; legacy r8 **180** OK | `--paired` (new: a phone connected throughout in tool/it/netns.sh, 10 MiB each way first): NVIDIA r8 **254** OK; Mesa r8 197 FAIL |
 | 2026-11-07 | plan 5 end: `phones()` cached per change (every card asked by SQL on each build); the native heap trimmed after each transfer | r8 **254** OK (245 → 254); legacy r8 **261** FAIL (251–261) | `--paired`: r8 184 OK, 201, 203 FAIL over three runs (rounds 173–203; fresh-hidden 138 → 126 with the trim) | Mesa paired swings about 15 MB a run; NVIDIA legacy is plan 3's 260 edge. **Both for the owner** |
+| 2026-11-07 | plan 5 final-review fixes and plan 6 (M6) wired (a261cb7 + Task 9), run alone | r8 **253** OK; legacy 266 FAIL; paired r8 255, slope FAIL (one round at 262) | r8 **180** OK; legacy r8 **178** OK; paired 222 FAIL | `--shots` (new): NVIDIA 307 FAIL (269 → 305, then flat), Mesa 328 FAIL (205 → 328, ~15 MB a round). Diagnosed (plan 6 ledger): not the window, not the image, not Dart's heap (12–21 MB, flat) but glibc's per-thread arenas (~90 MB of unnamed anon), then main-heap fragmentation once the dynamic mmap threshold rose |
+| 2026-11-07 | the runner sets `M_ARENA_MAX` 2 and a fixed 128 KB `M_MMAP_THRESHOLD` (plan 6 Task 9) | r8 **244** OK (241 → 243); legacy r8 257, slope FAIL (243 → 255); paired r8 **254** OK; `--shots` r8 **247** OK (248 → 240) | r8 **156** OK; legacy r8 **163** OK; paired r8 **183** OK; `--shots` r8 **189** OK (181 → 182) | Every gate drops: NVIDIA −9, Mesa −24, Mesa paired −39, `--shots` −60 / −139. NVIDIA legacy is under budget at r8 for the first time since M3, but its slope fails |

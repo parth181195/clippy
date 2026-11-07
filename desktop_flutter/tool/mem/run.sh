@@ -3,18 +3,20 @@
 # runs the release app with --mem-selftest inside tool/it/session.sh, and
 # prints its `mem …` lines.
 #
-#   tool/mem/run.sh [--mesa] [--legacy] [--layout=<cards|mosaic|sectioned|spotlight>] [--translucent] [--gate]
+#   tool/mem/run.sh [--mesa] [--legacy] [--layout=<cards|mosaic|sectioned|spotlight>] [--translucent] [--paired] [--shots] [--gate]
 #
 # 8 rounds of show/scroll/hide (CLIPPY_MEM_ROUNDS), 30 s rests between them
 # (CLIPPY_MEM_REST), 60 s after the last. --legacy uses Electron-style
 # full-size thumbnails (the upgrade path). --gate exits 1 if the last round
 # at rest is over budget (260 MB NVIDIA, 190 MB Mesa), or if PSS still climbs
 # more than 2 MB a round between round 3 and the round before last (equal
-# rests): a plateau passes, a leak doesn't.
+# rests): a plateau passes, a leak doesn't. --shots adds two screenshot
+# editor sessions a round (Enter with a mark, then Esc) on a UI-like 2560x1440
+# shot, and a 5120x1440 one in round 1 (plan 6 Task 9).
 set -u
 MEM=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$MEM/../.." && pwd)
-MESA=; GATE=; LEGACY=; LAYOUT=; TRANSLUCENT=; PAIRED=
+MESA=; GATE=; LEGACY=; LAYOUT=; TRANSLUCENT=; PAIRED=; SHOTS=
 for a in "$@"; do
   case "$a" in
     --mesa) MESA=--mesa ;;
@@ -23,7 +25,8 @@ for a in "$@"; do
     --layout=*) LAYOUT=${a#--layout=} ;;
     --translucent) TRANSLUCENT=1 ;; # the runner's marker: an RGBA visual (plan 2b Call 10)
     --paired) PAIRED=1 ;; # a phone paired and connected throughout, in tool/it/netns.sh (plan 5 Call 14)
-    *) echo "usage: tool/mem/run.sh [--mesa] [--legacy] [--layout=<name>] [--translucent] [--paired] [--gate]" >&2; exit 2 ;;
+    --shots) SHOTS=1 ;;
+    *) echo "usage: tool/mem/run.sh [--mesa] [--legacy] [--layout=<name>] [--translucent] [--paired] [--shots] [--gate]" >&2; exit 2 ;;
   esac
 done
 FX=$(mktemp -d -t clippy-fx.XXXXXX)
@@ -31,7 +34,11 @@ trap 'rm -rf "$FX"' EXIT
 (cd "$ROOT" && dart run tool/mem/make_fixture_db.dart $LEGACY "$FX/clippy.db") >/dev/null || exit 2
 # The panel's layout for this run (plan 2b): stored like the app stores it.
 [ -z "$LAYOUT" ] || python3 -c "import sqlite3,sys; d=sqlite3.connect(sys.argv[1]); d.execute(\"INSERT OR REPLACE INTO settings(key,value) VALUES('layout',?)\", (sys.argv[2],)); d.commit()" "$FX/clippy.db" "$LAYOUT" || exit 2
-LOG="$MEM/last-run${MESA:+-mesa}${LEGACY:+-legacy}${LAYOUT:+-$LAYOUT}${TRANSLUCENT:+-translucent}${PAIRED:+-paired}.log"
+LOG="$MEM/last-run${MESA:+-mesa}${LEGACY:+-legacy}${LAYOUT:+-$LAYOUT}${TRANSLUCENT:+-translucent}${PAIRED:+-paired}${SHOTS:+-shots}.log"
+if [ -n "$SHOTS" ]; then
+  mkdir -p "$FX/shots" && python3 -I "$MEM/make_shot_fixtures.py" "$FX/shots" || exit 2
+  export CLIPPY_MEM_SHOTS="$FX/shots"
+fi
 if [ -n "$PAIRED" ]; then
   # A keyless paired row (the phone's first HELLO stores its key) and a
   # 10 MiB file to send; the fake phone sends 10 MiB back, then stays.

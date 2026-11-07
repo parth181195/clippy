@@ -175,6 +175,7 @@ class PanelWindow with WindowListener implements EditorWindow {
   Future<void> closeEditor() => _serial(() async {
         await _memory.release();
         await windowManager.hide();
+        await windowManager.setTitle('Clippy');
         _mode.value = WindowMode.hidden;
         logLine('[shot] editor closed');
       });

@@ -50,4 +50,16 @@ void main() {
     expect(AppArgs.parse(['--hidden', '--rgba']).rgba, true);
     expect(AppArgs.parse(['--hidden']).rgba, false);
   });
+
+  test('--shot-render and --shot-probe run only isolated (plan 6)', () {
+    for (final argv in [
+      ['--shot-render', '/tmp/r'],
+      ['--shot-probe', '/tmp/p'],
+    ]) {
+      final a = AppArgs.parse(argv);
+      expect(testFlagGuard(a, const {}), 2, reason: '$argv');
+      expect(testFlagGuard(a, const {'CLIPPY_ISOLATED': '1'}), isNull, reason: '$argv');
+    }
+    expect(AppArgs.parse(['--shot-probe', '/tmp/p']).shotProbe, '/tmp/p');
+  });
 }

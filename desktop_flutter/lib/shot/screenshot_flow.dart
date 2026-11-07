@@ -138,6 +138,9 @@ class ScreenshotFlow {
             _report(e.message, fromPanel: fromPanel || panelWasOpen);
             return;
           }
+          final shown = pngSize(preview.png);
+          logLine('[shot] preview ${shown?.$1}x${shown?.$2} for a ${layout.canvas.width.round()}x'
+              '${layout.canvas.height.round()} canvas at ${devicePixelRatio}x');
           final codec = await ui.instantiateImageCodec(preview.png);
           final image = (await codec.getNextFrame()).image;
           codec.dispose();

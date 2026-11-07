@@ -123,6 +123,7 @@ class ClipboardWatcher {
       _skipShot = null;
       _lastImageHash = hash;
       s.hold._dropped = true;
+      logLine('[capture] dropped the screenshot\'s own copy (${image.width}x${image.height})');
       return;
     }
     if (hash == _lastImageHash) return;

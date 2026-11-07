@@ -8,7 +8,8 @@ class AppArgs {
       this.codesProbe,
       this.syncProbe,
       this.syncHost,
-      this.shotRender});
+      this.shotRender,
+      this.shotProbe});
 
   /// `--rgba`: added by the runner when the window got an RGBA visual, so the
   /// panel can be translucent (plan 2b Call 10).
@@ -36,6 +37,10 @@ class AppArgs {
   /// (test only; tool/it/shot-render.sh).
   final String? shotRender;
 
+  /// `--shot-probe <dir>`: runs `<dir>/steps` in each editor that opens
+  /// (test only; tool/it/screenshot.sh).
+  final String? shotProbe;
+
   static AppArgs parse(List<String> argv) {
     String? after(String flag) {
       final i = argv.indexOf(flag);
@@ -51,6 +56,7 @@ class AppArgs {
       syncProbe: after('--sync-probe'),
       syncHost: after('--sync-host'),
       shotRender: after('--shot-render'),
+      shotProbe: after('--shot-probe'),
     );
   }
 }
@@ -64,6 +70,7 @@ int? testFlagGuard(AppArgs args, Map<String, String> env) {
       args.codesProbe != null ||
       args.syncProbe != null ||
       args.syncHost != null ||
-      args.shotRender != null;
+      args.shotRender != null ||
+      args.shotProbe != null;
   return testOnly && env['CLIPPY_ISOLATED'] != '1' ? 2 : null;
 }

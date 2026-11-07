@@ -40,6 +40,7 @@ import 'shot/editor_view.dart';
 import 'shot/portal_shots.dart';
 import 'shot/screenshot_flow.dart';
 import 'shot/shot_channel.dart';
+import 'shot/shot_probe.dart';
 import 'shot/shot_render_probe.dart';
 import 'shell/copy_feedback.dart';
 import 'shell/gnome_shortcuts.dart';
@@ -206,8 +207,12 @@ Future<void> main(List<String> argv) async {
   );
   // Screenshots (M6): GNOME's picker through the portal, then the editor in
   // the same window.
+  // The memory self-test's screenshots come from fixture files (test only).
+  final memShots = selftest != null && Platform.environment['CLIPPY_MEM_SHOTS'] != null
+      ? MemShots(Platform.environment['CLIPPY_MEM_SHOTS']!)
+      : null;
   final shotsFlow = ScreenshotFlow(
-    source: () async => PortalShots(bus),
+    source: () async => memShots?.source ?? PortalShots(bus),
     watcher: watcher,
     shots: ShotChannel(),
     clipboard: clipboard,
@@ -289,6 +294,7 @@ Future<void> main(List<String> argv) async {
   await sync.start();
   if (args.syncProbe case final dir?) unawaited(runSyncProbe(dir, sync));
   if (args.codesProbe case final dir?) unawaited(runCodesProbe(dir, codes: codes, view: codesView));
+  if (args.shotProbe case final dir?) runShotProbe(dir, shotsFlow);
   // 5. The UI. Ctrl+O's copies of images and files are emptied at start.
   final runtimeDir = Platform.environment['XDG_RUNTIME_DIR'];
   if (runtimeDir != null) emptyOpenDir(runtimeDir);
@@ -387,7 +393,7 @@ Future<void> main(List<String> argv) async {
     if (n > 0) logLine('re-cut $n legacy thumbnails');
     model.refresh(); // the backfill learnt every thumbnail's size: cards get their widths
   });
-  if (selftest != null) return runMemSelftest(panel: panel, scroll: scroll);
+  if (selftest != null) return runMemSelftest(panel: panel, scroll: scroll, shots: memShots == null ? null : (memShots, shotsFlow));
   // A cold start without --hidden opens the panel; the main thread is busy
   // then, so the shell gets 1 s to answer (P03-32).
   if (!args.hidden) unawaited(panel.show(shellTimeout: const Duration(seconds: 1)));

@@ -255,7 +255,7 @@ Esc gives the error `io.clippy.Shell.Error.Cancelled`. A test-only `CaptureRect(
   InsertResult insertClip({..., String? contentHash});  // a given hash is stored as is; null hashes in Dart
   ```
 
-- [ ] **Tests:**
+- [x] **Tests:**
   - `the watcher dedupes images by the native hash`:
     - the same `sha256` with different `png` bytes emits once;
     - the same bytes with different hashes emit twice.
@@ -263,8 +263,8 @@ Esc gives the error `io.clippy.Shell.Error.Cancelled`. A test-only `CaptureRect(
   - `clipboard.sh`:
     - a `readText` issued during a 2560×1440 `readImage` answers in < 100 ms (the probe logs the latency);
     - `image 2560x1440 thumb=320x180` still passes.
-- [ ] **Implement.** The pipeline passes `image.sha256` to `insertClip`.
-- [ ] Commit `fix(flutter): image reads off the GTK main thread, hashed once`.
+- [x] **Implement.** The pipeline passes `image.sha256` to `insertClip`.
+- [x] Commit `fix(flutter): image reads off the GTK main thread, hashed once`.
 
 ### Task 3: The portal capture, and one capture → one clip
 
@@ -299,7 +299,7 @@ Esc gives the error `io.clippy.Shell.Error.Cancelled`. A test-only `CaptureRect(
   }
   ```
 
-- [ ] **Tests:**
+- [x] **Tests:**
   - **Portal** (a fake portal on a private `DBusServer`, as `colour_picker_test` does):
     - `a shot returns the uri's path, asked with interactive and modal`: the fixture URI is `file:///home/u/Pictures/Screenshots/Screenshot%20From%202026-11-07%2010-11-12%20%C3%A9.png`, and the path comes back decoded (`Uri.parse(uri).toFilePath()`), with spaces and the `é`;
     - `code 1 is ShotCancelled; code 2, no portal and no answer in time are ShotFailed`;
@@ -314,8 +314,8 @@ Esc gives the error `io.clippy.Shell.Error.Cancelled`. A test-only `CaptureRect(
     - `a portal that leaves no copy ends the hold with droppedShotCopy false`, and `droppedShotCopy` is true after either drop above;
     - `a hold left open ends itself after 5 minutes` (fake clock);
     - `no image is read on a timer while held` (`imageReads` counts change events and the one read at the end).
-- [ ] **Implement.**
-- [ ] Commit `feat(flutter): the portal screenshot, and one capture makes one clip`.
+- [x] **Implement.**
+- [x] Commit `feat(flutter): the portal screenshot, and one capture makes one clip`.
 
 ### Task 4: The native preview and render
 
@@ -347,7 +347,7 @@ Esc gives the error `io.clippy.Shell.Error.Cancelled`. A test-only `CaptureRect(
   class ShotRender { final Uint8List png, thumb; final int width, height; final String sha256; }
   ```
 
-- [ ] **Tests:**
+- [x] **Tests:**
   - **Dart side:**
     - `render sends each stroke as {tool, argb, width, points: Float32List} in image pixels` (mock channel);
     - replies decode into `ShotPreview` and `ShotRender`;
@@ -364,11 +364,11 @@ Esc gives the error `io.clippy.Shell.Error.Cancelled`. A test-only `CaptureRect(
       - `preview(…, 1176, 662)` fits within 1176 × 662;
       - a 400×300 preview stays 400×300.
     - **Odd sizes:** 1×1, 300×4000 and 5120×1440 render at their own size; 32768 px wide is refused.
-- [ ] **Implement:**
+- [x] **Implement:**
   - one GTask per call;
   - `cairo_image_surface_create_from_png_stream` in, `cairo_surface_write_to_png_stream` out;
   - free, then `malloc_trim(0)` on idle after the reply, as `clipboard_channel.cc` does.
-- [ ] Commit `feat(flutter): native screenshot preview and render`.
+- [x] Commit `feat(flutter): native screenshot preview and render`.
 
 ### Task 5: The editor
 
@@ -400,7 +400,7 @@ Esc gives the error `io.clippy.Shell.Error.Cancelled`. A test-only `CaptureRect(
   }
   ```
 
-- [ ] **Tests:**
+- [x] **Tests:**
   - **Layout:**
     - Call 8's three cases, exactly;
     - the window always fits the monitor;
@@ -418,8 +418,8 @@ Esc gives the error `io.clippy.Shell.Error.Cancelled`. A test-only `CaptureRect(
     - a disabled Undo says "Nothing to undo";
     - `disposes its preview image on unmount` (`debugDisposed`; RF 5);
     - the painted stroke uses Task 4's widths, caps and alpha.
-- [ ] **Implement** with v2's `SettingsSegmented`, `TextBtn`, `PrimaryBtn` and `KeyTooltip`. The painter draws the preview scaled to the canvas, then each stroke as one path.
-- [ ] Commit `feat(flutter): the screenshot editor`.
+- [x] **Implement** with v2's `SettingsSegmented`, `TextBtn`, `PrimaryBtn` and `KeyTooltip`. The painter draws the preview scaled to the canvas, then each stroke as one path.
+- [x] Commit `feat(flutter): the screenshot editor`.
 
 ### Task 6: The flow, and the window's editor mode
 
@@ -460,7 +460,7 @@ Esc gives the error `io.clippy.Shell.Error.Cancelled`. A test-only `CaptureRect(
   String picturesDir(Map<String, String> env);  // user-dirs.dirs, else $HOME/Pictures
   ```
 
-- [ ] **Tests:**
+- [x] **Tests:**
   - **Order** (RF 4), with the window opening only after the capture returns:
     1. hide the panel;
     2. 250 ms;
@@ -493,13 +493,13 @@ Esc gives the error `io.clippy.Shell.Error.Cancelled`. A test-only `CaptureRect(
     - no `.part` is left behind.
   - **No marks:** Enter copies the original bytes without calling `render`.
   - **A `ShotTaken(temporary: true)`** file is deleted once read.
-- [ ] **Implement.** While editing:
+- [x] **Implement.** While editing:
   - `onWindowBlur` does nothing;
   - `show` and `toggle` focus the editor;
   - `hide` and `hideForPaste` return.
 
   `closeEditor` runs `PanelMemory.release`, then hides.
-- [ ] Commit `feat(flutter): capture, edit, copy or save`.
+- [x] Commit `feat(flutter): capture, edit, copy or save`.
 
 ### Task 7: Ways in: D-Bus, the top bar, Ctrl K, the shortcut
 
@@ -532,7 +532,7 @@ Esc gives the error `io.clippy.Shell.Error.Cancelled`. A test-only `CaptureRect(
   - `Settings.hotkeyScreenshot`;
   - `shortcutActions['screenshot'] == 'TakeScreenshot'`, also in `optionalShortcuts`.
 
-- [ ] **Tests:**
+- [x] **Tests:**
   - **D-Bus:**
     - `exports exactly the v0.4.2 io.clippy.App methods plus TakeScreenshot()`;
     - `TakeScreenshot` reaches its handler.
@@ -544,11 +544,11 @@ Esc gives the error `io.clippy.Shell.Error.Cancelled`. A test-only `CaptureRect(
     - a set chord writes name `'Clippy: screenshot'` and command `'gdbus call --session --dest io.clippy.App --object-path /io/clippy/App --method io.clippy.App.TakeScreenshot'`, after the five v0.4.2 actions;
     - the sheet lists it only when it's set.
   - **Extension** (`make -C extension test`, gjs): `listsMethod` is true for the app's XML, and false for v0.4.2's XML and for garbage.
-- [ ] **Implement.** The extension's item:
+- [x] **Implement.** The extension's item:
   - sits after "Toggle incognito", hidden at first;
   - runs `Introspect` on each menu open, and in `_refreshStatus` while the name has an owner, and shows when the method is listed;
   - calls `TakeScreenshot` when activated.
-- [ ] Commit `feat(flutter): take a screenshot from the top bar, Ctrl K or a shortcut`.
+- [x] Commit `feat(flutter): take a screenshot from the top bar, Ctrl K or a shortcut`.
 
 ### Task 8: Capture inside the shell (only if Task 1 passed)
 
@@ -596,7 +596,7 @@ Esc gives the error `io.clippy.Shell.Error.Cancelled`. A test-only `CaptureRect(
   - `tool/mem/README.md`;
   - the roadmap.
 
-- [ ] **`screenshot.sh`.** Setup: monitors `2560x1440,1920x1080`; fake-shell answers the 1920 one; the fake portal starts first.
+- [x] **`screenshot.sh`.** Setup: monitors `2560x1440,1920x1080`; fake-shell answers the 1920 one; the fake portal starts first.
   - **`TakeScreenshot` with portal `ok`, steps `strokes; save; copy`:**
     - **Window:** `xwininfo -name 'Clippy screenshot'` matches `editorLayout` on the 1920 monitor. The logged preview is ≤ canvas × DPR.
     - **Pixels:** the annotated file in `~/Pictures/Screenshots` and the clipboard's `image/png` both have the fixture's size and Task 4's pixels.
@@ -607,14 +607,14 @@ Esc gives the error `io.clippy.Shell.Error.Cancelled`. A test-only `CaptureRect(
   - **Portal `nocopy`, steps `escape`:** no clip.
   - **`TogglePanel` while editing:** the editor keeps its geometry.
   - **Focus (`isFocused`):** logged, not gated.
-- [ ] **Run everything, alone** (nothing loading the CPU during gates):
+- [x] **Run everything, alone** (nothing loading the CPU during gates):
   - `flutter test`, `analyze`, and `make -C extension test`;
   - every `tool/it` loop;
   - **the four existing gates, then in the same sitting `tool/mem/run.sh --shots --gate` and `--shots --mesa --gate`:**
     - **Workload:** 2 editor sessions a round × 8 rounds (16), alternating Enter and Esc, on a ~0.3 MB 2560×1440 UI-like fixture. Round 1 adds a 5120×1440 shot.
     - **Pass:** within budget (260 / 190), with no climb over 2 MB a round.
     - **Record** each `--shots` r8 against the plain run's (expect within ~8 MB; Mesa swings ±7). NVIDIA legacy already sits at 259–262 (plan 4), so an edge result there isn't M6's.
-- [ ] **Evidence:**
+- [x] **Evidence:**
   - README's M6 row (plain and `--shots`);
   - this plan's checklist ticked;
   - **the roadmap:**
@@ -626,7 +626,7 @@ Esc gives the error `io.clippy.Shell.Error.Cancelled`. A test-only `CaptureRect(
       - extension 0.5.0 is installed by M7's upkeep;
       - the soak's 50 screenshots run as `CLIPPY_MEM_SHOTS` with longer rests;
   - **the owner checks in Call 10.**
-- [ ] Commit `feat(flutter): M6 wired in; evidence and memory gates`.
+- [x] Commit `feat(flutter): M6 wired in; evidence and memory gates`.
 
 ## Spec §7 checklist
 
@@ -658,4 +658,5 @@ Esc gives the error `io.clippy.Shell.Error.Cancelled`. A test-only `CaptureRect(
 
 ## Spike outcome
 
-_Task 1 fills this in: pass or fail per criterion, the 47–49 evidence, and whether Task 8 is built._
+Not run. Settled question 1 put 0.5 on the portal route and deferred the shell spike (Tasks 1 and 8) to after 0.5; the
+roadmap's "Not planned for 0.5" carries it. Task 8 is not built.
