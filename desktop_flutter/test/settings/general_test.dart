@@ -90,4 +90,18 @@ void main() {
     await t.pump();
     expect((store.value.soundOnCopy, store.value.notificationsOnCopy), (false, true));
   });
+
+  testWidgets('launch at login and crash reports show, and save (P14-01, P14-06)', (t) async {
+    await pump(t);
+    expect(find.text('Launch at login'), findsOneWidget);
+    expect(find.text('Crash reports'), findsOneWidget);
+    for (final k in ['toggle-autostart', 'toggle-crash-reports']) {
+      await t.ensureVisible(find.byKey(ValueKey(k)));
+      await t.pump();
+      await t.tap(find.byKey(ValueKey(k)), kind: PointerDeviceKind.mouse);
+      await t.pump();
+    }
+    expect((store.value.autostart, store.value.errorReporting), (false, false));
+    expect((db.settingsRows()['autostart'], db.settingsRows()['error_reporting']), ('false', 'false'));
+  });
 }

@@ -5,9 +5,9 @@ import 'controls.dart';
 import 'sections.dart';
 import 'settings_view.dart';
 
-/// Settings → General: on copy (sound, notifications; P10-04), and history
-/// size and Clear history. Sync, launch at login and crash reports arrive
-/// with their milestones (PX-23 ~).
+/// Settings → General: on copy (sound, notifications; P10-04), links, the
+/// phone, incognito, history size and Clear history, then launch at login
+/// and crash reports (P14-01, P14-06).
 class GeneralSection extends StatefulWidget {
   const GeneralSection({super.key, required this.deps});
   final SettingsDeps deps;
@@ -125,6 +125,26 @@ class _GeneralSectionState extends State<GeneralSection> {
                     PrimaryBtn('Clear', onPressed: _clear),
                   ]),
                 ),
+            ]),
+            SettingsGroup(title: 'App', rows: [
+              SettingsRow(
+                label: 'Launch at login',
+                note: 'Starts Clippy hidden with your session',
+                control: SettingsToggle(
+                  key: const ValueKey('toggle-autostart'),
+                  value: s.autostart,
+                  onChanged: (v) => d.store.update((x) => x.copyWith(autostart: v)),
+                ),
+              ),
+              SettingsRow(
+                label: 'Crash reports',
+                note: 'Error reports to Sentry, to help fix bugs. Never what you copied.',
+                control: SettingsToggle(
+                  key: const ValueKey('toggle-crash-reports'),
+                  value: s.errorReporting,
+                  onChanged: (v) => d.store.update((x) => x.copyWith(errorReporting: v)),
+                ),
+              ),
             ]),
           ]);
         },
