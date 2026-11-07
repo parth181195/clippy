@@ -30,6 +30,26 @@ if [ "$HOST" = electron ]; then
     [ $rc = 0 ] || { echo "--- host log (tail)"; grep -v "^\s*$" "$1/host.log" | tail -${SYNC_LOG_LINES:-25}; }
     exit $rc' _ "$T" "$E" "$IT" "$QUICK"
 else
-  echo "sync.sh: the Flutter host arrives with plan 5 Task 13" >&2
-  exit 2
+  # The release build in a headless session inside the private network: a
+  # fake Avahi on its system bus, the fake shell, and xclip for captures.
+  CLIPPY_IT_TIMEOUT=${CLIPPY_IT_TIMEOUT:-900} "$IT/session.sh" --net -- bash -c '
+    PHONE=$1; QUICK=$2
+    mkdir -p "$T/probe"
+    gjs -m "$IT/fake-avahi.js" >"$T/avahi.log" 2>&1 &
+    AVAHI=$!
+    echo "0 0 2560 1440" >"$T/answer"
+    gjs -m "$IT/fake-shell.js" "$T/answer" >"$T/fake.log" 2>&1 &
+    FAKE=$!
+    printf "#!/bin/sh\nprintf %%s \"\$1\" | xclip -selection clipboard >/dev/null 2>&1\nsleep 1.2\n" >"$T/copy.sh"
+    chmod +x "$T/copy.sh"
+    "$APP" --hidden --sync-probe "$T/probe" --sync-host 127.0.0.1 >"$T/app.log" 2>&1 &
+    APPPID=$!
+    for _ in $(seq 1 120); do grep -q "\[sync\] probe ready" "$T/app.log" 2>/dev/null && break; sleep 0.25; done
+    python3 -I "$IT/sync_driver.py" --host flutter --dir "$T/probe" --db "$CLIPPY_DB" --phone "$PHONE" --log "$T/app.log" \
+      --capture "$T/copy.sh" --avahi-log "$T/avahi.log" $QUICK
+    rc=$?
+    [ $rc = 0 ] || { echo "--- app log (tail)"; grep -v "^\s*$" "$T/app.log" | tail -${SYNC_LOG_LINES:-25}; }
+    kill "$APPPID" "$FAKE" "$AVAHI" 2>/dev/null
+    wait "$APPPID" "$FAKE" "$AVAHI" 2>/dev/null
+    exit $rc' _ "$T/fake_phone" "$QUICK"
 fi

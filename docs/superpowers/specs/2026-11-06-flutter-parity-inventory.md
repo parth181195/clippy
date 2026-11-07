@@ -844,3 +844,63 @@ Every row the roadmap assigns to M4, ticked with the tests or loops that show it
 | P09-39 | done | test/settings/codes_section_test.dart (a delete re-reads the counts); test/codes/manage_test.dart (a rename re-reads the list); both listen to CodesService |
 | P09-40 | done | test/codes/codes_service_test.dart::HOTP: Next advances the counter (P09-12); using a code stamps last_used_at (P09-40); Ente's note is stored (lib/codes/codes_service.dart importAll) |
 | PN-14 | changed on purpose | test/codes/safe_storage_test.dart: the Secret Service is the only backend (KWallet's own API isn't read; KWallet 6 can serve the Secret Service); no Secret Service, or one that stays locked, is no keyring (plan 4 Call 1) |
+
+## M5 evidence (plan 5, 2026-11-07)
+
+Every row the roadmap assigns to M5, ticked with the tests or loops that show it, or what plan 5 changed it to (roadmap "Changed on purpose"). Paths are under `desktop_flutter/`. The wire was first replayed against v0.4.2's own sync code, then against the 0.5 release build: `tool/it/fixtures/sync-electron-v0.4.2.txt`, `sync-flutter.txt`, and `sync-diff.md`, where every difference names a Call. 5 done, 31 changed on purpose. Still the owner's: the real-phone run (0.3.1 and 0.4.0) on a test profile.
+
+| Row | Status | Evidence |
+|---|---|---|
+| P11-01 | changed on purpose | test/panel/pair_view_test.dart::opening: Ctrl K and the empty state; ::waiting: the QR, three steps, the ticking countdown, the host line, no typed code; ::paired: …F2 to Devices; Devices' Pair button (test/settings/devices_section_test.dart); Ctrl R for a new code (plan 5 Call 11) |
+| P11-02 | changed on purpose | test/sync/pairing_payload_test.dart::the QR's JSON and the short code equal Electron's; ::the LAN address skips Docker, libvirt and VPNs; test/sync/pairing_test.dart::the QR: this desktop's identity, a new key and qr_id each time; tool/it/sync.sh (the release build against the fake phone, in a private network; diff in tool/it/fixtures/sync-diff.md) step 1 (plan 5 Call 4) |
+| P11-03 | changed on purpose | test/sync/pairing_test.dart::a code at 60 001 ms gets no ACK…; ::start failures say why; test/panel/pair_view_test.dart::expired: "That code timed out", the TCP hint; Ctrl R; tool/it/sync.sh (the release build against the fake phone, in a private network; diff in tool/it/fixtures/sync-diff.md) step 8 (the code at 61 s) |
+| P11-04 | changed on purpose | test/sync/pairing_payload_test.dart (the short code equals Electron's); not shown: no phone can enter it (plan 5, drafting question 1) |
+| P11-05 | changed on purpose | test/sync/pairing_test.dart::pairing: the code-keyed HELLO saves the phone and is ACKed; the code works once; ::a paired phone reconnecting while a code waits is itself (Review Focus 1); tool/it/sync.sh (the release build against the fake phone, in a private network; diff in tool/it/fixtures/sync-diff.md) steps 1 and 8 |
+| P11-06 | done | test/panel/pair_view_test.dart::Esc while waiting cancels the code…; test/sync/pairing_test.dart::lifecycle: nothing binds with no phone; cancel with none paired stops it |
+| P11-07 | changed on purpose | test/sync/server_test.dart (6 tests): keying; strangers cut at 64 KiB, after 10 s, as the 9th; no permessage-deflate; pings; backpressure; routing (plan 5 Call 2) |
+| P11-08 | changed on purpose | test/sync/advertiser_test.dart (4 tests): v0.4.2's service through Avahi, collisions, no Avahi, restarts; tool/it/sync.sh (the release build against the fake phone, in a private network; diff in tool/it/fixtures/sync-diff.md) step 10 (plan 5 Call 1) |
+| P11-09 | changed on purpose | test/sync/hello_test.dart::refusals close the socket and say why (Review Focus 4); ::a HELLO naming another paired phone's id is refused; tool/it/sync.sh (the release build against the fake phone, in a private network; diff in tool/it/fixtures/sync-diff.md) step 6 (plan 5 Call 5) |
+| P11-10 | changed on purpose | test/sync/clipboard_sync_test.dart::after a HELLO: ACK, THEME, the backfill to that phone only, then its outbox; test/sync/syncable_test.dart::the backfill…; tool/it/sync.sh (the release build against the fake phone, in a private network; diff in tool/it/fixtures/sync-diff.md) steps 1 and 7 |
+| P11-11 | changed on purpose | test/sync/clipboard_sync_test.dart::after a HELLO… SYNC_REQUEST answers the asker |
+| P11-12 | changed on purpose | test/sync/clipboard_sync_test.dart::auto-sync: a capture to every phone, inlined up to 4 KB; never a secret…; tool/it/sync.sh (the release build against the fake phone, in a private network; diff in tool/it/fixtures/sync-diff.md) step 3 |
+| P11-13 | done | test/sync/clipboard_sync_test.dart::incoming: stored from the phone once; duplicates, junk and "Accept" off are dropped; tool/it/sync.sh (the release build against the fake phone, in a private network; diff in tool/it/fixtures/sync-diff.md) step 2 (not put on the clipboard) |
+| P11-14 | done | test/panel/send_test.dart::the menu: one phone, one row; two, a row each, and choosing sends to it (P11-14); test/sync/clipboard_sync_test.dart (two phones) |
+| P11-15 | changed on purpose | test/settings/devices_section_test.dart::each phone: order, details, key, and its state, a refusal's too; ::F2 renames…; ::Del asks…; ::Pair: the button and the notes (plan 5 Call 11) |
+| P11-16 | done | test/sync/pairing_test.dart::unpair() tells the phone first, then closes and forgets it; the server stops; test/settings/devices_section_test.dart::Del asks; Esc keeps; Del again unpairs and tells the phone |
+| P11-17 | changed on purpose | test/sync/pairing_test.dart::UNPAIR from a phone forgets the session's phone, whatever from says; none left stops the server; tool/it/sync.sh (the release build against the fake phone, in a private network; diff in tool/it/fixtures/sync-diff.md) step 11 |
+| P11-18 | changed on purpose | test/panel/sync_caption_test.dart::every state's dot, copy and link (X§3.4); ::"synced …" re-ticks every 5 s; ::captionFor: none, pairing, connected, offline, paused, refused |
+| P11-19 | changed on purpose | test/sync/clipboard_sync_test.dart::Send: in full to one phone; queued once while away; never a hidden clip; test/sync/delivery_test.dart (4 tests); tool/it/sync.sh (the release build against the fake phone, in a private network; diff in tool/it/fixtures/sync-diff.md) steps 4 and 7 |
+| P11-20 | changed on purpose | test/sync/delivery_test.dart::a phone that drops off mid-send: back in the outbox… then sent once (Review Focus 2); ::the drain drops rows whose clip is gone or hidden; test/data/sync_tables_test.dart::the outbox: FIFO, one row per phone and clip, 24 h purge; tool/it/sync.sh (the release build against the fake phone, in a private network; diff in tool/it/fixtures/sync-diff.md) step 7 |
+| P11-21 | changed on purpose | test/sync/clipboard_sync_test.dart::THEME: the resolved mode, and the accent or null for Bone; pushTheme sends it again; lib/main.dart sends it on a theme or OS change; tool/it/sync.sh (the release build against the fake phone, in a private network; diff in tool/it/fixtures/sync-diff.md) step 9 (plan 5 Call 9) |
+| P11-22 | changed on purpose | test/sync/syncable_test.dart (syncable and the backfill); ::no file under lib/sync/ imports lib/codes/; test/sync/clipboard_sync_test.dart (auto-sync and Send refuse hidden clips) (plan 5 Call 6) |
+| P11-23 | done | test/sync/envelope_test.dart (3 tests): v0.4.2's key order, phone 0.4.0's and 0.3.1's HELLO, any JSON number for ts; test/sync/frame_test.dart (Electron's frames byte for byte) |
+| P11-24 | changed on purpose | test/data/sync_tables_test.dart::the desktop's identity: v0.4.2's row unchanged, or one made in its format, once; the QR now carries it (test/sync/pairing_test.dart::the QR…) |
+| P11-25 | changed on purpose | not carried (dead in v0.4.2); unpairing one phone is P11-16 |
+| P12-01 | changed on purpose | test/panel/send_test.dart::Ctrl Shift S sends the selected clip and says what happened; ::the hover bar and the stage name the phone; images say up to 10 MB; test/sync/transfers_test.dart::out: … |
+| P12-02 | changed on purpose | test/sync/transfers_test.dart::out: the offer as v0.4.2 makes it, chunks after ACCEPT, DONE; only the chosen phone (a file keeps its name); tool/it/sync.sh (the release build against the fake phone, in a private network; diff in tool/it/fixtures/sync-diff.md) step 4 |
+| P12-03 | changed on purpose | test/sync/transfers_test.dart::size: one byte over 10 MB fails before any offer; exactly 10 MB is offered; ::hostile offers… (an 11 MiB offer gets too_large); the labels say "up to 10 MB" |
+| P12-04 | changed on purpose | test/sync/transfers_test.dart::in: chunks in any order become an image clip from that phone, with a thumbnail; stored with Accept off; ::hostile offers are refused with a reason (Review Focus 5); tool/it/sync.sh (the release build against the fake phone, in a private network; diff in tool/it/fixtures/sync-diff.md) step 5 |
+| P12-05 | changed on purpose | test/panel/transfers_pane_test.dart::the header, a running row, a failed row with Retry, a done row; ::docked: the rows stack above the footer |
+| P12-06 | changed on purpose | test/sync/transfers_test.dart::cancel tells the phone and the row goes…; test/panel/transfers_pane_test.dart::Ctrl K "Cancel sending X" cancels it; ::it shows beside the list only… (Esc hides, never cancels) |
+| P12-07 | changed on purpose | test/sync/transfers_test.dart::failures say why; Retry offers again, or queues while the phone is away (the failed state now exists) |
+| P12-08 | changed on purpose | test/sync/transfers_test.dart::out: … only the chosen phone (fixed) |
+| P12-09 | changed on purpose | test/panel/transfers_pane_test.dart::it shows beside the list only: not empty, not in Settings; the strip gets the rest (the toast doesn't overlap the pane) |
+| P14-13 | changed on purpose | test/panel/sync_caption_test.dart (CaptionNone: "No phone paired · Pair"); test/panel/pair_view_test.dart::opening: … the empty state |
+| P04-15 | changed on purpose | test/panel/send_test.dart::multi-select: the chosen clips that may sync, then "Sent 3 of 4" (P04-15) |
+
+**Earlier rows whose "→ M5" part M5 finished:**
+
+| Row | Evidence |
+|---|---|
+| P01-18 | lib/main.dart onNewClip: sound, notification, panel, sync.onLocalClip, then the preview (v0.4.2's order); test/sync/clipboard_sync_test.dart::auto-sync… |
+| P02-18 | lib/main.dart onRemoteClip re-lists and never prunes |
+| P03-26, P03-27 | test/panel/send_test.dart (the hover bar, the stage, the menu) |
+| P03-33 | test/panel/pair_view_test.dart |
+| P06-02 | test/panel/sync_caption_test.dart ("Capture paused · Pixel 8 connected") |
+| P06-05 | test/sync/clipboard_sync_test.dart (no incognito check on phone clips) and test/sync/transfers_test.dart (files stored whatever Accept says) |
+| P14-08 | test/panel/surfaces_test.dart (the sheet lists Send to phone and Pair a phone) |
+| P14-10 | test/panel/pair_view_test.dart::opening: … the empty state |
+| PX-21 | test/panel/transfers_pane_test.dart (Esc hides and never cancels a transfer) |
+| PX-23 | test/settings/devices_section_test.dart (Settings → Devices) |
+| PX-40 | test/sync/clipboard_sync_test.dart::THEME… (the accent goes to the phone) |
+| PX-52, PX-53 | test/settings/devices_section_test.dart::General's phone switches save, and the next message reads them |

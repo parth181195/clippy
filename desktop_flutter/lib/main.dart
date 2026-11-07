@@ -10,6 +10,7 @@ import 'package:window_manager/window_manager.dart';
 import 'actions/open_clip.dart';
 import 'actions/run_action.dart';
 import 'app/args.dart';
+import 'app/version.dart';
 import 'app/incognito.dart';
 import 'app/clipboard_probe.dart';
 import 'app/mem.dart';
@@ -28,6 +29,11 @@ import 'codes/codes_probe.dart';
 import 'codes/codes_service.dart';
 import 'codes/safe_storage.dart';
 import 'panel/clip_meta.dart' show appMark;
+import 'panel/sync_caption.dart';
+import 'sync/clipboard_sync.dart' show themePayload;
+import 'sync/sync_probe.dart';
+import 'sync/sync_service.dart';
+import 'sync/transfers.dart';
 import 'shell/colour_picker.dart';
 import 'shell/copy_feedback.dart';
 import 'shell/gnome_shortcuts.dart';
@@ -94,10 +100,15 @@ Future<void> main(List<String> argv) async {
   // on; a landed preview re-lists the panel in place.
   final previews = LinkPreviews(
       db: db, enabled: () => selftest == null && settings.value.linkPreviewsEnabled, onUpdated: (_) => model.refresh());
+  // Sync (M5), made once the clipboard exists; the settings hook needs it.
+  late final SyncService sync;
   settings.onApplied = (old, now) {
     if (old.windowTransparent != now.windowTransparent || old.theme != now.theme) {
       syncTranslucencyMarker(dbPath, now);
     }
+    // THEME goes again when the resolved theme or accent changes (P11-21 ~).
+    final b = WidgetsBinding.instance.platformDispatcher.platformBrightness;
+    if (themePayload(old, b) != themePayload(now, b)) sync.pushTheme();
     final chords = shortcutChords(now);
     if (selftest == null && chords.entries.any((e) => shortcutChords(old)[e.key] != e.value)) {
       unawaited(gnome.installAll(chords));
@@ -112,6 +123,20 @@ Future<void> main(List<String> argv) async {
   final feedback = CopyFeedback(settings: () => settings.value, soundFile: bundledCopySound(), notify: dbusNotify(bus));
   final focused = FocusedApp();
   final clipboard = ClipboardChannel();
+  sync = SyncService(
+    db: db,
+    settings: () => settings.value,
+    version: appVersion,
+    hostOverride: args.syncHost,
+    cutThumbnail: clipboard.thumbnail,
+    afterTransfer: () => unawaited(clipboard.trim()),
+  )..onRemoteClip = (id, type) {
+      // A phone's clip: the panel re-lists, a link gets its preview; it's
+      // never pruned here (P02-18).
+      model.refresh();
+      if (type == ContentType.link) unawaited(previews.ensure(id));
+    };
+  WidgetsBinding.instance.addObserver(_Brightness(sync.pushTheme));
   final watcher = ClipboardWatcher(
     clipboard,
     isPaused: () => incognito.on,
@@ -128,6 +153,8 @@ Future<void> main(List<String> argv) async {
       // The sound and the notification for a new local capture (P01-18).
       if (selftest == null) unawaited(feedback.captured(type, db.summaryOf(id)?.preview ?? ''));
       model.onNewClip(id);
+      // v0.4.2's order: sound, notification, panel, phone, then the preview.
+      sync.onLocalClip(id, type);
       if (type == ContentType.link) unawaited(previews.ensure(id));
     },
   );
@@ -224,12 +251,16 @@ Future<void> main(List<String> argv) async {
       unawaited(panel.show());
     },
     onQuit: () {
+      unawaited(sync.stop());
       watcher.dispose();
       db.close();
       exit(0);
     },
   ));
   logLine('ready');
+  // No server unless a phone is paired (v0.4.2); the outbox's old rows go.
+  await sync.start();
+  if (args.syncProbe case final dir?) unawaited(runSyncProbe(dir, sync));
   if (args.codesProbe case final dir?) unawaited(runCodesProbe(dir, codes: codes, view: codesView));
   // 5. The UI. Ctrl+O's copies of images and files are emptied at start.
   final runtimeDir = Platform.environment['XDG_RUNTIME_DIR'];
@@ -253,6 +284,7 @@ Future<void> main(List<String> argv) async {
                 gnome: gnome,
                 incognito: incognito,
                 codes: codesView,
+                sync: sync,
                 panelChord: settings.value.hotkeyPanel,
                 pasteLastChord: settings.value.hotkeyPasteLast,
                 showTips: true,
@@ -283,6 +315,25 @@ Future<void> main(List<String> argv) async {
                   hide: () => unawaited(panel.hide()),
                   settings: model.toggleSettings,
                   incognito: incognito.toggle,
+                  pair: model.openPair,
+                  send: (id, {deviceId}) => sync.send(id, deviceId: deviceId),
+                  phones: () => [
+                    for (final p in sync.phones())
+                      (deviceId: p.device.deviceId, name: p.device.label, connected: p.connected),
+                  ],
+                  delivery: sync.deliveryOf,
+                  caption: () => captionFor(sync, paused: incognito.on),
+                  retrySync: sync.retry,
+                  devices: () {
+                    settings.update((v) => v.copyWith(uiSettingsSection: 'devices'));
+                    model.openSettings();
+                  },
+                  transferRows: () => [
+                    for (final t in sync.transfers.rows)
+                      if (t.outbound) (id: t.id, name: t.name, failed: t.status == TransferStatus.failed),
+                  ],
+                  cancelTransfer: sync.transfers.cancel,
+                  retryTransfer: (id) => unawaited(sync.transfers.retry(id)),
                 ),
               )
             : const SizedBox.shrink(),
@@ -300,4 +351,13 @@ Future<void> main(List<String> argv) async {
   // A cold start without --hidden opens the panel; the main thread is busy
   // then, so the shell gets 1 s to answer (P03-32).
   if (!args.hidden) unawaited(panel.show(shellTimeout: const Duration(seconds: 1)));
+}
+
+/// The OS's light or dark changing: a phone gets the new THEME (Auto).
+class _Brightness with WidgetsBindingObserver {
+  _Brightness(this.changed);
+  final VoidCallback changed;
+
+  @override
+  void didChangePlatformBrightness() => changed();
 }

@@ -79,6 +79,7 @@ class SyncService extends ChangeNotifier {
       this.ping = const Duration(seconds: 10),
       Future<Uint8List?> Function(Uint8List png)? cutThumbnail,
       Duration transferAnswerWithin = const Duration(seconds: 30),
+      VoidCallback? afterTransfer,
       int Function()? nowMs})
       : _advertiser = advertiser ?? AvahiAdvertiser.new,
         _bind = bindAddress ?? InternetAddress.anyIPv4,
@@ -86,6 +87,7 @@ class SyncService extends ChangeNotifier {
         _brightness = brightness ?? (() => PlatformDispatcher.instance.platformBrightness),
         _cutThumbnail = cutThumbnail ?? ((_) async => null),
         _answerWithin = transferAnswerWithin,
+        _afterTransfer = afterTransfer,
         _now = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch);
 
   final ClippyDb db;
@@ -110,6 +112,7 @@ class SyncService extends ChangeNotifier {
 
   final Future<Uint8List?> Function(Uint8List png) _cutThumbnail;
   final Duration _answerWithin;
+  final VoidCallback? _afterTransfer;
 
   /// Files and images on their way (P12).
   late final Transfers transfers = Transfers(
@@ -122,7 +125,8 @@ class SyncService extends ChangeNotifier {
         notifyListeners();
       },
       nowMs: _now,
-      answerWithin: _answerWithin);
+      answerWithin: _answerWithin,
+      onSettled: _afterTransfer);
 
   /// The panel re-lists, and a link gets its preview.
   void Function(int clipId, ContentType type)? onRemoteClip;
@@ -208,7 +212,10 @@ class SyncService extends ChangeNotifier {
   int nowMs() => _now();
 
   @protected
-  void touch(String deviceId) => _activity[deviceId] = _now();
+  void touch(String deviceId) {
+    _activity[deviceId] = _now();
+    _phones = null;
+  }
 
   Future<void> start() async {
     _stopping = false;
@@ -306,7 +313,12 @@ class SyncService extends ChangeNotifier {
     if (db.pairedDevices().isEmpty) unawaited(_stopServer());
   }
 
-  List<PhoneStatus> phones() => [
+  /// The phones as the panel shows them, worked out once per change: every
+  /// card, the stage and the caption ask on each build.
+  List<PhoneStatus> phones() => _phones ??= _readPhones();
+  List<PhoneStatus>? _phones;
+
+  List<PhoneStatus> _readPhones() => [
         for (final d in db.pairedDevices())
           PhoneStatus(
             device: d,
@@ -368,6 +380,7 @@ class SyncService extends ChangeNotifier {
   /// A new local capture (only the capture pipeline calls this, P11-12):
   /// every connected phone, inlined up to 4 KB, never a masked clip.
   void onLocalClip(int id, ContentType type) {
+    _phones = null; // what waits for an offline phone just grew
     if (!settings().autoSyncOutgoing || !textShaped(type)) return;
     final summary = db.summaryOf(id);
     if (summary == null) return;
@@ -671,6 +684,7 @@ class SyncService extends ChangeNotifier {
   /// Late callbacks (a stop finishing, Avahi answering) after dispose stay quiet.
   @override
   void notifyListeners() {
+    _phones = null;
     if (!_disposed) super.notifyListeners();
   }
 

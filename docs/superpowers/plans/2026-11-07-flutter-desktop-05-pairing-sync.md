@@ -914,7 +914,7 @@ Plan 3's Global Constraints apply unchanged, plus:
   - every existing `tool/it` loop, unchanged;
   - `tool/it/sync.sh` against the release build, under `session.sh --net`. Diff it with the Electron transcript: every difference names a Call;
   - the four memory gates and `tool/mem/run.sh --paired` (plus `--mesa`), alone, recorded in `tool/mem/README.md`.
-- [ ] **The real phones** (the owner, on a test profile on his network; agents don't):
+- [ ] **The real phones** (the owner, on a test profile on their network; agents don't):
   - pair phone 0.3.1 and `mobile/` 0.4.0;
   - text both ways;
   - an image and a PDF both ways;

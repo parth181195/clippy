@@ -1,0 +1,36 @@
+OK   1 pair: QR fields in order, types {'v': 'int', 'device_id': 'str', 'name': 'str', 'host': 'str', 'port': 'int', 'psk': 'str', 'pubkey': 'str', 'ts': 'int', 'qr_id': 'str'}
+OK   1 pair: ACK {ref_id} for the HELLO
+OK   1 pair: backfill ['alpha', 'beta', 'https://exam']  [Call 6: the secret never syncs]
+OK   1 pair: each CLIP_NEW inlined, hash = sha256 of the content
+     1 pair: paired row os='Android 15' app='0.4.0' pubkey=32
+OK   1 pair: os recorded at pairing  [Call 5]
+OK   2 clip in: stored, from phone-1 / Pixel 8 (('phone-1', 'Pixel 8'))
+OK   2 clip in: it isn't put on the clipboard
+OK   3 clip out: a capture goes as CLIP_NEW
+OK   3 clip out: the secret is not sent  [Call 6]
+OK   4 send: a 5000-byte text arrives in full
+OK   4 send: the PNG: OFFER, ACCEPT, 10 CHUNKs, DONE, size and sha256 checked
+OK   5 file in: a 300 KB PNG becomes an image clip
+OK   5 file in: an 11 MiB offer gets FILE_CANCEL too_large
+OK   5 file in: a wrong-hash file makes no clip
+     5 file in: the phone was told: ['FILE_ACCEPT']
+OK   6 reconnect: phone 0.4.0's HELLO → ACK
+OK   6 reconnect: device_os 'Android 15'
+OK   6 reconnect: phone 0.3.1's HELLO → ACK
+OK   6 reconnect: 0.3.1 keeps device_os ('Android 15')
+OK   6 reconnect: badsig → no ACK, the socket closed  [Call 5]
+OK   6 reconnect: skew → no ACK, the socket closed  [Call 5]
+OK   6 reconnect: nosig → no ACK, the socket closed  [Call 5]
+OK   7 outbox: a send while the phone is away leaves an outbox row (1)
+OK   7 outbox: after reconnect: ['ACK', 'THEME', 'CLIP_NEW', 'CLIP_NEW', 'CLIP_NEW', 'CLIP_NEW', 'CLIP_NEW']
+OK   7 outbox: emptied
+OK   8 code reuse: a second phone with the used QR → no ACK
+OK   8 code reuse: phone-1's row is untouched (['phone-1'])  [Call 5: only keyless legacy rows heal]
+OK   8 code reuse: a paired phone reconnects as itself while a code waits  [Call 5]
+OK   8 code reuse: and again afterwards: ACK=True
+OK   8 code reuse: the code at 61 s → no ACK
+OK   9 theme: THEME {'mode': 'light', 'accent': None}
+     10 mdns: fake-avahi: AddService {"name":"clippy-desktop","type":"_clippy._tcp","port":43117,"txt":["device_id=clippy-desktop","version=0.5.0"],"iface":-1,"proto":-1}
+OK   10 mdns: _clippy._tcp on 43117 with device_id and version, through Avahi  [Call 1]
+OK   11 unpair: UNPAIR from the phone deletes its row
+sync (flutter): PASS

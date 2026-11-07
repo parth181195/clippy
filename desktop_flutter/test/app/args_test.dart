@@ -22,6 +22,19 @@ void main() {
     expect(testFlagGuard(a, const {'CLIPPY_ISOLATED': '1'}), isNull);
   });
 
+  test('--sync-probe and --sync-host run only isolated', () {
+    for (final argv in [
+      ['--sync-probe', '/tmp/p'],
+      ['--sync-host', '127.0.0.1'],
+    ]) {
+      final a = AppArgs.parse(argv);
+      expect(testFlagGuard(a, const {}), 2, reason: '$argv');
+      expect(testFlagGuard(a, const {'CLIPPY_ISOLATED': '1'}), isNull);
+    }
+    final a = AppArgs.parse(['--sync-probe', '/tmp/p', '--sync-host', '127.0.0.1']);
+    expect((a.syncProbe, a.syncHost), ('/tmp/p', '127.0.0.1'));
+  });
+
   test('parses --clipboard-probe', () {
     expect(AppArgs.parse(['--clipboard-probe']).clipboardProbe, isTrue);
     expect(AppArgs.parse([]).clipboardProbe, isFalse);

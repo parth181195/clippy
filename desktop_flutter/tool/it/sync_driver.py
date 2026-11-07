@@ -14,6 +14,7 @@ ap.add_argument('--phone', required=True)        # the compiled fake phone
 ap.add_argument('--log', required=True)          # the host's log
 ap.add_argument('--quick', action='store_true')
 ap.add_argument('--capture', default='')         # flutter: a command that copies its argument
+ap.add_argument('--avahi-log', default='')       # flutter: tool/it/fake-avahi.js's log
 a = ap.parse_args()
 E = a.host == 'electron'
 fails = 0
@@ -116,6 +117,9 @@ if not E:
 tr = phone('--text', 'from-phone-1', listen=1.5)
 r = db().execute("SELECT source_device_id, source_device_name FROM clips WHERE preview='from-phone-1'").fetchone()
 say(r is not None and tuple(r) == ('phone-1', 'Pixel 8'), f'2 clip in: stored, from phone-1 / Pixel 8 ({tuple(r) if r else None})')
+if not E:
+    clip = subprocess.run(['xclip', '-selection', 'clipboard', '-o'], capture_output=True, text=True, timeout=3).stdout
+    say(clip != 'from-phone-1', "2 clip in: it isn't put on the clipboard")
 
 # 3. clip out ----------------------------------------------------------------
 p = phone(listen=5, background=True)
@@ -229,11 +233,18 @@ th = [m['payload'] for m in got(tr, 'THEME')]
 say(any('mode' in t for t in th), f'9 theme: THEME {th[-1] if th else None}')
 
 # 10. mDNS ------------------------------------------------------------------------
-logtext = open(a.log, errors='replace').read()
-pub = [l for l in logtext.splitlines() if 'mdns publish' in l]
-note(f'10 mdns: {pub[-1] if pub else "nothing published"}')
-say(bool(pub) and '"port":43117' in pub[-1] and 'device_id' in pub[-1] and 'version' in pub[-1],
-    '10 mdns: _clippy._tcp on 43117 with device_id and version')
+if E:
+    logtext = open(a.log, errors='replace').read()
+    pub = [l for l in logtext.splitlines() if 'mdns publish' in l]
+    note(f'10 mdns: {pub[-1] if pub else "nothing published"}')
+    say(bool(pub) and '"port":43117' in pub[-1] and 'device_id' in pub[-1] and 'version' in pub[-1],
+        '10 mdns: _clippy._tcp on 43117 with device_id and version')
+else:
+    pub = [l for l in open(a.avahi_log, errors='replace').read().splitlines() if 'fake-avahi: AddService' in l]
+    note(f'10 mdns: {pub[-1] if pub else "nothing published"}')
+    svc = json.loads(pub[-1].split('AddService ', 1)[1]) if pub else {}
+    say(svc.get('type') == '_clippy._tcp' and svc.get('port') == 43117 and any(t.startswith('device_id=') for t in svc.get('txt', []))
+        and any(t.startswith('version=') for t in svc.get('txt', [])), '10 mdns: _clippy._tcp on 43117 with device_id and version, through Avahi', 'Call 1')
 
 # 11. unpair ------------------------------------------------------------------------
 tr = phone('--unpair', listen=1.5)

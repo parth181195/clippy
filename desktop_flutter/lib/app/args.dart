@@ -1,7 +1,13 @@
 /// Command-line flags.
 class AppArgs {
   const AppArgs(
-      {required this.hidden, this.memSelftest, this.clipboardProbe = false, this.rgba = false, this.codesProbe});
+      {required this.hidden,
+      this.memSelftest,
+      this.clipboardProbe = false,
+      this.rgba = false,
+      this.codesProbe,
+      this.syncProbe,
+      this.syncHost});
 
   /// `--rgba`: added by the runner when the window got an RGBA visual, so the
   /// panel can be translucent (plan 2b Call 10).
@@ -20,6 +26,11 @@ class AppArgs {
   /// tool/it/codes.sh).
   final String? codesProbe;
 
+  /// `--sync-probe <dir>`: tool/it/sync.sh's commands, read from `<dir>/cmd`
+  /// (test only). `--sync-host <ip>`: the QR's address (test only: loopback
+  /// in the private network).
+  final String? syncProbe, syncHost;
+
   static AppArgs parse(List<String> argv) {
     String? after(String flag) {
       final i = argv.indexOf(flag);
@@ -32,6 +43,8 @@ class AppArgs {
       clipboardProbe: argv.contains('--clipboard-probe'),
       rgba: argv.contains('--rgba'),
       codesProbe: after('--codes-probe'),
+      syncProbe: after('--sync-probe'),
+      syncHost: after('--sync-host'),
     );
   }
 }
@@ -40,6 +53,10 @@ class AppArgs {
 /// exit code to refuse with, or null. Checked before anything else runs, so a
 /// refused run never opens a database.
 int? testFlagGuard(AppArgs args, Map<String, String> env) {
-  final testOnly = args.memSelftest != null || args.clipboardProbe || args.codesProbe != null;
+  final testOnly = args.memSelftest != null ||
+      args.clipboardProbe ||
+      args.codesProbe != null ||
+      args.syncProbe != null ||
+      args.syncHost != null;
   return testOnly && env['CLIPPY_ISOLATED'] != '1' ? 2 : null;
 }

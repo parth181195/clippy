@@ -72,6 +72,7 @@ class Transfers extends ChangeNotifier {
       required this.cutThumbnail,
       this.onStored,
       this.onRequeue,
+      this.onSettled,
       int Function()? nowMs,
       this.answerWithin = const Duration(seconds: 30),
       this.doneLinger = const Duration(milliseconds: 1500),
@@ -87,6 +88,10 @@ class Transfers extends ChangeNotifier {
 
   /// Retry of a send whose phone is away: into its outbox.
   final void Function(String deviceId, int clipId)? onRequeue;
+
+  /// A transfer finished or failed and its buffers were let go: the native
+  /// heap is trimmed then, not at the next hide (spec §5.5 rule 4).
+  final VoidCallback? onSettled;
   final int Function() _now;
   final Duration answerWithin, doneLinger;
   final int slots;
@@ -142,6 +147,7 @@ class Transfers extends ChangeNotifier {
     }
     logLine('[sync] transfer ${t.id} failed: $why');
     notifyListeners();
+    onSettled?.call();
     _next();
   }
 
@@ -152,6 +158,7 @@ class Transfers extends ChangeNotifier {
       .._buffer = null;
     t._timer?.cancel();
     notifyListeners();
+    onSettled?.call();
     Timer(doneLinger, () {
       _all.remove(t.id);
       _order.remove(t.id);

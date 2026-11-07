@@ -99,6 +99,16 @@ Some rows carry a macOS or Windows part as well as Linux, e.g. P03-01's default 
 | P09-21 | The form offers fewer digits and periods than the parser takes | Every digit count the parser takes is offered | Quirk fixed **[my call]** |
 | P09-27 | Drop, click or O to browse (main's GTK chooser), or paste | A chooser inside the flow (a path field and the five newest ~/Downloads `.json`/`.txt`), or pasted text; no drop (Flutter needs a plugin for file drops) | Plan 4 Call 5; Task 6 ruling |
 | PN-14 | `gnome_libsecret` and `kwallet`/`kwallet5`/`kwallet6` accepted | The Secret Service only (KWallet 6 can serve it; KWallet's own API isn't read); none, or a locked v0.4.2 item, is no keyring | Plan 4 Call 1 |
+| P11-08 | bonjour-service answers on 5353 with every address (docker0's too) | `_clippy._tcp` through Avahi on the system bus, same name, port and TXT; without Avahi, sync still works by the QR's address | Plan 5 Call 1 |
+| P11-07 | `ws` on 43117; a first frame no key opens is left open; a keyed session re-keys | A guarded dart:io server: strangers cut at 64 KiB, 10 s or as the 9th; closed with 1008; no re-keying; pings notice a dead phone in 20 s; writes at the socket's pace | Plan 5 Call 2 |
+| P11-02, P11-24 | A fresh random id and key in every QR; the first private address (docker0's possible) | The desktop's own `device_identity` in the QR (re-pairing replaces, no duplicate); the default route's interface, never Docker, libvirt or a VPN; no address or a taken port says why | Plan 5 Call 4 |
+| P11-05, P11-09, P11-17 | Any HELLO while a code waits pairs (a paired phone lost its key); no signature accepted; refusals silent; UNPAIR trusts `from` | Only the code's key pairs; a signature within 300 s is required once a key is stored; refusals close and say why; only keyless legacy rows heal; UNPAIR forgets the session's phone | Plan 5 Call 5 |
+| P11-22 | 2FA codes and uncaptured clips never sync | Plus secret-looking clips, by the panel's own mask rule, everywhere a clip leaves | Plan 5 Call 6; spec §10 |
+| P12-07, P11-19, P11-20 | The failed state is never sent; a send to a dead socket is lost | In-flight for two pings; no close from the phone → back to the outbox, "not responding", Retry; "Sent", never "Delivered" | Plan 5 Call 7; spec §10 |
+| P12-02, P12-04, P12-08 | Images go to every phone; offers aren't checked; files stored as "from phone" | To the chosen phone only; a file keeps its name; offers checked; stored from that phone with a native thumbnail; every failure has words and Retry | Plan 5 Call 8 |
+| P11-21 | THEME on settings load and save | Also after each HELLO and on an OS theme change; Bone sends no accent; Auto resolves to oled | Plan 5 Call 9 |
+| P11-01, P11-04, P11-15, P11-18, P12-05, P12-09 | v0.4.2's Pair view (QR + typed code), Devices cards, footer chip, transfer banner | v2's Pair view (no typed code: no phone can enter one), Devices rows, the sync caption and the transfers pane | Plan 5 Call 11 |
+| P12-01, P12-06, P04-15 | Ctrl+S sends; Esc cancels a transfer | Ctrl Shift S (Ctrl S is Favourite); × or Ctrl K cancels; Esc hides | Plan 5 Call 12; PX-21 |
 
 ## Spec wording corrected to match v0.4.2 (parity wins) **[my call]**
 
@@ -126,6 +136,7 @@ The inventory found four places where spec §4.1 describes more than v0.4.2 does
 
 ## Packaging notes for M7
 
+- **Sync (M5):** `libsodium23` serves sync too (secretbox, ed25519); `avahi-daemon` is a Recommends: without it phones still connect by the QR's address.
 - **Native libraries loaded at run time (M4):** `libsodium23` (Ente import's Argon2id and XChaCha20-Poly1305 secretstream) and `libssl3` (`libcrypto.so.3`, safeStorage's AES-128-CBC) go in the package's Depends. Codes also need a Secret Service (gnome-keyring, or KWallet 6 serving it): a Recommends. Without one, codes say "No system keyring".
 
 ## D-Bus contract additions (additive only)
