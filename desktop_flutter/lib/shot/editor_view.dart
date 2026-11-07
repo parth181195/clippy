@@ -84,13 +84,18 @@ class _ShotEditorViewState extends State<ShotEditorView> {
     if (e is! KeyDownEvent) return KeyEventResult.ignored; // action keys never repeat
     final k = e.logicalKey, keys = HardwareKeyboard.instance;
     final ctrl = keys.isControlPressed, shift = keys.isShiftPressed;
+    // While a copy or save renders, nothing else starts (M6 review I3).
+    if (_busy) return KeyEventResult.handled;
     if (k == LogicalKeyboardKey.escape) {
       _escape();
       return KeyEventResult.handled;
     }
-    // A Tab-focused button presses itself on Enter or Space.
-    if (FocusManager.instance.primaryFocus != _focus) return KeyEventResult.ignored;
-    if (_busy) return KeyEventResult.handled;
+    // A focused button (Tab, or a click on Pen) presses itself on Enter or
+    // Space; every other key is the editor's, whatever has focus (M6 review I1).
+    if (FocusManager.instance.primaryFocus != _focus &&
+        (k == LogicalKeyboardKey.enter || k == LogicalKeyboardKey.numpadEnter || k == LogicalKeyboardKey.space)) {
+      return KeyEventResult.ignored;
+    }
     void act(void Function() f) => f();
     switch (k) {
       case LogicalKeyboardKey.keyP when !ctrl:
@@ -126,7 +131,9 @@ class _ShotEditorViewState extends State<ShotEditorView> {
       autofocus: true,
       onKeyEvent: _onKey,
       child: Container(
-        decoration: BoxDecoration(color: c.bg, border: Border.all(color: c.ink(0.14))),
+        // Borders in front, so they take no room from the canvas (M6 review I2).
+        decoration: BoxDecoration(color: c.bg),
+        foregroundDecoration: BoxDecoration(border: Border.all(color: c.ink(0.14))),
         child: ListenableBuilder(
           listenable: m,
           builder: (context, _) => Column(children: [
@@ -210,7 +217,7 @@ class _ShotEditorViewState extends State<ShotEditorView> {
         KeyTooltip(
           label: 'Copy',
           keys: 'Enter · copies and closes',
-          child: PrimaryBtn(_busy ? 'Copying…' : 'Copy', keys: '↵', onPressed: _busy ? null : () => _copy(close: true)),
+          child: PrimaryBtn(_busy && m.status.text == 'Copying…' ? 'Copying…' : 'Copy', keys: '↵', onPressed: _busy ? null : () => _copy(close: true)),
         ),
       ]),
     );
@@ -222,13 +229,21 @@ class _ShotEditorViewState extends State<ShotEditorView> {
       cursor: SystemMouseCursors.precise,
       child: GestureDetector(
         key: const ValueKey('shot-canvas'),
-        onPanStart: (d) => m.begin(d.localPosition),
+        // The canvas takes the keys back on a press; nothing draws while a
+        // copy or save renders (M6 review I1, I3).
+        onPanStart: (d) {
+          _focus.requestFocus();
+          if (!_busy) m.begin(d.localPosition);
+        },
         onPanUpdate: (d) => m.extend(d.localPosition),
         onPanEnd: (_) => m.end(),
-        onTapDown: (d) => m.begin(d.localPosition),
+        onTapDown: (d) {
+          _focus.requestFocus();
+          if (!_busy) m.begin(d.localPosition);
+        },
         onTapUp: (_) => m.end(),
         child: Container(
-          decoration: BoxDecoration(border: Border.all(color: c.ink(0.13))),
+          foregroundDecoration: BoxDecoration(border: Border.all(color: c.ink(0.13))),
           child: CustomPaint(size: size, painter: _ShotPainter(widget.preview, m.strokes, m.scale)),
         ),
       ),

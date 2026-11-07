@@ -130,6 +130,24 @@ sleep 1
 read -r IMG SHOT < <(clips)
 [ $((IMG - IMG0)) = 3 ] && ok 'no copy and Esc: no clip' || bad "no copy and Esc: no clip (images +$((IMG - IMG0)))"
 
+# 6: the window manager's close (Alt+F4) while editing never quits Clippy
+# (M6 final review C1): with marks it asks again, a second close discards.
+cc -o "$T/wm_close" "$IT/wm_close.c" -lX11 || bad 'wm_close builds'
+python3 -c "from PIL import Image; Image.new('RGB', (2560, 1440), (43, 60, 80)).save('$D/fx.png')"
+echo ok >"$T/mode"; echo 'strokes; wait 8000' >"$D/steps"
+N=$(count '[shot-probe] strokes:')
+call TakeScreenshot
+waitlog '[shot-probe] strokes:' $((N + 1)) || bad 'the close run opened the editor'
+ID=$(xdotool search --name '^Clippy screenshot$' 2>/dev/null | head -1)
+"$T/wm_close" "$ID"; sleep 1.5
+G=$(geom)
+kill -0 "$APP_PID" 2>/dev/null && [ "${G##* }" = IsViewable ] && ok 'a close with marks keeps Clippy and the editor (asks again)' \
+  || bad "a close with marks keeps Clippy and the editor (alive: $(kill -0 "$APP_PID" 2>/dev/null && echo yes || echo no), [$G])"
+"$T/wm_close" "$ID"; sleep 1.5
+G=$(geom)
+kill -0 "$APP_PID" 2>/dev/null && [ "${G##* }" != IsViewable ] && ok 'a second close discards, and Clippy runs on' \
+  || bad "a second close discards, and Clippy runs on (alive: $(kill -0 "$APP_PID" 2>/dev/null && echo yes || echo no), [$G])"
+
 kill "$APP_PID" 2>/dev/null; wait "$APP_PID" 2>/dev/null
 if [ "$fail" = 0 ]; then echo "screenshot.sh: PASS"; else
   echo "screenshot.sh: FAIL"

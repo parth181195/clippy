@@ -255,8 +255,11 @@ Future<void> main(List<String> argv) async {
     model: model,
     incognito: () => incognito.on,
     notify: dbusNotify(bus),
-    devicePixelRatio: WidgetsBinding.instance.platformDispatcher.views.first.devicePixelRatio,
+    devicePixelRatio: () => WidgetsBinding.instance.platformDispatcher.views.first.devicePixelRatio,
   );
+  // The window manager's close (Alt+F4) never quits: the editor takes it as
+  // Esc does, the panel hides (M6 review C1).
+  panel.onCloseWhileEditing = shotsFlow.requestClose;
   // Two-factor codes (M4): secrets in v0.4.2's keyring-held format, read and
   // generated only in lib/codes/. A missing Secret Service can't stall start.
   final storage = selftest == null
@@ -293,7 +296,9 @@ Future<void> main(List<String> argv) async {
     onToggle: panel.toggle,
     onShow: panel.show,
     onHide: panel.hide,
-    onPasteLast: paste.pasteLast,
+    // Not while the editor is up: it would rewrite the clipboard under it
+    // (plan 6 Call 3; M6 review m2).
+    onPasteLast: () => shotsFlow.editing ? null : paste.pasteLast(),
     onToggleIncognito: incognito.toggle,
     onSetFocusedApp: focused.pushFromShell,
     onPickColor: () => unawaited(picking.fromShortcut()),

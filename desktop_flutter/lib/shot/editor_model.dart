@@ -75,9 +75,20 @@ class EditorModel extends ChangeNotifier {
     _current = null;
     _strokes.add(_stroke(c));
     _redo.clear();
-    _unsaved = true;
-    _status = const EditorStatus(EditorStatusKind.idle);
+    _changed();
+    // A copy or save still rendering keeps its "busy" (M6 review I3).
+    if (_status.kind != EditorStatusKind.busy) _status = const EditorStatus(EditorStatusKind.idle);
     notifyListeners();
+  }
+
+  /// Bumped by every change to the marks: a copy or save takes the marks as
+  /// of its start ([revision]), and only those (M6 review I3).
+  int get revision => _revision;
+  int _revision = 0;
+
+  void _changed() {
+    _revision++;
+    _unsaved = true;
   }
 
   /// The finished strokes, then the one being drawn.
@@ -90,14 +101,14 @@ class EditorModel extends ChangeNotifier {
   void undo() {
     if (_strokes.isEmpty) return;
     _redo.add(_strokes.removeLast());
-    _unsaved = true;
+    _changed();
     notifyListeners();
   }
 
   void redo() {
     if (_redo.isEmpty) return;
     _strokes.add(_redo.removeLast());
-    _unsaved = true;
+    _changed();
     notifyListeners();
   }
 
@@ -110,9 +121,10 @@ class EditorModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// A copy or save took what's marked so far.
-  void markTaken(EditorStatus s) {
-    _unsaved = false;
+  /// A copy or save took the marks as of [atRevision] (the latest when
+  /// null): marks made since stay unsaved.
+  void markTaken(EditorStatus s, {int? atRevision}) {
+    if (atRevision == null || atRevision == _revision) _unsaved = false;
     setStatus(s);
   }
 }

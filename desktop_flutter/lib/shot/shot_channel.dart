@@ -4,9 +4,12 @@ import 'stroke.dart';
 
 /// The shot at the size it's shown; [width] and [height] are the source's.
 class ShotPreview {
-  const ShotPreview(this.png, this.width, this.height);
+  const ShotPreview(this.png, this.width, this.height, {this.thumb});
   final Uint8List png;
   final int width, height;
+
+  /// The shot's ≤ 320 px thumbnail, from the same decode.
+  final Uint8List? thumb;
 }
 
 /// The final render: the full-size PNG, a ≤ 320 px thumbnail, its hash.
@@ -35,7 +38,7 @@ class ShotChannel {
   Future<ShotPreview> preview(Uint8List png, {required int maxWidth, required int maxHeight}) async {
     try {
       final m = await _channel.invokeMapMethod<String, Object?>('preview', {'png': png, 'maxWidth': maxWidth, 'maxHeight': maxHeight});
-      return ShotPreview(m!['png']! as Uint8List, m['width']! as int, m['height']! as int);
+      return ShotPreview(m!['png']! as Uint8List, m['width']! as int, m['height']! as int, thumb: m['thumb'] as Uint8List?);
     } on PlatformException catch (e) {
       throw _error(e);
     }

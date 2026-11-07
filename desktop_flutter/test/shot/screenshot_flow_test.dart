@@ -257,4 +257,80 @@ void main() {
     expect((File(temp).existsSync(), f.session.value!.hasOriginal), (false, false));
     await f.actions.close();
   });
+
+  // M6 final review I4: the held read outlasts a quick Esc.
+  test("a quick Esc still keeps GNOME's shot once the held read finishes; a later copy is the person's own", () async {
+    fakeClip.imageDelay = const Duration(milliseconds: 300);
+    final got = <CapturedClip>[];
+    watcher.clips.listen(got.add);
+    final f = flow(FakeSource(ShotTaken(file), copy: gnomeCopy));
+    await f.take();
+    await f.actions.close(); // at once
+    expect(shots().single.byteSize, png.length);
+    fakeClip
+      ..imageDelay = Duration.zero
+      // The same size, after the capture (another image): not dropped.
+      ..image = ImageRead(png: Uint8List.fromList([8]), thumb: Uint8List(1), width: 64, height: 40, sha256: 'later')
+      ..emitChange();
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(got.whereType<CapturedImage>(), hasLength(1));
+  });
+
+  // I3: a mark made while a save renders isn't in the file, so it stays unsaved.
+  test('a mark made while saving stays unsaved; saving shows busy', () async {
+    final gate = Completer<void>();
+    messenger.setMockMethodCallHandler(const MethodChannel('clippy/shot'), (call) async {
+      if (call.method == 'preview') return {'png': await pngOf(32, 20), 'width': 64, 'height': 40, 'thumb': Uint8List.fromList([6])};
+      await gate.future;
+      return {'png': Uint8List.fromList([1, 2, 3]), 'thumb': Uint8List.fromList([4]), 'width': 64, 'height': 40, 'sha256': 'r'};
+    });
+    final f = flow(FakeSource(ShotTaken(file)));
+    await f.take();
+    final m = f.session.value!.model;
+    void mark() => m
+      ..begin(const ui.Offset(1, 1))
+      ..end();
+    mark();
+    final saving = f.actions.save();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(m.status.kind, EditorStatusKind.busy);
+    mark(); // during the render
+    expect(m.status.kind, EditorStatusKind.busy); // a finished stroke doesn't clear it
+    gate.complete();
+    await saving;
+    expect((m.status.kind, m.unsaved), (EditorStatusKind.saved, true));
+    await f.actions.close();
+  });
+
+  // C1: the window manager's close is Esc's rule, never a quit.
+  test("the window manager's close: at once with nothing unsaved; with marks, a second close", () async {
+    var f = flow(FakeSource(ShotTaken(file)));
+    await f.take();
+    f.requestClose();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect((f.editing, events.last), (false, 'close'));
+    f = flow(FakeSource(ShotTaken(file)));
+    await f.take();
+    f.session.value!.model
+      ..begin(const ui.Offset(1, 1))
+      ..end();
+    f.requestClose();
+    expect(f.session.value!.model.status.text, 'Close again to discard your marks');
+    expect(f.editing, true);
+    f.requestClose();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(f.editing, false);
+  });
+
+  // m1: a failure after the shot was read is seen, and GNOME's copy kept.
+  test('a preview that fails brings the panel back with why, and keeps the held shot', () async {
+    messenger.setMockMethodCallHandler(const MethodChannel('clippy/shot'), (call) async {
+      throw PlatformException(code: 'too-large');
+    });
+    window.open();
+    await flow(FakeSource(ShotTaken(file), copy: gnomeCopy)).take(fromPanel: true);
+    expect(window.mode.value, WindowMode.panel);
+    expect(model.toast?.text, 'This screenshot is too large to edit');
+    expect(shots(), hasLength(1));
+  });
 }

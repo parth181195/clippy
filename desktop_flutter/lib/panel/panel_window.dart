@@ -68,10 +68,25 @@ class PanelWindow with WindowListener implements EditorWindow {
   /// The panel's tree is mounted only while it's shown.
   ValueListenable<bool> get mounted => _mounted;
 
+  /// The editor's answer to the window manager's close.
+  VoidCallback? onCloseWhileEditing;
+
   Future<void> init() async {
     await windowManager.setAsFrameless();
     await windowManager.setResizable(false);
+    // Closing the one window would end the app (and capture with it): the
+    // close request is ours to handle (M6 review C1).
+    await windowManager.setPreventClose(true);
     windowManager.addListener(this);
+  }
+
+  @override
+  void onWindowClose() {
+    if (_editing) {
+      onCloseWhileEditing?.call();
+    } else {
+      unawaited(hide());
+    }
   }
 
   /// Show/hide run one at a time, in order. A step that hangs is abandoned
@@ -173,10 +188,15 @@ class PanelWindow with WindowListener implements EditorWindow {
   /// The panel's hide recipe, then hidden (spec §5.5 rule 7).
   @override
   Future<void> closeEditor() => _serial(() async {
-        await _memory.release();
-        await windowManager.hide();
-        await windowManager.setTitle('Clippy');
-        _mode.value = WindowMode.hidden;
-        logLine('[shot] editor closed');
+        try {
+          await _memory.release();
+          await windowManager.hide();
+          await windowManager.setTitle('Clippy');
+        } finally {
+          // Even if a step failed, Show and Toggle mustn't think it's editing
+          // (M6 review m7).
+          _mode.value = WindowMode.hidden;
+          logLine('[shot] editor closed');
+        }
       });
 }

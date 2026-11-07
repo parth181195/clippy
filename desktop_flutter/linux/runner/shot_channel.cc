@@ -27,8 +27,12 @@ gboolean trim_when_idle(gpointer) {
 bool png_size(const guint8* b, gsize n, int* w, int* h) {
   static const guint8 sig[8] = {0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a};
   if (n < 24 || memcmp(b, sig, 8) != 0 || memcmp(b + 12, "IHDR", 4) != 0) return false;
-  *w = (b[16] << 24) | (b[17] << 16) | (b[18] << 8) | b[19];
-  *h = (b[20] << 24) | (b[21] << 16) | (b[22] << 8) | b[23];
+  // Unsigned: a width of 2^31 or more must not come out negative (M6 review).
+  const guint32 uw = (guint32{b[16]} << 24) | (guint32{b[17]} << 16) | (guint32{b[18]} << 8) | b[19];
+  const guint32 uh = (guint32{b[20]} << 24) | (guint32{b[21]} << 16) | (guint32{b[22]} << 8) | b[23];
+  if (uw == 0 || uh == 0 || uw > G_MAXINT || uh > G_MAXINT) return false;
+  *w = static_cast<int>(uw);
+  *h = static_cast<int>(uh);
   return true;
 }
 
@@ -147,11 +151,21 @@ void work(GTask* task, gpointer, gpointer data, GCancellable*) {
       g_autoptr(GdkPixbuf) small = scale >= 1.0 ? GDK_PIXBUF(g_object_ref(full)) : gdk_pixbuf_scale_simple(full, pw, ph, GDK_INTERP_BILINEAR);
       gchar* buffer = nullptr;
       gsize length = 0;
-      if (small && gdk_pixbuf_save_to_buffer(small, &buffer, &length, "png", nullptr, "compression", "1", nullptr)) {
+      // And the 320 px thumbnail, from the same decode: keeping the plain
+      // shot as a clip then needs no second decode (M6 review m4).
+      const double ts = std::min(1.0, static_cast<double>(kThumbMax) / std::max(w, h));
+      g_autoptr(GdkPixbuf) tiny = gdk_pixbuf_scale_simple(full, std::max(1, static_cast<int>(w * ts + 0.5)),
+                                                          std::max(1, static_cast<int>(h * ts + 0.5)), GDK_INTERP_BILINEAR);
+      gchar* tbuf = nullptr;
+      gsize tlen = 0;
+      if (small && tiny && gdk_pixbuf_save_to_buffer(small, &buffer, &length, "png", nullptr, "compression", "1", nullptr) &&
+          gdk_pixbuf_save_to_buffer(tiny, &tbuf, &tlen, "png", nullptr, nullptr)) {
         j->out = g_bytes_new_take(buffer, length);
+        j->thumb = g_bytes_new_take(tbuf, tlen);
         j->width = w;
         j->height = h;
       } else {
+        g_free(buffer);
         j->error = "unreadable";
       }
     }

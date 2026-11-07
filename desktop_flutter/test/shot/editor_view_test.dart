@@ -129,4 +129,50 @@ void main() {
     expect((hl.strokeWidth, hl.strokeCap), (22, StrokeCap.square));
     expect(hl.color.a, closeTo(highlighterAlpha, 0.01));
   });
+
+  // M6 final review I1: a click on the tool switch mustn't take the keys away.
+  testWidgets('after clicking Highlighter the keys still work; the canvas takes focus back', (t) async {
+    await pump(t);
+    await t.tap(find.text('Highlighter'), kind: PointerDeviceKind.mouse);
+    await t.pump();
+    expect(m.tool, ShotTool.highlighter);
+    await key(t, LogicalKeyboardKey.keyP);
+    expect(m.tool, ShotTool.pen);
+    await key(t, LogicalKeyboardKey.digit3);
+    expect(m.colourOf(ShotTool.pen), shotColours[2]);
+    await draw(t);
+    await key(t, LogicalKeyboardKey.keyZ, ctrl: true);
+    expect(m.strokes, isEmpty);
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.pump();
+    expect(calls, ['copy-close']);
+  }, variant: linux);
+
+  // I2: the canvas paints at the planned size, and the pointer maps onto it.
+  testWidgets('the canvas is exactly the planned size; its corner maps to the image corner', (t) async {
+    await pump(t);
+    final area = t.getRect(find.byKey(const ValueKey('shot-canvas')));
+    final paint = t.getSize(find.descendant(of: find.byKey(const ValueKey('shot-canvas')), matching: find.byType(CustomPaint)));
+    expect((area.size, paint), (const Size(100, 60), const Size(100, 60)));
+    final g = await t.startGesture(area.bottomRight - const Offset(0.5, 0.5), kind: PointerDeviceKind.mouse);
+    await g.up();
+    await t.pump();
+    final pts = m.strokes.single.points;
+    expect(pts[0], closeTo(199, 1.01));
+    expect(pts[1], closeTo(119, 1.01));
+  }, variant: linux);
+
+  testWidgets('Enter on a Tab-focused Save saves', (t) async {
+    await pump(t);
+    for (var i = 0; i < 20; i++) {
+      await t.sendKeyEvent(LogicalKeyboardKey.tab);
+      await t.pump();
+      final ctx = FocusManager.instance.primaryFocus?.context;
+      if (ctx != null && ctx.findAncestorWidgetOfExactType<TextBtn>()?.label == 'Save') break;
+    }
+    expect(FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<TextBtn>()?.label, 'Save');
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.pump();
+    expect(calls, ['save']);
+  }, variant: linux);
 }

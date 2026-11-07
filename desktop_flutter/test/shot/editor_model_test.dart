@@ -49,4 +49,20 @@ void main() {
     mark();
     expect((m.strokes.length, m.canRedo), (2, false));
   });
+
+  test('a copy or save takes the marks as of its start; a stroke during busy keeps busy (M6 review I3)', () {
+    final m = model()
+      ..begin(const Offset(1, 1))
+      ..end();
+    final rev = m.revision;
+    m.setStatus(const EditorStatus(EditorStatusKind.busy, 'Saving…'));
+    m
+      ..begin(const Offset(2, 2))
+      ..end();
+    expect(m.status.kind, EditorStatusKind.busy);
+    m.markTaken(const EditorStatus(EditorStatusKind.saved), atRevision: rev);
+    expect(m.unsaved, true);
+    m.markTaken(const EditorStatus(EditorStatusKind.saved), atRevision: m.revision);
+    expect(m.unsaved, false);
+  });
 }

@@ -67,6 +67,13 @@ class ClipboardWatcher {
   ImageHold? _hold;
   ({(int, int) size, DateTime until, ImageHold hold})? _skipShot;
 
+  /// Done when every read queued so far is (a held image's included): a
+  /// quick Esc waits for it before deciding what to keep (M6 review I4).
+  Future<void> get idle => _queue;
+
+  /// The capture is over: a same-size image from now on is the person's own.
+  void cancelShotSkip() => _skipShot = null;
+
   /// A portal screenshot is about to start (plan 6 Call 2): GNOME puts the
   /// raw shot on the clipboard, usually before the portal answers. Image
   /// reads wait until [ImageHold.end]; text is read as usual.

@@ -707,8 +707,6 @@ class ClippyDb {
     );
   }
 
-  /// Text-shaped clips of at most [maxBytes], newest first, a page at a
-  /// time: no content read (the backfill's candidates).
   /// A PEM or PGP private key anywhere in the stored content, found by
   /// SQLite without reading it here (M5 review M7: the preview holds only
   /// the first 280 characters).
@@ -717,6 +715,8 @@ class ClippyDb {
       "AND instr(CAST(content AS BLOB), CAST('PRIVATE KEY' AS BLOB)) > 0",
       [id]).isNotEmpty;
 
+  /// Text-shaped clips of at most [maxBytes], newest first, a page at a
+  /// time: no content read (the backfill's candidates).
   List<ClipSummary> textShapedPage({required int offset, int limit = 100, int maxBytes = 4096, int? sinceMs}) => [
         for (final r in _db.select(
             '$_summaryColumns WHERE c.content_type IN $_textShaped AND length(c.content) <= ? '

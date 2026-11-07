@@ -136,7 +136,7 @@ class ClippyIndicator extends PanelMenu.Button {
   _checkScreenshot() {
     Gio.DBus.session.call(
       CLIPPY_DBUS_NAME, CLIPPY_DBUS_PATH, 'org.freedesktop.DBus.Introspectable', 'Introspect',
-      null, new GLib.VariantType('(s)'), Gio.DBusCallFlags.NONE, 1000, null,
+      null, new GLib.VariantType('(s)'), Gio.DBusCallFlags.NO_AUTO_START, 1000, null,
       (b, res) => {
         if (!this._shotItem) return;
         try {

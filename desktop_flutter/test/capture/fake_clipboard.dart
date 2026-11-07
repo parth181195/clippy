@@ -23,9 +23,13 @@ class FakeClipboard implements ClipboardChannel {
     return text;
   }
 
+  /// How long an image read takes (a large shot's decode).
+  Duration imageDelay = Duration.zero;
+
   @override
   Future<ImageRead?> readImage() async {
     imageReads++;
+    if (imageDelay > Duration.zero) await Future<void>.delayed(imageDelay);
     return image;
   }
 
