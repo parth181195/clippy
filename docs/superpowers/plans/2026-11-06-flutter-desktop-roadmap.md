@@ -161,10 +161,10 @@ Each lands in the milestone named; its plan must include it.
 | Paste takes ~620 ms Enter → chord vs ~320 ms in Electron: overlap the clipboard write with the memory release | M2a ✓ (plan 2a Task 1: 325 ms) |
 | Calls between claiming `io.clippy.App` and exporting the object fail; export first or queue (main.dart) | M2a ✓ (plan 2a Task 1: exported at once, calls wait) |
 | An image already on the clipboard at launch is never captured (v0.4.2's first poll did) | M2a ✓ (plan 2a Task 1) |
-| Reads queue without limit and have no timeout; an xclip-style INCR owner stalls the queue up to GTK's 30 s | M3 |
-| Ownership is checked once per read, not again before the image read; native readText/readImage should return null while owned | M3 |
+| Reads queue without limit and have no timeout; an xclip-style INCR owner stalls the queue up to GTK's 30 s | Plan 8 ✓ (Task 1: one read waits at most, every call times out; capture.sh's stuck owner: the next copy lands in 134 ms, where it waited for GTK's 30 s) |
+| Ownership is checked once per read, not again before the image read; native readText/readImage should return null while owned | Plan 8 ✓ (Tasks 1–2: checked again before the image read; capture's reads ask for foreign data, refused when asked and when it arrives; 2FA's clear and Ente import still read Clippy's own) |
 | Screenshots are re-encoded on the GTK main thread and hashed twice in Dart | M6 ✓ (plan 6 Task 2: a GTask decodes and hashes once; a text read during a 2560×1440 image read answers in 9 ms) |
-| clipboard.sh's native-heap check flakes: after two 2560×1440 reads the `[heap]` keeps 8–9 MB usually and ~20–24 MB sometimes, on plan 1's build too (found in plan 2a, Task 13). Find why `malloc_trim` sometimes keeps it, then tighten the check | M3 |
+| clipboard.sh's native-heap check flakes: after two 2560×1440 reads the `[heap]` keeps 8–9 MB usually and ~20–24 MB sometimes, on plan 1's build too (found in plan 2a, Task 13). Find why `malloc_trim` sometimes keeps it, then tighten the check | Plan 8 ✓ (Task 6: nothing was kept. The "start" sample came before start-up's own ~15 MB of growth, and single samples swing ~5 MB. Medians of settled samples show 0 ± 2 MB; the check is now ≤ 4 MB, plus malloc's mmapped blocks, where the large buffers have lived since the 128 KB threshold. A leaked raw buffer fails it at +18 MB) |
 | paste.sh's "own write not captured" check can't fail (dedupe keeps the count at 1): paste an image with a different encoder | M2a ✓ (plan 2a Task 1: counts reads instead) |
 | Three wrong comments: clipboard_channel.cc (same-owner re-own), session.sh and the Task 4 note (mutter bridging, unverified) | M2a ✓ (plan 2a Task 1; the ledger note went with plan 1's workspace) |
 
@@ -238,7 +238,7 @@ Every critical, important and minor finding was fixed (22f8c55), and the leak th
 | The real apt upgrade over an installed 0.4.x (`check-deb.sh` simulates dpkg's order in a scratch root) | The owner (sudo) |
 | The 24 h soak on the owner's PC (`tool/mem/soak.sh`; `--hours 1` passes here) | The owner |
 | `--paired` NVIDIA's 8-round slope rule failed once on a Dart refill after a collection (r3 237 → r7 246, malloc flat); 16 rounds are flat (r16 252). It's the same single-round sensitivity as plan 2b's Mesa legacy row | Owner's call (measurement rule) |
-| `clipboard.sh`'s decode-memory line still varies by run (kept 10–11 MB against 8), as since M3 | Owner's call (measurement rule) |
+| `clipboard.sh`'s decode-memory line still varies by run (kept 10–11 MB against 8), as since M3 | Plan 8 ✓ (Task 6: a measurement fault, not a leak; see plan 1's row) |
 | The crash reporter and the update check were proven against fakes on loopback only (no network from tests); the first real Sentry report and GitHub check happen on an installed 0.5 | The owner (after publishing) |
 
 ## Not planned for 0.5 (ideas)

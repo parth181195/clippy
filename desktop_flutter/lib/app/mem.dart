@@ -45,6 +45,17 @@ String memBreakdown() {
 /// glibc's own count over all arenas, in MB: bytes in use, free bytes held in
 /// the arenas, and mmapped blocks. In use growing is a leak; free growing is
 /// fragmentation.
+/// The mmapped blocks malloc holds, in MB: since the 128 KB threshold
+/// (d527155) every large buffer lives here, so the clipboard probe watches it
+/// for a decode that isn't freed (plan 8 Task 6). -1 if glibc can't say.
+int mallocMmapMb() {
+  try {
+    return _mallinfo2().hblkhd >> 20;
+  } catch (_) {
+    return -1;
+  }
+}
+
 String _mallocStats() {
   try {
     final m = _mallinfo2();

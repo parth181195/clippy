@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../capture/clipboard_channel.dart';
+import 'mem.dart' show mallocMmapMb;
 
 /// `--clipboard-probe` (test only): prints each clipboard change and what the
 /// native channel reads, for tool/it/clipboard.sh to assert on.
@@ -21,15 +22,20 @@ Future<void> runClipboardProbe(ClipboardChannel ch) async {
       if (image == null) return;
       final (tw, th) = _pngSize(image.thumb);
       stdout.writeln('[probe] image ${image.width}x${image.height} thumb=${tw}x$th');
-      // The native heap a few seconds after the read: what the decode left
-      // resident (spec §5.5 rule 4: free deterministically, then trim).
-      Timer(const Duration(seconds: 3), () => stdout.writeln('[probe] heap after image=${_heapMb()} MB'));
     } else {
       stdout.writeln('[probe] text=${await ch.readText()}');
     }
   });
   await ch.writeText('self');
-  stdout.writeln('[probe] heap at start=${_heapMb()} MB');
+  // The native heap once a second, for clipboard.sh to take medians of: the
+  // app's own start-up grows it by 15 MB in the first 10 s, and samples swing
+  // by about 5 MB, so one sample at start against one after the images
+  // measured start-up, not the decode (plan 8 Task 6). What the decode leaves
+  // resident is the settled median after the images less the one before
+  // (spec §5.5 rule 4: free deterministically, then trim): `[heap]` for small
+  // allocations, malloc's mmapped blocks for the large buffers.
+  Timer.periodic(
+      const Duration(seconds: 1), (_) => stdout.writeln('[probe] heap=${_heapMb()} MB mmap=${mallocMmapMb()} MB'));
 }
 
 /// Resident size of the C heap mapping (`[heap]`), in MB. Dart's own heap
