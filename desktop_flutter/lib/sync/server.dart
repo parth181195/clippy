@@ -78,7 +78,8 @@ class Session {
 
   void send(Envelope e) {
     final psk = _psk;
-    if (psk == null || _ws.readyState != WebSocket.open) return;
+    // After our close the state still reads open, but the sink refuses.
+    if (psk == null || _weClosed || _ws.readyState != WebSocket.open) return;
     final frame = sealFrame(psk, utf8.encode(e.encode()));
     _inFlight.add(_wireSize(frame.length));
     _ws.add(frame);

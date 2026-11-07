@@ -16,6 +16,7 @@ import 'envelope.dart';
 import 'pairing_payload.dart';
 import 'server.dart';
 import 'syncable.dart';
+import 'transfers.dart';
 
 /// Where pairing stands (the Pair view, P11-01–P11-06).
 sealed class PairingState {
@@ -76,11 +77,15 @@ class SyncService extends ChangeNotifier {
       Brightness Function()? brightness,
       this.inFlightWindow = const Duration(seconds: 20),
       this.ping = const Duration(seconds: 10),
+      Future<Uint8List?> Function(Uint8List png)? cutThumbnail,
+      Duration transferAnswerWithin = const Duration(seconds: 30),
       int Function()? nowMs})
       : _advertiser = advertiser ?? AvahiAdvertiser.new,
         _bind = bindAddress ?? InternetAddress.anyIPv4,
         _lan = lanAddress ?? defaultLanAddress,
         _brightness = brightness ?? (() => PlatformDispatcher.instance.platformBrightness),
+        _cutThumbnail = cutThumbnail ?? ((_) async => null),
+        _answerWithin = transferAnswerWithin,
         _now = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch);
 
   final ClippyDb db;
@@ -102,6 +107,22 @@ class SyncService extends ChangeNotifier {
 
   /// The server's ping: a phone that stops answering is closed after two.
   final Duration ping;
+
+  final Future<Uint8List?> Function(Uint8List png) _cutThumbnail;
+  final Duration _answerWithin;
+
+  /// Files and images on their way (P12).
+  late final Transfers transfers = Transfers(
+      db: db,
+      sessionFor: (id) => _connected().where((s) => s.deviceId == id).firstOrNull,
+      cutThumbnail: _cutThumbnail,
+      onStored: (id, type) => onRemoteClip?.call(id, type),
+      onRequeue: (deviceId, clipId) {
+        db.enqueueResend(deviceId, clipId, nowMs: _now());
+        notifyListeners();
+      },
+      nowMs: _now,
+      answerWithin: _answerWithin);
 
   /// The panel re-lists, and a link gets its preview.
   void Function(int clipId, ContentType type)? onRemoteClip;
@@ -144,9 +165,12 @@ class SyncService extends ChangeNotifier {
     handleFile(s, e);
   }
 
-  /// FILE_* (Task 8).
+  /// FILE_*: received whatever "Accept clips from phone" and incognito say
+  /// (P12-04): a sent file is deliberate.
   @protected
-  void handleFile(Session s, Envelope e) {}
+  void handleFile(Session s, Envelope e) {
+    if (e.plugin == 'file_transfer') unawaited(transfers.handle(s, e));
+  }
 
   /// A session ended: a send still in its window either counts as sent (the
   /// phone closed it, as it does going to the background) or goes back to
@@ -155,6 +179,7 @@ class SyncService extends ChangeNotifier {
   void sessionClosed(Session s) {
     final id = s.deviceId;
     if (id == null || _stopping) return; // our own stop: nothing to judge
+    transfers.sessionClosed(id);
     if (!db.pairedDevices().any((d) => d.deviceId == id)) return; // unpaired meanwhile
     final now = _now();
     final pending = _inFlight.remove(id) ?? const [];
@@ -406,9 +431,18 @@ class SyncService extends ChangeNotifier {
     return Sent(name);
   }
 
-  /// Images and files (Task 8).
+  /// An image or file: a transfer to that phone only (P12-08 ~), or its
+  /// outbox while it's away.
   @protected
-  Future<SendResult> sendFile(int clipId, String deviceId, String name) async => const Refused('Files arrive with M5 Task 8');
+  Future<SendResult> sendFile(int clipId, String deviceId, String name) async {
+    if (!_connected().any((s) => s.deviceId == deviceId)) {
+      db.enqueueResend(deviceId, clipId, nowMs: _now());
+      _delivery[clipId] = WaitingFor(name);
+      notifyListeners();
+      return Queued(name);
+    }
+    return Transferring(transfers.send(clipId, deviceId, name), name);
+  }
 
   @protected
   bool isMaskedClipOrSecret(ClipSummary c) => textShaped(c.type) && !syncable(c);
@@ -454,6 +488,11 @@ class SyncService extends ChangeNotifier {
       final summary = db.summaryOf(id);
       if (summary != null && isMaskedClipOrSecret(summary)) {
         db.removeOutbox(e.id); // queued before it read as a secret: never
+        continue;
+      }
+      if (summary != null && !textShaped(summary.type)) {
+        transfers.send(id, deviceId, name);
+        db.removeOutbox(e.id);
         continue;
       }
       _sendLive(s, id, e.createdAt, name, alreadySent: carried.contains(id));
@@ -618,6 +657,7 @@ class SyncService extends ChangeNotifier {
 
   @override
   void dispose() {
+    transfers.dispose();
     _expiry?.cancel();
     unawaited(_stopServer());
     _pairing.dispose();
