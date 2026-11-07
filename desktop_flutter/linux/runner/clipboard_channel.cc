@@ -48,6 +48,28 @@ void owner_changed(GtkClipboard* cb, GdkEvent*, gpointer) {
 
 // ── Reads ──
 
+// Capture's reads ask for foreign data only (plan 8 Call 2): while Clippy owns
+// the clipboard they answer nothing, checked when asked and again when the
+// data arrives. The flag is the call's argument (a bool, or hasTarget's
+// [target, foreign]); other readers leave it off and read Clippy's own writes.
+bool foreign_read(FlMethodCall* call) {
+  FlValue* args = fl_method_call_get_args(call);
+  if (args == nullptr) return false;
+  if (fl_value_get_type(args) == FL_VALUE_TYPE_BOOL) return fl_value_get_bool(args);
+  if (fl_value_get_type(args) == FL_VALUE_TYPE_LIST && fl_value_get_length(args) > 1) {
+    FlValue* f = fl_value_get_list_value(args, 1);
+    return fl_value_get_type(f) == FL_VALUE_TYPE_BOOL && fl_value_get_bool(f);
+  }
+  return false;
+}
+
+bool refused(FlMethodCall* call) { return foreign_read(call) && owned_by_us(); }
+
+void respond_null(FlMethodCall* call) {
+  g_autoptr(FlValue) none = fl_value_new_null();
+  respond(call, none);
+}
+
 // Runs once the read callback has returned, so GTK has already freed the
 // pixbuf and the selection data, and our response map is gone: only then does
 // malloc_trim have the freed pages to hand back (final review, Important 3).
@@ -58,7 +80,7 @@ gboolean trim_when_idle(gpointer) {
 
 void text_received(GtkClipboard*, const gchar* text, gpointer data) {
   g_autoptr(FlMethodCall) call = FL_METHOD_CALL(data);
-  g_autoptr(FlValue) value = text ? fl_value_new_string(text) : fl_value_new_null();
+  g_autoptr(FlValue) value = text && !refused(call) ? fl_value_new_string(text) : fl_value_new_null();
   respond(call, value);
 }
 
@@ -159,10 +181,9 @@ void image_decoded(GObject*, GAsyncResult* result, gpointer data) {
 
 void contents_received(GtkClipboard*, GtkSelectionData* selection, gpointer data) {
   const gint length = selection ? gtk_selection_data_get_length(selection) : -1;
-  if (length <= 0) {
+  if (length <= 0 || refused(FL_METHOD_CALL(data))) {
     g_autoptr(FlMethodCall) call = FL_METHOD_CALL(data);
-    g_autoptr(FlValue) none = fl_value_new_null();
-    respond(call, none);
+    respond_null(call);
     return;
   }
   auto* job = new ImageJob();
@@ -189,6 +210,11 @@ bool pixbuf_reads(const gchar* mime) {
 }
 
 void image_targets(GtkClipboard* cb, GdkAtom* atoms, gint n, gpointer data) {
+  if (refused(FL_METHOD_CALL(data))) {
+    g_autoptr(FlMethodCall) call = FL_METHOD_CALL(data);
+    respond_null(call);
+    return;
+  }
   GdkAtom chosen = GDK_NONE;
   for (gint i = 0; i < n; i++) {
     g_autofree gchar* name = gdk_atom_name(atoms[i]);
@@ -200,8 +226,7 @@ void image_targets(GtkClipboard* cb, GdkAtom* atoms, gint n, gpointer data) {
   }
   if (chosen == GDK_NONE) {
     g_autoptr(FlMethodCall) call = FL_METHOD_CALL(data);
-    g_autoptr(FlValue) none = fl_value_new_null();
-    respond(call, none);
+    respond_null(call);
     return;
   }
   // Asked from an idle callback, never from inside this one: once GTK has the
@@ -225,8 +250,11 @@ void image_targets(GtkClipboard* cb, GdkAtom* atoms, gint n, gpointer data) {
 
 void targets_for_has(GtkClipboard*, GdkAtom* atoms, gint n, gpointer data) {
   g_autoptr(FlMethodCall) call = FL_METHOD_CALL(data);
-  const gchar* wanted = fl_value_get_string(fl_method_call_get_args(call));
+  FlValue* args = fl_method_call_get_args(call);
+  if (fl_value_get_type(args) == FL_VALUE_TYPE_LIST) args = fl_value_get_list_value(args, 0);
+  const gchar* wanted = fl_value_get_type(args) == FL_VALUE_TYPE_STRING ? fl_value_get_string(args) : "";
   gboolean found = FALSE;
+  if (refused(call)) n = 0;
   for (gint i = 0; i < n && !found; i++) {
     g_autofree gchar* name = gdk_atom_name(atoms[i]);
     found = g_strcmp0(name, wanted) == 0;
@@ -325,6 +353,11 @@ FlMethodResponse* write_image(FlValue* args) {
 void method_call_cb(FlMethodChannel*, FlMethodCall* call, gpointer) {
   const gchar* method = fl_method_call_get_name(call);
   FlValue* args = fl_method_call_get_args(call);
+  const bool read = strcmp(method, "readText") == 0 || strcmp(method, "readImage") == 0;
+  if (read && refused(call)) {
+    respond_null(call);
+    return;
+  }
   if (strcmp(method, "readText") == 0) {
     gtk_clipboard_request_text(clipboard(), text_received, g_object_ref(call));
     return;
@@ -334,6 +367,11 @@ void method_call_cb(FlMethodChannel*, FlMethodCall* call, gpointer) {
     return;
   }
   if (strcmp(method, "hasTarget") == 0) {
+    if (refused(call)) {
+      g_autoptr(FlValue) no = fl_value_new_bool(FALSE);
+      respond(call, no);
+      return;
+    }
     gtk_clipboard_request_targets(clipboard(), targets_for_has, g_object_ref(call));
     return;
   }

@@ -41,10 +41,14 @@ class ClipboardChannel {
 
   Stream<ClipboardChange> get changes => _changes.stream;
 
-  Future<String?> readText() => _channel.invokeMethod<String>('readText');
+  // [foreign] (capture's reads, plan 8 Call 2): answer null while Clippy owns
+  // the clipboard, checked when asked and again when the data arrives. Other
+  // readers (2FA's clear-if-unchanged, Ente import's paste) read Clippy's own
+  // writes too.
+  Future<String?> readText({bool foreign = false}) => _channel.invokeMethod<String>('readText', foreign);
 
-  Future<ImageRead?> readImage() async {
-    final m = await _channel.invokeMapMethod<String, Object?>('readImage');
+  Future<ImageRead?> readImage({bool foreign = false}) async {
+    final m = await _channel.invokeMapMethod<String, Object?>('readImage', foreign);
     if (m == null) return null;
     return ImageRead(
       png: m['png'] as Uint8List,
@@ -55,7 +59,8 @@ class ClipboardChannel {
     );
   }
 
-  Future<bool> hasTarget(String target) async => await _channel.invokeMethod<bool>('hasTarget', target) ?? false;
+  Future<bool> hasTarget(String target, {bool foreign = false}) async =>
+      await _channel.invokeMethod<bool>('hasTarget', [target, foreign]) ?? false;
 
   Future<bool> isOwnedByUs() async => await _channel.invokeMethod<bool>('isOwnedByUs') ?? false;
 

@@ -29,23 +29,32 @@ const sensitiveTarget = 'x-kde-passwordManagerHint';
 /// read only on a change event or [markChanged] (the extension's
 /// ClipboardChanged), never on a timer (spec §5.5 rule 2). Nothing Clippy
 /// wrote itself is ever read (Review Focus 1).
+///
+/// Reads run one at a time, and at most one waits behind the running one
+/// (plan 8 Call 1): a stuck owner (an INCR transfer that never ends) can't
+/// pile reads up. Every channel call times out, after [callTimeout] or, for
+/// an image, [imageTimeout]; until the call that timed out answers, poll
+/// ticks are skipped, while a change event still reads.
 class ClipboardWatcher {
   ClipboardWatcher(
     this._ch, {
     required bool Function() isPaused,
     required bool Function() skipSensitive,
     Duration textPoll = const Duration(milliseconds: 300),
+    this.callTimeout = const Duration(seconds: 5),
+    this.imageTimeout = const Duration(seconds: 15),
   })  : _isPaused = isPaused,
         _skipSensitive = skipSensitive {
     _sub = _ch.changes.listen((c) {
       if (!c.ownedByUs) _enqueue(withImage: c.targets.any((t) => t.startsWith('image/')));
     });
-    _poll = Timer.periodic(textPoll, (_) => _enqueue(withImage: false));
+    _poll = Timer.periodic(textPoll, (_) => _enqueue(withImage: false, tick: true));
     // What's on the clipboard at launch, image included (v0.4.2's first poll).
     _enqueue(withImage: true);
   }
 
   final ClipboardChannel _ch;
+  final Duration callTimeout, imageTimeout;
   final bool Function() _isPaused;
   final bool Function() _skipSensitive;
   final _clips = StreamController<CapturedClip>.broadcast();
@@ -88,23 +97,67 @@ class ClipboardWatcher {
     _clips.close();
   }
 
-  // Reads run one at a time, in order.
-  void _enqueue({required bool withImage}) {
-    _queue = _queue.then((_) => _read(withImage: withImage)).catchError((Object _) {});
+  // The read waiting behind the running one, if any: a later request only
+  // widens it. [skipCurrent] starts a new epoch, so a read queued before it
+  // (while paused) never runs after resuming.
+  bool _waiting = false, _waitingWithImage = false, _waitingForEvent = false;
+  int _epoch = 0;
+
+  /// Calls that timed out and haven't answered yet.
+  int _hung = 0;
+
+  void _enqueue({required bool withImage, bool tick = false}) {
+    if (tick && _hung > 0) return;
+    _waitingWithImage |= withImage;
+    _waitingForEvent |= !tick;
+    if (_waiting) return;
+    _waiting = true;
+    final epoch = _epoch;
+    _queue = _queue.then((_) {
+      if (epoch != _epoch) return null;
+      final image = _waitingWithImage, event = _waitingForEvent;
+      _waiting = _waitingWithImage = _waitingForEvent = false;
+      // A change event's read that completes means the clipboard answers
+      // again: polling resumes even if a hung call never does.
+      return _read(withImage: image).then((_) {
+        if (event) _hung = 0;
+      });
+    }).catchError((Object _) {});
   }
+
+  /// Drops the waiting read (a new epoch): Resume's skip, or a timeout when
+  /// only ticks asked for it.
+  void _dropWaiting() {
+    _epoch++;
+    _waiting = _waitingWithImage = _waitingForEvent = false;
+  }
+
+  /// [f] within its timeout; a timeout ends the read, and is logged once.
+  Future<T> _within<T>(Future<T> f, String what, {bool image = false}) =>
+      f.timeout(image ? imageTimeout : callTimeout, onTimeout: () {
+        _hung++;
+        unawaited(f.then<void>((_) {}, onError: (Object _) {}).whenComplete(() => _hung = _hung > 0 ? _hung - 1 : 0));
+        if (_waiting && !_waitingForEvent) _dropWaiting();
+        logLine('[capture] clipboard read timed out ($what)');
+        throw TimeoutException(what);
+      });
+
+  Future<String?> _text() => _within(_ch.readText(foreign: true), 'text');
+  Future<bool> _sensitive() => _within(_ch.hasTarget(sensitiveTarget, foreign: true), 'targets');
+  Future<bool> _owned() => _within(_ch.isOwnedByUs(), 'owner');
 
   Future<void> _read({required bool withImage}) async {
     if (_clips.isClosed || _isPaused()) return;
-    if (await _ch.isOwnedByUs()) return;
-    if (_skipSensitive() && await _ch.hasTarget(sensitiveTarget)) {
+    if (await _owned()) return;
+    if (_skipSensitive() && await _sensitive()) {
       // Remember it as seen, so it isn't captured if the setting flips later.
-      _lastText = await _ch.readText() ?? _lastText;
+      _lastText = await _text() ?? _lastText;
       return;
     }
-    final text = await _ch.readText();
+    final text = await _text();
     // A password manager's copy may have landed between the check and the
     // read: check again before keeping anything (final review, Important 6).
-    if (_skipSensitive() && await _ch.hasTarget(sensitiveTarget)) {
+    if (_skipSensitive() && await _sensitive()) {
       _lastText = text ?? _lastText;
       return;
     }
@@ -121,7 +174,10 @@ class ClipboardWatcher {
       h._pending = true; // read once, when the hold ends
       return;
     }
-    final image = await _ch.readImage();
+    // Clippy may have written since the text read (a paste): the native read
+    // refuses then too, and this saves asking (plan 8 Call 2).
+    if (await _owned()) return;
+    final image = await _within(_ch.readImage(foreign: true), 'image', image: true);
     if (image == null) return;
     final hash = image.sha256;
     // The capture's own copy (the shot's size, up to 2 s after the portal
@@ -141,22 +197,25 @@ class ClipboardWatcher {
   /// Capture resumed after incognito: what's on the clipboard now was copied
   /// while paused, so it's marked as seen and never kept (plan 3: v0.4.2
   /// captured it on the next poll). Nothing is read while paused.
-  Future<void> skipCurrent() => _queue = _queue.then((_) async {
-        if (_clips.isClosed) return;
-        try {
-          final text = await _ch.readText();
-          // Unreadable now: the next new text is skipped instead.
-          if (text == null) {
-            _skipNext = true;
-          } else {
-            _lastText = text;
-          }
-          final image = await _ch.readImage();
-          if (image != null) _lastImageHash = image.sha256;
-        } catch (_) {
+  Future<void> skipCurrent() {
+    _dropWaiting();
+    return _queue = _queue.then((_) async {
+      if (_clips.isClosed) return;
+      try {
+        final text = await _within(_ch.readText(), 'text');
+        // Unreadable now: the next new text is skipped instead.
+        if (text == null) {
           _skipNext = true;
+        } else {
+          _lastText = text;
         }
-      });
+        final image = await _within(_ch.readImage(), 'image', image: true);
+        if (image != null) _lastImageHash = image.sha256;
+      } catch (_) {
+        _skipNext = true;
+      }
+    });
+  }
 
   /// Set when Resume couldn't read what was there: the next new text is
   /// taken as the one copied while paused.

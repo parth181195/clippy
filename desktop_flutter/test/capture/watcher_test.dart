@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:clippy_desktop/capture/clipboard_channel.dart';
@@ -263,11 +264,123 @@ void main() {
       expect(got.whereType<CapturedImage>().map((c) => c.image.sha256), ['s5']);
     });
   });
+
+  // Plan 8 Call 1: a stuck owner (an INCR transfer that never ends).
+  group('a stuck owner', () {
+    test('a hung read leaves one read waiting: ticks pile nothing up behind it', () async {
+      final hang = Completer<String?>();
+      final fake = FakeClipboard()..hangText = hang;
+      final w = ClipboardWatcher(fake, isPaused: () => false, skipSensitive: () => false,
+          textPoll: const Duration(milliseconds: 2), callTimeout: const Duration(hours: 1));
+      await Future<void>.delayed(const Duration(milliseconds: 100)); // ~50 ticks
+      expect(fake.textReads, 1);
+      fake.hangText = null;
+      hang.complete(null);
+      await Future<void>.delayed(Duration.zero); // the chain runs in microtasks
+      expect(fake.textReads, lessThanOrEqualTo(2), reason: 'one waiting read, not one per tick');
+      w.dispose();
+    });
+
+    test('a read that times out ends, and the next change event reads at once', () async {
+      final fake = FakeClipboard()..hangText = Completer<String?>();
+      final w = ClipboardWatcher(fake, isPaused: () => false, skipSensitive: () => false,
+          textPoll: const Duration(hours: 1), callTimeout: const Duration(milliseconds: 20));
+      final got = <CapturedClip>[];
+      w.clips.listen(got.add);
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      fake
+        ..hangText = null // a new owner, who answers
+        ..text = 'after the stuck one';
+      fake.emitChange();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(got.whereType<CapturedText>().map((c) => c.text), ['after the stuck one']);
+      w.dispose();
+    });
+
+    test('after a timeout, ticks wait until the hung call answers, then reading resumes', () async {
+      final hang = Completer<String?>();
+      final fake = FakeClipboard()..hangText = hang;
+      final w = ClipboardWatcher(fake, isPaused: () => false, skipSensitive: () => false,
+          textPoll: const Duration(milliseconds: 5), callTimeout: const Duration(milliseconds: 20));
+      final got = <CapturedClip>[];
+      w.clips.listen(got.add);
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      fake
+        ..hangText = null
+        ..text = 'later';
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      expect(fake.textReads, 1, reason: 'ticks are skipped while the timed-out call is out');
+      hang.complete(null); // GTK gives the retrieval up
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(got.whereType<CapturedText>().map((c) => c.text), ['later']);
+      w.dispose();
+    });
+
+    test('a change event while a text read waits widens it to an image read', () async {
+      final hang = Completer<String?>();
+      final fake = FakeClipboard()
+        ..targets = ['UTF8_STRING', 'image/png']
+        ..hangText = hang;
+      final w = ClipboardWatcher(fake, isPaused: () => false, skipSensitive: () => false,
+          textPoll: const Duration(milliseconds: 5), callTimeout: const Duration(hours: 1));
+      final got = <CapturedClip>[];
+      w.clips.listen(got.add);
+      await Future<void>.delayed(const Duration(milliseconds: 20)); // the start read hangs; a tick waits
+      fake.image = image;
+      fake.emitChange();
+      fake.hangText = null;
+      hang.complete(null);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(got.whereType<CapturedImage>().map((c) => c.image.sha256), ['h1']);
+      w.dispose();
+    });
+  });
+
+  test('the image read checks ownership again: Clippy wrote after the text read → no image', () async {
+    final fake = _OwnedAfterText()
+      ..text = 'theirs'
+      ..targets = ['UTF8_STRING', 'image/png']
+      ..image = image;
+    final got = await run(fake, (_) async => fake.emitChange(), poll: const Duration(hours: 1));
+    expect(got.whereType<CapturedImage>(), isEmpty);
+    expect(fake.imageReads, 0);
+  });
+
+  test("a read queued while paused doesn't run after resuming: Resume's skip comes first", () async {
+    var paused = false;
+    final fake = FakeClipboard()
+      ..targets = ['UTF8_STRING', 'image/png']
+      ..image = image
+      ..imageDelay = const Duration(milliseconds: 60); // the start read is busy decoding
+    final w = ClipboardWatcher(fake, isPaused: () => paused, skipSensitive: () => false,
+        textPoll: const Duration(milliseconds: 5));
+    final got = <CapturedClip>[];
+    w.clips.listen(got.add);
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    paused = true;
+    fake.text = 'copied while paused';
+    await Future<void>.delayed(const Duration(milliseconds: 25)); // ticks queue behind the decode
+    paused = false;
+    unawaited(w.skipCurrent());
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    expect(got.whereType<CapturedText>(), isEmpty);
+    w.dispose();
+  });
+}
+
+/// Clippy pastes between the text read and the image read.
+class _OwnedAfterText extends FakeClipboard {
+  @override
+  Future<String?> readText({bool foreign = false}) async {
+    final t = await super.readText(foreign: foreign);
+    owned = true;
+    return t;
+  }
 }
 
 /// The hint isn't there at the first check, then is (the copy changed between).
 class _RacingClipboard extends FakeClipboard {
   int _checks = 0;
   @override
-  Future<bool> hasTarget(String target) async => _checks++ > 0 && targets.contains(target);
+  Future<bool> hasTarget(String target, {bool foreign = false}) async => _checks++ > 0 && targets.contains(target);
 }

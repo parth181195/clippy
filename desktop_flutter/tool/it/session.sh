@@ -40,6 +40,9 @@ done
 if [ ! -x "$IT/clip_offer" ]; then
   cc -o "$IT/clip_offer" "$IT/clip_offer.c" $(pkg-config --cflags --libs gtk+-3.0) -Wno-deprecated-declarations || exit 2
 fi
+if [ ! -x "$IT/stall_owner" ] || [ "$IT/stall_owner.c" -nt "$IT/stall_owner" ]; then
+  cc -o "$IT/stall_owner" "$IT/stall_owner.c" $(pkg-config --cflags --libs x11) || exit 2
+fi
 
 T=$(mktemp -d -t clippy-it.XXXXXX)
 mkdir -p "$T/run" "$T/home" "$T/cfg/xdg-desktop-portal" "$T/data" "$T/cache"
