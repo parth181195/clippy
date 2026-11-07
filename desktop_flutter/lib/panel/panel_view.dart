@@ -250,7 +250,12 @@ class PanelViewState extends State<PanelView> {
                     sections: widget.settingsSections ??
                         defaultSettingsSections(
                             SettingsDeps(
-                                model: m, store: store, db: widget.db, gnome: widget.gnome, codes: widget.codes?.codes)),
+                                model: m,
+                                store: store,
+                                db: widget.db,
+                                gnome: widget.gnome,
+                                codes: widget.codes?.codes,
+                                sync: widget.sync)),
                   ),
                 ),
                 if (m.toast case final toast?) Positioned(right: 16, bottom: 16, child: ToastView(toast: toast)),

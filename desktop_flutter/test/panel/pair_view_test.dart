@@ -153,7 +153,9 @@ void main() {
     expect(find.text('Done ↵ · Rename F2'), findsOneWidget);
     await t.sendKeyEvent(LogicalKeyboardKey.f2);
     await t.pump();
-    expect((model.view, model.renameDeviceRequest, store.value.uiSettingsSection), (PanelScreen.settings, 'phone-1', 'devices'));
+    await t.pump();
+    expect((model.view, store.value.uiSettingsSection), (PanelScreen.settings, 'devices'));
+    expect(find.byKey(const ValueKey('device-name')), findsOneWidget); // Devices took the request: its name is open
     await t.runAsync(() => phone.close());
     await done(t);
   }, variant: linux);

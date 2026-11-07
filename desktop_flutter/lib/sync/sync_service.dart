@@ -141,6 +141,12 @@ class SyncService extends ChangeNotifier {
   final _activity = <String, int>{};
 
   ValueListenable<PairingState?> get pairing => _pairing;
+
+  /// Another program had the port when the server started (Devices says so).
+  bool portInUse = false;
+
+  /// The address phones reach this computer at (Devices).
+  Future<String?> lanAddress() async => hostOverride ?? await _lan();
   bool get listening => _server?.running ?? false;
   bool get discoverable => _ads?.active ?? false;
   Iterable<Session> get sessions => _server?.sessions ?? const [];
@@ -210,8 +216,11 @@ class SyncService extends ChangeNotifier {
     if (db.pairedDevices().isEmpty) return;
     try {
       await _bringUp();
+      portInUse = false;
     } on SocketException catch (e) {
+      portInUse = true;
       logLine('[sync] port $port: ${e.osError?.message ?? e.message}');
+      notifyListeners();
     }
   }
 
@@ -268,9 +277,11 @@ class SyncService extends ChangeNotifier {
     try {
       await _bringUp();
     } on SocketException {
+      portInUse = true;
       _pairing.value = Failed('Port $port is in use by another program');
       return;
     }
+    portInUse = false;
     final s = Sodium.instance;
     final id = db.deviceIdentity();
     final psk = s.randomBytes(32);

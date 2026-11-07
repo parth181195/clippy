@@ -4,16 +4,18 @@ import '../data/settings_store.dart';
 import '../panel/panel_model.dart';
 import 'actions_section.dart';
 import 'codes_section.dart';
+import 'devices_section.dart';
 import 'exclusions_section.dart';
 import 'general_section.dart';
 import 'layout_section.dart';
 import 'settings_view.dart';
 import 'shortcuts_section.dart';
 import '../shell/gnome_shortcuts.dart';
+import '../sync/sync_service.dart';
 
 /// What the sections act on.
 class SettingsDeps {
-  const SettingsDeps({required this.model, required this.store, required this.db, this.gnome, this.codes});
+  const SettingsDeps({required this.model, required this.store, required this.db, this.gnome, this.codes, this.sync});
   final PanelModel model;
   final SettingsStore store;
   final ClippyDb db;
@@ -21,12 +23,14 @@ class SettingsDeps {
   /// Two-factor codes; without it the section isn't shown.
   final CodesService? codes;
 
+  /// Pairing and sync; without it Devices isn't shown.
+  final SyncService? sync;
+
   /// Looks up GNOME's own bindings for the conflict warnings (PX-08).
   final GnomeShortcuts? gnome;
 }
 
-/// The sections so far (PX-23 ~): Devices (M5) and About (M7) arrive with
-/// their milestones.
+/// The sections so far (PX-23 ~): About (M7) arrives with its milestone.
 List<SettingsSectionDef> defaultSettingsSections(SettingsDeps d) => [
       SettingsSectionDef(
           id: 'general', title: 'General', description: 'History and what Clippy keeps.', build: (_) => GeneralSection(deps: d)),
@@ -52,6 +56,12 @@ List<SettingsSectionDef> defaultSettingsSections(SettingsDeps d) => [
           title: 'Layout',
           description: 'How the panel looks and where it sits.',
           build: (_) => LayoutSection(deps: d)),
+      if (d.sync != null)
+        SettingsSectionDef(
+            id: 'devices',
+            title: 'Devices',
+            description: 'Phones that sync with this computer over your network, end-to-end encrypted.',
+            build: (_) => DevicesSection(deps: d)),
       SettingsSectionDef(
           id: 'actions',
           title: 'Actions',

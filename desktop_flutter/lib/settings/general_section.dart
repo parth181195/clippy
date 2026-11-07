@@ -65,6 +65,26 @@ class _GeneralSectionState extends State<GeneralSection> {
                 ),
               ),
             ]),
+            if (d.sync != null)
+              SettingsGroup(title: 'Phone', rows: [
+                SettingsRow(
+                  label: 'Auto-sync to phone',
+                  note: 'Text, links, code, colours and emoji up to 4 KB. Hidden clips never sync.',
+                  control: SettingsToggle(
+                    key: const ValueKey('toggle-sync-out'),
+                    value: s.autoSyncOutgoing,
+                    onChanged: (v) => d.store.update((x) => x.copyWith(autoSyncOutgoing: v)),
+                  ),
+                ),
+                SettingsRow(
+                  label: 'Accept clips from phone',
+                  control: SettingsToggle(
+                    key: const ValueKey('toggle-sync-in'),
+                    value: s.autoSyncIncoming,
+                    onChanged: (v) => d.store.update((x) => x.copyWith(autoSyncIncoming: v)),
+                  ),
+                ),
+              ]),
             SettingsGroup(title: 'Incognito', width: 400, rows: [
               SettingsRow(
                 label: 'Resumes after',
