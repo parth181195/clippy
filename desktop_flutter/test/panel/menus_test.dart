@@ -118,6 +118,20 @@ void main() {
     await t.pump(const Duration(milliseconds: 50));
   });
 
+  testWidgets('an action that asks (a clip starting with -) toasts the question and keeps the panel open', (t) async {
+    final id = add('https://react.dev', type: ContentType.link);
+    await pump(t);
+    outcome = const ActionAsk('“Open in browser” would take this clip as an option. Run it again to go ahead.');
+    await t.tap(find.byType(Stage), buttons: kSecondaryButton);
+    await t.pump();
+    await t.tap(find.text('Open in browser'));
+    await t.pump();
+    expect(calls, ['run Open in browser $id']);
+    expect(model.toast?.text, '“Open in browser” would take this clip as an option. Run it again to go ahead.');
+    expect(model.toast?.tone, ToastTone.warn);
+    await t.pump(const Duration(milliseconds: 50));
+  });
+
   testWidgets('the menu takes arrows, Enter and Esc', (t) async {
     final a = add('words');
     add('newer');

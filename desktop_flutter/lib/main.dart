@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import 'package:window_manager/window_manager.dart';
 
 import 'actions/open_clip.dart';
+import 'actions/dash_guard.dart';
 import 'actions/run_action.dart';
 import 'app/args.dart';
 import 'app/version.dart';
@@ -341,6 +342,7 @@ Future<void> main(List<String> argv) async {
   final runtimeDir = Platform.environment['XDG_RUNTIME_DIR'];
   if (runtimeDir != null) emptyOpenDir(runtimeDir);
   final actions = runAction();
+  final dashGuard = DashGuard();
   final scroll = ScrollController();
   final a11y = await A11yStatus.watch(bus);
   runApp(MaterialApp(
@@ -417,7 +419,9 @@ Future<void> main(List<String> argv) async {
                   runAction: (id, a) async {
                     final c = db.contentFor(id);
                     if (c == null) return const ActionFailed('clip not found');
-                    return actions(a, utf8.decode(c.content, allowMalformed: true));
+                    final content = utf8.decode(c.content, allowMalformed: true);
+                    if (!dashGuard.allows(id, a.id, content)) return ActionAsk(dashQuestion(a.label));
+                    return actions(a, content);
                   },
                   hide: () => unawaited(panel.hide()),
                   settings: model.toggleSettings,

@@ -84,6 +84,7 @@ Some rows carry a macOS or Windows part as well as Linux, e.g. P03-01's default 
 | P03-20 | A transparent window with a blurred scrim | An RGBA visual and the panel drawn at 92%, no blur (GTK can't blur behind a window); not for OLED; still applies at the next start | Plan 2b Call 10 |
 | PX-06, PX-07 | "Hotkeys", Rebind, and optional chords that can't be cleared | "Shortcuts" with people's names for each chord, Change, and Clear on the optional ones | Brief §4B; plan 2b Call 11 |
 | PX-14 (Add) | A command line is kept whole as the program's name, so `tr a-z A-Z` can't run | It splits on spaces into the program and its arguments, still without a shell, the clip last | Bug **[my call]** |
+| PX-15 | A clip starting with `-` reaches the command as an option | The first run asks ("“<label>” would take this clip as an option. Run it again to go ahead."); the same action on the same clip within 10 s runs. `--` isn't added: xdg-open doesn't take it | The owner, 2026-11-07; plan 8 Call 3 |
 | PX-23 | Eight sections | M2b's four (General, Shortcuts, Layout, Actions); Exclusions (M3), Two-factor codes (M4), Devices (M5) and About (M7) arrive with their milestones | Roadmap order |
 | P06-01, P06-02 | A header eye button; a striped banner with "Capture paused · sync off" | The header's incognito pill; S7's banner with "Resumes in m:ss" and Resume capture; 232 px cards; the footer reads Capture paused | Panel v2 (owner); plan 3 Call 2 |
 | P06-02 (Resume) | A copy made during incognito is captured on the first poll after resuming | Resume marks what's on the clipboard as seen; nothing is read while paused | Bug **[my call]** |
@@ -189,7 +190,7 @@ Each lands in the milestone named; its plan must include it.
 |---|---|
 | The Mesa legacy gate's slope check compares two single rounds, so one spike on r7 fails it (twice on 2d47fa6; 16 rounds plateau, r16 180). Comparing medians of three rounds would not | Owner's call (measurement rule) |
 | Shortcut capture accepts Shift-only chords (Shift+A), as v0.4.2 does; GNOME would then take every capital A | M7 ✓ (plan 7 Task 7: refused, "Add Ctrl, Alt or Super"; changed on purpose) |
-| A clip starting with `-` reaches a custom action's command as an option, as in v0.4.2 | M3 (with exclusions and privacy) |
+| A clip starting with `-` reaches a custom action's command as an option, as in v0.4.2 | Plan 8 ✓ (Task 3: asks first; changed on purpose) |
 | Auto with a dark OS still asks for the RGBA visual: its memory without translucency (measured within budget) | M7 ✓ (accepted: measured within budget, plan 7 Call 10) |
 | Settings, the sheet, the palette, the editor and empty states have no column (Vertical) design; they keep their strip forms | When designed |
 

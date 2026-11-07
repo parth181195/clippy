@@ -40,6 +40,12 @@ class ActionFailed extends ActionOutcome {
   final String message;
 }
 
+/// Not run yet: [message] asks the person to run it again (plan 8 Call 3).
+class ActionAsk extends ActionOutcome {
+  const ActionAsk(this.message);
+  final String message;
+}
+
 typedef ActionRunner = Future<ActionOutcome> Function(ClipAction action, String content);
 
 /// A custom action (v0.4.2 `action:run`, PX-15, PX-16): `open_url` hands the

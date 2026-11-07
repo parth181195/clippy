@@ -20,13 +20,16 @@ class ClipMenuItem {
   final VoidCallback run;
 }
 
-/// Runs a custom action: success hides the panel, failure says why (PX-15).
+/// Runs a custom action: success hides the panel, failure says why (PX-15), and
+/// a clip starting with "-" asks first (plan 8 Call 3).
 Future<void> runClipAction(PanelModel m, PanelCallbacks on, int clipId, ClipAction a) async {
   switch (await on.runAction!(clipId, a)) {
     case ActionOk():
       on.hide();
     case ActionFailed(:final message):
       m.showToast('Action failed: $message', tone: ToastTone.warn);
+    case ActionAsk(:final message):
+      m.showToast(message, tone: ToastTone.warn);
   }
 }
 
