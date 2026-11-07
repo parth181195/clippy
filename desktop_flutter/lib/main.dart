@@ -35,6 +35,7 @@ import 'sync/sync_probe.dart';
 import 'sync/sync_service.dart';
 import 'sync/transfers.dart';
 import 'shell/colour_picker.dart';
+import 'shot/shot_render_probe.dart';
 import 'shell/copy_feedback.dart';
 import 'shell/gnome_shortcuts.dart';
 import 'shell/window_visual.dart';
@@ -60,6 +61,12 @@ Future<void> main(List<String> argv) async {
   }
   WidgetsFlutterBinding.ensureInitialized();
 
+  if (args.shotRender case final dir?) {
+    await windowManager.ensureInitialized();
+    runApp(const SizedBox.shrink());
+    await runShotRender(dir);
+    exit(0);
+  }
   if (args.clipboardProbe) {
     await windowManager.ensureInitialized();
     runApp(const SizedBox.shrink());

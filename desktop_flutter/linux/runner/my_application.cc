@@ -1,6 +1,7 @@
 #include "my_application.h"
 
 #include "clipboard_channel.h"
+#include "shot_channel.h"
 #include "screen_channel.h"
 
 #include <flutter_linux/flutter_linux.h>
@@ -91,6 +92,7 @@ static void my_application_activate(GApplication* application) {
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
   FlBinaryMessenger* messenger = fl_engine_get_binary_messenger(fl_view_get_engine(view));
   clipboard_channel_register(messenger);
+  shot_channel_register(messenger);
   screen_channel_register(messenger);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));

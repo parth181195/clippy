@@ -35,6 +35,12 @@ void main() {
     expect((a.syncProbe, a.syncHost), ('/tmp/p', '127.0.0.1'));
   });
 
+  test('--shot-render runs only isolated', () {
+    final a = AppArgs.parse(['--shot-render', '/tmp/r']);
+    expect((a.shotRender, testFlagGuard(a, const {})), ('/tmp/r', 2));
+    expect(testFlagGuard(a, const {'CLIPPY_ISOLATED': '1'}), isNull);
+  });
+
   test('parses --clipboard-probe', () {
     expect(AppArgs.parse(['--clipboard-probe']).clipboardProbe, isTrue);
     expect(AppArgs.parse([]).clipboardProbe, isFalse);

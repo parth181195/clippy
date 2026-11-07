@@ -7,7 +7,8 @@ class AppArgs {
       this.rgba = false,
       this.codesProbe,
       this.syncProbe,
-      this.syncHost});
+      this.syncHost,
+      this.shotRender});
 
   /// `--rgba`: added by the runner when the window got an RGBA visual, so the
   /// panel can be translucent (plan 2b Call 10).
@@ -31,6 +32,10 @@ class AppArgs {
   /// in the private network).
   final String? syncProbe, syncHost;
 
+  /// `--shot-render <dir>`: renders `<dir>/jobs.json` natively, no window
+  /// (test only; tool/it/shot-render.sh).
+  final String? shotRender;
+
   static AppArgs parse(List<String> argv) {
     String? after(String flag) {
       final i = argv.indexOf(flag);
@@ -45,6 +50,7 @@ class AppArgs {
       codesProbe: after('--codes-probe'),
       syncProbe: after('--sync-probe'),
       syncHost: after('--sync-host'),
+      shotRender: after('--shot-render'),
     );
   }
 }
@@ -57,6 +63,7 @@ int? testFlagGuard(AppArgs args, Map<String, String> env) {
       args.clipboardProbe ||
       args.codesProbe != null ||
       args.syncProbe != null ||
-      args.syncHost != null;
+      args.syncHost != null ||
+      args.shotRender != null;
   return testOnly && env['CLIPPY_ISOLATED'] != '1' ? 2 : null;
 }
