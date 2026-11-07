@@ -61,14 +61,24 @@ class CrashReports {
   }
 
   static final _digits = RegExp(r'(?<![\w.])\d{6,8}(?![\w.])');
+  static final _otpauth = RegExp(r'otpauth://\S*', caseSensitive: false);
+  static final _queryValue = RegExp(r'((?:secret|token|key|password|code)=)[^&\s]+', caseSensitive: false);
+  // A base32 secret (an authenticator's): only capitals and 2–7, 16 or more.
+  static final _base32 = RegExp(r'(?<![A-Za-z0-9])[A-Z2-7]{16,}=*(?![A-Za-z0-9])');
 
-  /// The first line, at most 200 characters, with anything secret-looking
-  /// (a token, a 6–8 digit code) replaced.
-  static String redact(String message) {
+  /// The first line with anything secret-looking replaced (a token, a 6–8
+  /// digit code, a base32 secret, an otpauth link, a secret in a query), the
+  /// home folder as ~, then at most 200 characters: redacted first, so no
+  /// token's start survives the cut (plan 7 final review).
+  static String redact(String message, {String? home}) {
     var first = message.split('\n').first;
-    if (first.length > 200) first = first.substring(0, 200);
-    first = first.replaceAll(_digits, '[redacted]');
-    return first.split(' ').map((w) => looksSecret(w.replaceAll(RegExp(r'''^["'(\[]+|["')\],.:;]+$'''), '')) ? '[redacted]' : w).join(' ');
+    first = first.replaceAll(_otpauth, '[redacted]').replaceAllMapped(_queryValue, (m) => '${m[1]}[redacted]');
+    first = first.replaceAll(_base32, '[redacted]').replaceAll(_digits, '[redacted]');
+    first = first.splitMapJoin(RegExp(r'\s+'),
+        onNonMatch: (w) => looksSecret(w.replaceAll(RegExp(r'''^["'(\[]+|["')\],.:;]+$'''), '')) ? '[redacted]' : w);
+    final h = home ?? Platform.environment['HOME'];
+    if (h != null && h.length > 1) first = first.replaceAll(h, '~');
+    return first.length > 200 ? first.substring(0, 200) : first;
   }
 
   static final _frame = RegExp(r'^#\d+\s+(.+?) \((.+?)(?::(\d+))?(?::(\d+))?\)$');
@@ -133,19 +143,24 @@ class CrashReports {
       'content-type': 'application/x-sentry-envelope',
       'x-sentry-auth': 'Sentry sentry_version=7, sentry_key=$_auth, sentry_client=clippy-flutter/${release.split('@').last}',
     };
-    unawaited(_post(url, headers, envelope(error, stack)).timeout(const Duration(seconds: 5)).catchError((Object e) {
+    unawaited(_post(url, headers, envelope(error, stack)).catchError((Object e) {
       logLine('crash report not sent: ${e.runtimeType}');
     }));
   }
 
+  /// One POST, 5 s at most in all: the timeout is inside, so the client
+  /// is closed even when a server accepts and stalls (plan 7 final review).
   static Future<void> _httpPost(Uri url, Map<String, String> headers, List<int> body) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     try {
-      final req = await client.postUrl(url);
-      headers.forEach(req.headers.set);
-      req.add(body);
-      final res = await req.close();
-      await res.drain<void>();
+      await () async {
+        final req = await client.postUrl(url);
+        headers.forEach(req.headers.set);
+        req.add(body);
+        final res = await req.close();
+        await res.drain<void>();
+      }()
+          .timeout(const Duration(seconds: 5));
     } finally {
       client.close(force: true);
     }

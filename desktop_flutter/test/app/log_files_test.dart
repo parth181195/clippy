@@ -39,4 +39,13 @@ void main() {
     final logs = LogFiles('${tmp.path}/missing/deeper');
     expect(() => logs.write('dbus Show called'), returnsNormally);
   });
+
+  test('a long session stays bounded too, not only at start', () {
+    final logs = LogFiles(tmp.path);
+    final line = '[sync] 127.0.0.1: request too large ${'x' * 200}';
+    for (var i = 0; i < 6000; i++) {
+      logs.write(line);
+    }
+    expect(File('${tmp.path}/sync.log').lengthSync(), lessThanOrEqualTo(LogFiles.keepOver + 400));
+  });
 }

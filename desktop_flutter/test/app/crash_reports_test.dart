@@ -108,4 +108,14 @@ void main() {
     expect(got.single, contains('over loopback'));
     expect(got.single, contains('"environment":"development"'));
   });
+
+  test('redaction comes before the cut, splits on any space, and knows secrets in links (plan 7 final review)', () {
+    final token = 'ghp_${'aB3dE5fG7hJ9kL1mN2pQ4rS6tU8vW0xY2zA4'}';
+    expect(CrashReports.redact('${'x' * 195} $token'), isNot(contains('ghp_')));
+    expect(CrashReports.redact('bad\t$token\tvalue'), 'bad\t[redacted]\tvalue');
+    expect(CrashReports.redact('secret JBSWY3DPEHPK3PXP rejected'), 'secret [redacted] rejected');
+    expect(CrashReports.redact('bad otpauth://totp/Acme:me?secret=JBSWY3DPEHPK3PXP&issuer=Acme here'), 'bad [redacted] here');
+    expect(CrashReports.redact('GET https://x.io/a?token=abc123&b=1 failed'), 'GET https://x.io/a?token=[redacted]&b=1 failed');
+    expect(CrashReports.redact('no file /home/me/.config/clippy/x', home: '/home/me'), 'no file ~/.config/clippy/x');
+  });
 }

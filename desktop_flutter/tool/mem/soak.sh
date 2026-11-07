@@ -24,9 +24,14 @@ ROUNDS=25
 REST=$(( HOURS * 3600 / ROUNDS - 60 )); [ "$REST" -ge 10 ] || REST=10
 LOG="$MEM/last-soak${MESA:+-mesa}.log"
 echo "soak: $ROUNDS rounds, ${REST} s rests (~${HOURS} h) → $LOG"
-CLIPPY_MEM_ROUNDS=$ROUNDS CLIPPY_MEM_REST=$REST CLIPPY_IT_TIMEOUT=$(( HOURS * 3600 + 3600 )) \
-  "$MEM/run.sh" $MESA --shots >/dev/null 2>&1
-cp "$MEM/last-run${MESA:+-mesa}-shots.log" "$LOG"
+RUNLOG="$MEM/last-run${MESA:+-mesa}-shots.log"
+# Never grade an older run's log (plan 7 final review).
+rm -f "$RUNLOG" "$LOG"
+if ! CLIPPY_MEM_ROUNDS=$ROUNDS CLIPPY_MEM_REST=$REST CLIPPY_IT_TIMEOUT=$(( HOURS * 3600 + 3600 )) \
+  "$MEM/run.sh" $MESA --shots >"$MEM/last-soak-run.txt" 2>&1; then
+  echo "soak: FAIL (run.sh failed; see $MEM/last-soak-run.txt)"; exit 1
+fi
+cp "$RUNLOG" "$LOG"
 python3 -I - "$LOG" "$([ -n "$MESA" ] && echo 190 || echo 260)" <<'PY'
 import re, sys
 log, budget = sys.argv[1], int(sys.argv[2])

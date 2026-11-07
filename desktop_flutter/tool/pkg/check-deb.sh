@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Checks the built .deb without installing it (plan 7 Task 8): its fields,
-# paths and desktop entry, then the extracted /opt/clippy binary through the
-# isolated loops (dbus.sh, capture.sh, and the window's class against the
-# desktop entry's StartupWMClass).
+# paths, desktop entry and an upgrade over 0.4.x's update-alternatives link
+# (simulated in a scratch root), then the extracted /opt/clippy binary through
+# the isolated loops (dbus.sh, capture.sh, extension.sh, and the window's class
+# against the desktop entry's StartupWMClass).
 #
 #   tool/pkg/check-deb.sh [build/clippy_0.5.0_amd64.deb]
 set -u
@@ -25,11 +26,33 @@ for p in ./opt/clippy/clippy_desktop ./opt/clippy/lib/libapp.so ./opt/clippy/dat
 done
 grep -q ' ./usr/bin/clippy -> /opt/clippy/clippy_desktop$' <<<"$LIST" && ok '/usr/bin/clippy links to the bundle' || bad '/usr/bin/clippy links to the bundle'
 grep -qE 'gnome-extension/(Makefile|README.md|test/)' <<<"$LIST" && bad "the extension's dev files ship" || ok "the extension's dev files don't ship"
+grep -q ' ./opt/Clippy/clippy -> /opt/clippy/clippy_desktop$' <<<"$LIST" && ok "0.4.x's /opt/Clippy/clippy still starts Clippy" \
+  || bad "0.4.x's /opt/Clippy/clippy still starts Clippy"
+grep -q 'xdg-utils' <<<"$F" && ok 'Depends xdg-utils (links and files open with xdg-open)' || bad 'Depends xdg-utils'
+dpkg-deb -e "$DEB" "$X/ctl"
+[ -s "$X/ctl/md5sums" ] && ok 'md5sums' || bad 'md5sums'
+grep -q ' ./usr/share/doc/clippy/copyright$' <<<"$LIST" && ok 'a copyright file' || bad 'a copyright file'
+
+# dpkg's upgrade order over 0.4.x, which registered /usr/bin/clippy with
+# update-alternatives and whose postrm re-points it at /opt/Clippy (plan 7
+# final review C1), in a scratch root with this package's own postinst.
+R="$X/upgrade"; mkdir -p "$R/opt/Clippy" "$R/opt/clippy" "$R/usr/bin" "$R/etc/alternatives" "$R/var/lib/dpkg/alternatives"
+UA() { update-alternatives --root "$R" "$@" >/dev/null 2>&1; }
+echo old >"$R/opt/Clippy/clippy"
+UA --install /usr/bin/clippy clippy /opt/Clippy/clippy 100                       # 0.4.x postinst
+echo new >"$R/opt/clippy/clippy_desktop"; ln -sfn /opt/clippy/clippy_desktop "$R/usr/bin/clippy"
+rm -f "$R/opt/Clippy/clippy"; ln -s /opt/clippy/clippy_desktop "$R/opt/Clippy/clippy"   # 0.5.0 unpacked
+UA --remove clippy /usr/bin/clippy                                                # 0.4.x postrm upgrade
+DPKG_ROOT="$R" sh "$X/ctl/postinst" configure 0.4.2                              # 0.5.0 postinst
+t=/usr/bin/clippy; for _ in 1 2 3 4; do [ -L "$R$t" ] || break; n=$(readlink "$R$t"); case "$n" in /*) t=$n ;; *) t=$(dirname "$t")/$n ;; esac; done
+[ "$(cat "$R$t" 2>/dev/null)" = new ] && ! UA --query clippy \
+  && ok "after an upgrade over 0.4.x, /usr/bin/clippy reaches 0.5 ($t) and no alternatives group is left" \
+  || bad "after an upgrade over 0.4.x, /usr/bin/clippy reaches [$t]"
 dpkg -x "$DEB" "$X/root"
 desktop-file-validate "$X/root/usr/share/applications/clippy.desktop" && ok 'desktop entry valid' || bad 'desktop entry valid'
 WANT=$(sed -n 's/^StartupWMClass=//p' "$X/root/usr/share/applications/clippy.desktop")
 APPX="$X/root/opt/clippy/clippy_desktop"
-for loop in dbus capture; do
+for loop in dbus capture extension; do
   CLIPPY_APP="$APPX" CLIPPY_IT_TIMEOUT=300 "$ROOT/tool/it/session.sh" -- "$ROOT/tool/it/$loop.sh" 2>&1 | grep -qE "^$loop.sh: PASS" \
     && ok "the extracted binary passes $loop.sh" || bad "the extracted binary passes $loop.sh"
 done

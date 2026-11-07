@@ -29,11 +29,23 @@ class LogFiles {
     return null;
   }
 
+  final _sizes = <String, int>{};
+
   void write(String line) {
     final f = fileFor(line);
     if (f == null) return;
+    final path = p.join(dir, f);
     try {
-      File(p.join(dir, f)).writeAsStringSync('[${_now().toUtc().toIso8601String()}] $line\n', mode: FileMode.append);
+      final text = '[${_now().toUtc().toIso8601String()}] $line\n';
+      File(path).writeAsStringSync(text, mode: FileMode.append);
+      // Bounded during a long session too, not only at start (plan 7 final
+      // review: a stranger's oversized requests each log a line).
+      final size = (_sizes[f] ??= File(path).lengthSync()) + text.length;
+      _sizes[f] = size;
+      if (size > keepOver) {
+        _trim(path);
+        _sizes.remove(f);
+      }
     } on FileSystemException {
       // a log that can't be written is dropped, never an error
     }

@@ -38,14 +38,26 @@ ExtensionSync syncExtensionFiles(String src, String dest) {
   }
 
   if (had && files.every(same)) return ExtensionSync.current;
-  for (final rel in files) {
-    final to = File(p.join(dest, rel));
-    to.parent.createSync(recursive: true);
-    // Through a temp name, so a failed copy never leaves half a file.
-    final part = File('${to.path}.part');
-    part.writeAsBytesSync(File(p.join(src, rel)).readAsBytesSync(), flush: true);
-    part.renameSync(to.path);
+  // The whole extension into a sibling folder, then swapped in: a copy that
+  // fails part-way leaves the old one whole (plan 7 final review).
+  final next = Directory('$dest.next'), old = Directory('$dest.old');
+  for (final d in [next, old]) {
+    if (d.existsSync()) d.deleteSync(recursive: true);
   }
+  try {
+    for (final rel in files) {
+      final to = File(p.join(next.path, rel));
+      to.parent.createSync(recursive: true);
+      to.writeAsBytesSync(File(p.join(src, rel)).readAsBytesSync(), flush: true);
+    }
+  } on FileSystemException {
+    if (next.existsSync()) next.deleteSync(recursive: true);
+    rethrow;
+  }
+  final current = Directory(dest);
+  if (current.existsSync()) current.renameSync(old.path);
+  next.renameSync(dest);
+  if (old.existsSync()) old.deleteSync(recursive: true);
   return had ? ExtensionSync.updated : ExtensionSync.installed;
 }
 
@@ -76,7 +88,11 @@ Future<void> ensureGnomeExtension({
   final data = env['XDG_DATA_HOME'] ?? p.join(env['HOME'] ?? '/', '.local', 'share');
   final dest = p.join(data, 'gnome-shell', 'extensions', extensionUuid);
   try {
-    final r = syncExtensionFiles(src, dest);
+    // A symlinked install (`make -C extension install`: a checkout) is the
+    // person's own: enabled, never written over (plan 7 final review).
+    final linked = FileSystemEntity.isLinkSync(dest);
+    final r = linked ? ExtensionSync.current : syncExtensionFiles(src, dest);
+    if (linked) logLine('[gnome-ext] a linked install: left as it is');
     if (r != ExtensionSync.current) logLine('[gnome-ext] ${r.name} from $src');
     if (r == ExtensionSync.updated) {
       unawaited(notify('Log out and back in to finish updating Clippy',
@@ -98,7 +114,8 @@ Future<void> ensureGnomeExtension({
     }
   }
 
-  // The Shell's file monitor needs a moment to see a fresh folder.
+  // The Shell's file monitor needs a moment to see a fresh folder; then one
+  // try to enable it, as v0.4.2 (an extension GNOME rejects isn't retried).
   for (var i = 0; i < 10; i++) {
     final st = await state();
     if (st == 1) return; // ENABLED
@@ -111,6 +128,7 @@ Future<void> ensureGnomeExtension({
         logLine('[gnome-ext] enabled');
         return;
       }
+      break;
     }
     await Future<void>.delayed(poll);
   }

@@ -28,4 +28,10 @@ void main() {
     a.apply(true);
     expect(File(a.path).readAsStringSync(), contains('Exec="/opt/my apps/clippy" --hidden\n'));
   });
+
+  test("the desktop entry spec's quoting: \$, quotes and % in a path", () {
+    final a = Autostart(env: {'HOME': '${tmp.path}/home'}, executable: '/opt/a\$b "c"/100%/clippy');
+    a.apply(true);
+    expect(File(a.path).readAsStringSync(), contains('Exec="/opt/a\\\$b \\"c\\"/100%%/clippy" --hidden\n'));
+  });
 }

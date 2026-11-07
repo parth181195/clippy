@@ -12,7 +12,14 @@ class Autostart {
   final String executable;
   final String path;
 
-  static String _quoted(String s) => s.contains(' ') ? '"$s"' : s;
+  /// The desktop entry spec's quoting: reserved characters quote the
+  /// argument, and inside quotes `"`, `` ` ``, `$` and `\\` are escaped; `%`
+  /// is doubled everywhere (it starts a field code).
+  static String _quoted(String s) {
+    final arg = s.replaceAll('%', '%%');
+    if (!RegExp(r'''[\s"'\\><~|&;$*?#()`]''').hasMatch(arg)) return arg;
+    return '"${arg.replaceAllMapped(RegExp(r'["`$\\]'), (m) => '\\${m[0]}')}"';
+  }
 
   String get entry => '[Desktop Entry]\n'
       'Type=Application\n'

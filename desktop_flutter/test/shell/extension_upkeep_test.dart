@@ -109,10 +109,34 @@ void main() {
       expect(notes, ['Log out and back in to finish updating Clippy']);
     });
 
-    test("enabling that doesn't take asks the person to", () async {
-      await shell(enables: false);
+    test("enabling that doesn't take asks the person to, after one try as v0.4.2", () async {
+      final s = await shell(enables: false);
       await run({'XDG_CURRENT_DESKTOP': 'GNOME'});
       expect(notes, ['Enable the Clippy GNOME extension']);
+      expect(s.calls.where((c) => c == 'EnableExtension'), hasLength(1));
     });
+  });
+
+  test('a symlinked install is left as it is; a failed copy leaves the old one whole (plan 7 final review)', () async {
+    final checkout = Directory('${tmp.path}/checkout')..createSync();
+    File('${checkout.path}/extension.js').writeAsStringSync('dev');
+    Directory(dest).parent.createSync(recursive: true);
+    Link(dest).createSync(checkout.path);
+    final server = DBusServer();
+    final address = await server.listenAddress(DBusAddress.unix(dir: Directory.systemTemp));
+    final app = DBusClient(address);
+    await ensureGnomeExtension(
+        env: {'XDG_DATA_HOME': data, 'XDG_CURRENT_DESKTOP': 'GNOME'}, bus: app, notify: (_, _) async {}, bundled: src, poll: Duration.zero);
+    await app.close();
+    await server.close();
+    expect(File('${checkout.path}/extension.js').readAsStringSync(), 'dev');
+    Link(dest).deleteSync();
+    expect(syncExtensionFiles(src, dest), ExtensionSync.installed);
+    File('$dest/extension.js').writeAsStringSync('old');
+    Process.runSync('chmod', ['000', '$src/introspect.js']);
+    addTearDown(() => Process.runSync('chmod', ['644', '$src/introspect.js']));
+    expect(() => syncExtensionFiles(src, dest), throwsA(isA<FileSystemException>()));
+    expect(File('$dest/extension.js').readAsStringSync(), 'old');
+    expect(Directory('$dest.next').existsSync(), false);
   });
 }

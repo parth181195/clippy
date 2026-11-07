@@ -122,7 +122,7 @@ class UpdateCheck extends ChangeNotifier {
     final api = _api;
     try {
       if (api == null) throw const SocketException('no network in isolated runs');
-      final r = await _get(api).timeout(const Duration(seconds: 5));
+      final r = await _get(api).timeout(const Duration(seconds: 6)); // the client's own 5 s comes first
       if (r.status != 200) {
         info = UpdateInfo(ok: false, current: current, checkedAt: at, error: 'GitHub answered ${r.status}');
       } else {
@@ -179,11 +179,16 @@ class UpdateCheck extends ChangeNotifier {
       ..connectionTimeout = const Duration(seconds: 5)
       ..userAgent = agent;
     try {
-      final req = await client.getUrl(url);
-      req.headers.set('accept', 'application/vnd.github+json');
-      final res = await req.close();
-      final body = await utf8.decoder.bind(res).join();
-      return (status: res.statusCode, body: body);
+      // The timeout is inside, so the client is closed even when a server
+      // accepts and stalls (plan 7 final review).
+      return await () async {
+        final req = await client.getUrl(url);
+        req.headers.set('accept', 'application/vnd.github+json');
+        final res = await req.close();
+        final body = await utf8.decoder.bind(res).join();
+        return (status: res.statusCode, body: body);
+      }()
+          .timeout(const Duration(seconds: 5));
     } finally {
       client.close(force: true);
     }
