@@ -54,6 +54,7 @@ class CapturePipeline {
             preview: 'Image ${image.width}×${image.height}',
             sourceApp: focused,
             nowMs: _now(),
+            contentHash: image.sha256, // hashed once, natively
           );
           if (r.wasNew) {
             db.setThumbnail(r.id, image.thumb);

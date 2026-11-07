@@ -11,7 +11,13 @@ Future<void> runClipboardProbe(ClipboardChannel ch) async {
     stdout.writeln('[probe] change targets=${c.targets.join(',')} owned=${c.ownedByUs}');
     if (c.ownedByUs) return;
     if (c.targets.any((t) => t.startsWith('image/'))) {
-      final image = await ch.readImage();
+      final reading = ch.readImage();
+      // The main thread stays free while the image decodes on a worker:
+      // a text read answers at once (plan 6 Call 9).
+      final t0 = DateTime.now();
+      await ch.readText();
+      stdout.writeln('[probe] text during image: ${DateTime.now().difference(t0).inMilliseconds} ms');
+      final image = await reading;
       if (image == null) return;
       final (tw, th) = _pngSize(image.thumb);
       stdout.writeln('[probe] image ${image.width}x${image.height} thumb=${tw}x$th');

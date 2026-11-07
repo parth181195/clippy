@@ -61,11 +61,14 @@ void main() {
   test('image stores full png and the native thumbnail', () {
     final png = Uint8List.fromList(List.generate(64, (i) => i));
     final thumb = Uint8List.fromList([9, 9, 9]);
-    pipeline().handle(CapturedImage(ImageRead(png: png, thumb: thumb, width: 2560, height: 1440)));
+    pipeline().handle(CapturedImage(ImageRead(png: png, thumb: thumb, width: 2560, height: 1440, sha256: 'native-hash')));
     final c = db.listClips().single;
     expect((c.type, c.preview, c.hasThumbnail), (ContentType.image, 'Image 2560×1440', true));
     expect(db.contentFor(c.id)!.content, png);
     expect(db.thumbnailFor(c.id), thumb);
+    // The native hash is stored as is: the same image read again dedupes.
+    pipeline().handle(CapturedImage(ImageRead(png: Uint8List(3), thumb: thumb, width: 2560, height: 1440, sha256: 'native-hash')));
+    expect(db.listClips(), hasLength(1));
   });
 
   test('a re-copy is not new and not announced', () {

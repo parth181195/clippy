@@ -85,8 +85,10 @@ class ClippyDb {
     required int nowMs,
     String? sourceDeviceId,
     String? sourceDeviceName,
+    String? contentHash,
   }) {
-    final hash = sha256.convert(content).toString();
+    // A hash the native read already made is used as is (plan 6 Call 9).
+    final hash = contentHash ?? sha256.convert(content).toString();
     final existing = _db.select('SELECT id FROM clips WHERE content_hash = ?', [hash]);
     if (existing.isNotEmpty) return (id: existing.first['id'] as int, wasNew: false);
     _db.execute(

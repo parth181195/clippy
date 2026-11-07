@@ -13,8 +13,11 @@ class ClipboardChange {
 /// An image read: the full PNG (encoded bytes only; Dart never decodes it)
 /// and a native thumbnail whose longest side is at most 320 px.
 class ImageRead {
-  const ImageRead({required this.png, required this.thumb, required this.width, required this.height});
+  const ImageRead({required this.png, required this.thumb, required this.width, required this.height, required this.sha256});
   final Uint8List png;
+
+  /// The PNG's SHA-256 (lowercase hex), computed natively once (plan 6 Call 9).
+  final String sha256;
   final Uint8List thumb;
   final int width;
   final int height;
@@ -48,6 +51,7 @@ class ClipboardChannel {
       thumb: m['thumb'] as Uint8List,
       width: m['width'] as int,
       height: m['height'] as int,
+      sha256: m['sha256'] as String,
     );
   }
 

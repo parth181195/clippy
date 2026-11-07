@@ -18,7 +18,7 @@ Future<List<CapturedClip>> run(FakeClipboard fake, Future<void> Function(Clipboa
   return got;
 }
 
-final image = ImageRead(png: Uint8List.fromList([1, 2, 3]), thumb: Uint8List.fromList([4]), width: 2, height: 1);
+final image = ImageRead(png: Uint8List.fromList([1, 2, 3]), thumb: Uint8List.fromList([4]), width: 2, height: 1, sha256: 'h1');
 
 void main() {
   test('a change emits new text once', () async {
@@ -102,6 +102,24 @@ void main() {
       fake.emitChange(); // same bytes again
     });
     expect(got.whereType<CapturedImage>(), hasLength(1));
+  });
+
+  test('the watcher dedupes images by the native hash (plan 6 Call 9)', () async {
+    final fake = FakeClipboard()
+      ..targets = ['image/png']
+      ..image = image;
+    final got = await run(fake, (_) async {
+      fake.emitChange();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      // Other bytes, the same native hash: the same image.
+      fake.image = ImageRead(png: Uint8List.fromList([9, 9]), thumb: image.thumb, width: 2, height: 1, sha256: 'h1');
+      fake.emitChange();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      // The same bytes, another hash: a new image.
+      fake.image = ImageRead(png: image.png, thumb: image.thumb, width: 2, height: 1, sha256: 'h2');
+      fake.emitChange();
+    });
+    expect(got.whereType<CapturedImage>(), hasLength(2));
   });
 
   test('ignoreText skips exactly that text once', () async {

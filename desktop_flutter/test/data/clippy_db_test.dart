@@ -69,6 +69,14 @@ void main() {
     db.close();
   });
 
+  test('insertClip stores a given contentHash and dedupes on it (plan 6 Call 9)', () {
+    final db = ClippyDb.open('${tmp.path}/h.db');
+    final a = db.insertClip(type: ContentType.image, content: bytes('x'), mime: 'image/png', preview: 'i', nowMs: 1, contentHash: 'h');
+    final b = db.insertClip(type: ContentType.image, content: bytes('y'), mime: 'image/png', preview: 'i', nowMs: 2, contentHash: 'h');
+    expect((a.wasNew, b.wasNew, b.id), (true, false, a.id));
+    db.close();
+  });
+
   test('prune keeps favourites', () {
     final path = '${tmp.path}/p.db';
     final db = ClippyDb.open(path);

@@ -71,38 +71,140 @@ FlValue* png_bytes(GdkPixbuf* pixbuf) {
   return value;
 }
 
-void image_received(GtkClipboard*, GdkPixbuf* pixbuf, gpointer data) {
+// An image read (plan 6 Call 9): the main thread only fetches the raw
+// target (image/png when offered, else the first type gdk-pixbuf reads); a
+// worker decodes it, re-encodes the PNG (v0.4.2's toPNG, for parity), cuts
+// the thumbnail and hashes the PNG once. The reply goes out on the main
+// thread, and the pages are trimmed after.
+struct ImageJob {
+  GBytes* raw = nullptr;
+  GBytes* png = nullptr;
+  GBytes* thumb = nullptr;
+  gchar* sha256 = nullptr;
+  int width = 0, height = 0;
+};
+
+void image_job_free(gpointer p) {
+  auto* job = static_cast<ImageJob*>(p);
+  if (job->raw) g_bytes_unref(job->raw);
+  if (job->png) g_bytes_unref(job->png);
+  if (job->thumb) g_bytes_unref(job->thumb);
+  g_free(job->sha256);
+  delete job;
+}
+
+GBytes* png_buffer(GdkPixbuf* pixbuf) {
+  gchar* buffer = nullptr;
+  gsize length = 0;
+  if (!gdk_pixbuf_save_to_buffer(pixbuf, &buffer, &length, "png", nullptr, nullptr)) return nullptr;
+  return g_bytes_new_take(buffer, length);
+}
+
+void decode_in_thread(GTask* task, gpointer, gpointer data, GCancellable*) {
+  auto* job = static_cast<ImageJob*>(data);
+  gsize n = 0;
+  const guchar* bytes = static_cast<const guchar*>(g_bytes_get_data(job->raw, &n));
+  {
+    g_autoptr(GdkPixbufLoader) loader = gdk_pixbuf_loader_new();
+    const gboolean ok = gdk_pixbuf_loader_write(loader, bytes, n, nullptr) && gdk_pixbuf_loader_close(loader, nullptr);
+    GdkPixbuf* pixbuf = ok ? gdk_pixbuf_loader_get_pixbuf(loader) : nullptr;  // owned by the loader
+    if (pixbuf != nullptr) {
+      const int w = gdk_pixbuf_get_width(pixbuf), h = gdk_pixbuf_get_height(pixbuf);
+      const double scale = std::min(1.0, static_cast<double>(kThumbMax) / std::max(w, h));
+      g_autoptr(GdkPixbuf) thumb = gdk_pixbuf_scale_simple(
+          pixbuf, std::max(1, static_cast<int>(w * scale + 0.5)), std::max(1, static_cast<int>(h * scale + 0.5)),
+          GDK_INTERP_BILINEAR);
+      job->png = png_buffer(pixbuf);
+      job->thumb = thumb ? png_buffer(thumb) : nullptr;
+      job->width = w;
+      job->height = h;
+      if (job->png != nullptr) {
+        gsize len = 0;
+        const guchar* png = static_cast<const guchar*>(g_bytes_get_data(job->png, &len));
+        job->sha256 = g_compute_checksum_for_data(G_CHECKSUM_SHA256, png, len);  // lowercase hex, as Dart's
+      }
+    }
+  }
+  g_bytes_unref(job->raw);  // the raw target isn't needed any more
+  job->raw = nullptr;
+  g_task_return_boolean(task, job->png != nullptr && job->thumb != nullptr);
+}
+
+FlValue* bytes_value(GBytes* b) {
+  gsize len = 0;
+  const uint8_t* data = static_cast<const uint8_t*>(g_bytes_get_data(b, &len));
+  return fl_value_new_uint8_list(data, len);
+}
+
+void image_decoded(GObject*, GAsyncResult* result, gpointer data) {
   g_autoptr(FlMethodCall) call = FL_METHOD_CALL(data);
-  if (pixbuf == nullptr) {
+  GTask* task = G_TASK(result);
+  auto* job = static_cast<ImageJob*>(g_task_get_task_data(task));
+  if (!g_task_propagate_boolean(task, nullptr)) {
+    g_autoptr(FlValue) none = fl_value_new_null();
+    respond(call, none);
+  } else {
+    g_autoptr(FlValue) map = fl_value_new_map();
+    fl_value_set_string_take(map, "png", bytes_value(job->png));
+    fl_value_set_string_take(map, "thumb", bytes_value(job->thumb));
+    fl_value_set_string_take(map, "width", fl_value_new_int(job->width));
+    fl_value_set_string_take(map, "height", fl_value_new_int(job->height));
+    fl_value_set_string_take(map, "sha256", fl_value_new_string(job->sha256));
+    respond(call, map);
+  }
+  // Hand the decode's pages back once everything holding them is freed
+  // (spec §5.5 rule 4): the task (and its job) goes when this returns.
+  g_idle_add(trim_when_idle, nullptr);
+}
+
+void contents_received(GtkClipboard*, GtkSelectionData* selection, gpointer data) {
+  const gint length = selection ? gtk_selection_data_get_length(selection) : -1;
+  if (length <= 0) {
+    g_autoptr(FlMethodCall) call = FL_METHOD_CALL(data);
     g_autoptr(FlValue) none = fl_value_new_null();
     respond(call, none);
     return;
   }
-  const int w = gdk_pixbuf_get_width(pixbuf), h = gdk_pixbuf_get_height(pixbuf);
-  const double scale = std::min(1.0, static_cast<double>(kThumbMax) / std::max(w, h));
-  const int tw = std::max(1, static_cast<int>(w * scale + 0.5)), th = std::max(1, static_cast<int>(h * scale + 0.5));
-  g_autoptr(FlValue) result = fl_value_new_map();
-  {
-    g_autoptr(GdkPixbuf) thumb = gdk_pixbuf_scale_simple(pixbuf, tw, th, GDK_INTERP_BILINEAR);
-    FlValue* full = png_bytes(pixbuf);
-    FlValue* small = thumb ? png_bytes(thumb) : nullptr;
-    if (full == nullptr || small == nullptr) {
-      if (full) fl_value_unref(full);
-      if (small) fl_value_unref(small);
-      g_autoptr(FlValue) none = fl_value_new_null();
-      respond(call, none);
-      g_idle_add(trim_when_idle, nullptr);
-      return;
+  auto* job = new ImageJob();
+  job->raw = g_bytes_new(gtk_selection_data_get_data(selection), length);
+  GTask* task = g_task_new(nullptr, nullptr, image_decoded, data);  // `data` is the call's ref
+  g_task_set_task_data(task, job, image_job_free);
+  g_task_run_in_thread(task, decode_in_thread);
+  g_object_unref(task);
+}
+
+bool pixbuf_reads(const gchar* mime) {
+  static GHashTable* mimes = nullptr;
+  if (mimes == nullptr) {
+    mimes = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, nullptr);
+    GSList* formats = gdk_pixbuf_get_formats();
+    for (GSList* f = formats; f != nullptr; f = f->next) {
+      gchar** types = gdk_pixbuf_format_get_mime_types(static_cast<GdkPixbufFormat*>(f->data));
+      for (gchar** t = types; t && *t; t++) g_hash_table_add(mimes, g_strdup(*t));
+      g_strfreev(types);
     }
-    fl_value_set_string_take(result, "png", full);
-    fl_value_set_string_take(result, "thumb", small);
-    fl_value_set_string_take(result, "width", fl_value_new_int(w));
-    fl_value_set_string_take(result, "height", fl_value_new_int(h));
+    g_slist_free(formats);
   }
-  respond(call, result);
-  // Hand the decode's pages back once everything holding them is freed
-  // (spec §5.5 rule 4).
-  g_idle_add(trim_when_idle, nullptr);
+  return g_hash_table_contains(mimes, mime);
+}
+
+void image_targets(GtkClipboard* cb, GdkAtom* atoms, gint n, gpointer data) {
+  GdkAtom chosen = GDK_NONE;
+  for (gint i = 0; i < n; i++) {
+    g_autofree gchar* name = gdk_atom_name(atoms[i]);
+    if (g_strcmp0(name, "image/png") == 0) {
+      chosen = atoms[i];
+      break;
+    }
+    if (chosen == GDK_NONE && pixbuf_reads(name)) chosen = atoms[i];
+  }
+  if (chosen == GDK_NONE) {
+    g_autoptr(FlMethodCall) call = FL_METHOD_CALL(data);
+    g_autoptr(FlValue) none = fl_value_new_null();
+    respond(call, none);
+    return;
+  }
+  gtk_clipboard_request_contents(cb, chosen, contents_received, data);
 }
 
 void targets_for_has(GtkClipboard*, GdkAtom* atoms, gint n, gpointer data) {
@@ -212,7 +314,7 @@ void method_call_cb(FlMethodChannel*, FlMethodCall* call, gpointer) {
     return;
   }
   if (strcmp(method, "readImage") == 0) {
-    gtk_clipboard_request_image(clipboard(), image_received, g_object_ref(call));
+    gtk_clipboard_request_targets(clipboard(), image_targets, g_object_ref(call));
     return;
   }
   if (strcmp(method, "hasTarget") == 0) {

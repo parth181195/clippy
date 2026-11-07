@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:crypto/crypto.dart';
 
 import '../app/mem.dart' show logLine;
 import 'clipboard_channel.dart';
@@ -102,7 +101,7 @@ class ClipboardWatcher {
     if (!withImage) return;
     final image = await _ch.readImage();
     if (image == null) return;
-    final hash = sha256.convert(image.png).toString();
+    final hash = image.sha256;
     if (hash == _lastImageHash) return;
     _lastImageHash = hash;
     if (!_clips.isClosed) _emit(CapturedImage(image));
@@ -122,7 +121,7 @@ class ClipboardWatcher {
             _lastText = text;
           }
           final image = await _ch.readImage();
-          if (image != null) _lastImageHash = sha256.convert(image.png).toString();
+          if (image != null) _lastImageHash = image.sha256;
         } catch (_) {
           _skipNext = true;
         }
