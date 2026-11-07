@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' hide ContentType;
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:dbus/dbus.dart';
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import 'package:window_manager/window_manager.dart';
@@ -13,6 +15,11 @@ import 'app/args.dart';
 import 'app/version.dart';
 import 'app/incognito.dart';
 import 'app/clipboard_probe.dart';
+import 'app/app_info.dart';
+import 'app/autostart.dart';
+import 'app/crash_reports.dart';
+import 'app/log_files.dart';
+import 'app/update_check.dart';
 import 'app/mem.dart';
 import 'app/state.dart';
 import 'capture/clipboard_channel.dart';
@@ -43,6 +50,7 @@ import 'shot/shot_channel.dart';
 import 'shot/shot_probe.dart';
 import 'shot/shot_render_probe.dart';
 import 'shell/copy_feedback.dart';
+import 'shell/extension_upkeep.dart';
 import 'shell/gnome_shortcuts.dart';
 import 'shell/window_visual.dart';
 import 'panel/geometry.dart';
@@ -95,8 +103,24 @@ Future<void> main(List<String> argv) async {
   final selftest = args.memSelftest;
   final dbPath = selftest != null ? p.join(selftest, 'clippy.db') : ClippyDb.defaultPath();
   final db = ClippyDb.open(dbPath);
+  LogFiles.current = LogFiles(p.dirname(dbPath));
   // Live settings: Settings edits them, and what reads them below sees the change.
   final settings = SettingsStore(db);
+  // Crash reports (P14-06, plan 7 Call 1): Dart errors, the switch read live;
+  // none from the memory self-test. Errors still print as before.
+  final crash = CrashReports(
+      enabled: () => selftest == null && settings.value.errorReporting,
+      release: 'clippy@$appVersion',
+      production: kReleaseMode);
+  final presentError = FlutterError.onError;
+  FlutterError.onError = (d) {
+    presentError?.call(d);
+    crash.report(d.exception, d.stack);
+  };
+  PlatformDispatcher.instance.onError = (e, s) {
+    crash.report(e, s);
+    return false;
+  };
   // Translucency is chosen before the window exists: keep the runner's marker
   // in step (plan 2b Call 10).
   syncTranslucencyMarker(dbPath, settings.value);
@@ -105,6 +129,14 @@ Future<void> main(List<String> argv) async {
   // on every change (PX-09). The memory self-test leaves them alone.
   final gnome = GnomeShortcuts();
   if (selftest == null) unawaited(gnome.installAll(shortcutChords(settings.value)));
+  // The update check (P14-03, P14-04): asked by About, or daily if chosen.
+  final updates = UpdateCheck(db: db, current: appVersion, daily: () => selftest == null && settings.value.autoUpdateCheck)
+    ..start();
+  // The GNOME extension, kept in step with the bundle's (P13-10, PN-08).
+  if (selftest == null) unawaited(ensureGnomeExtension(env: Platform.environment, bus: bus, notify: dbusNotify(bus)));
+  // Launch at login (P14-01): rewritten at every start while on.
+  final autostart = Autostart(env: Platform.environment, executable: Platform.resolvedExecutable);
+  if (selftest == null && settings.value.autostart) autostart.apply(true);
   // The panel's state outlives its widget tree, which hides unmount (P03-08).
   final model = PanelModel(
       db: db, screenSharing: screenSharing, linkPreviews: () => settings.value.linkPreviewsEnabled, hasCodes: true)
@@ -122,6 +154,8 @@ Future<void> main(List<String> argv) async {
     // THEME goes again when the resolved theme or accent changes (P11-21 ~).
     final b = WidgetsBinding.instance.platformDispatcher.platformBrightness;
     if (themePayload(old, b) != themePayload(now, b)) sync.pushTheme();
+    if (selftest == null && old.autostart != now.autostart) autostart.apply(now.autostart);
+    if (old.autoUpdateCheck != now.autoUpdateCheck) updates.start();
     final chords = shortcutChords(now);
     if (selftest == null && chords.entries.any((e) => shortcutChords(old)[e.key] != e.value)) {
       unawaited(gnome.installAll(chords));
@@ -331,6 +365,21 @@ Future<void> main(List<String> argv) async {
                 panelChord: settings.value.hotkeyPanel,
                 pasteLastChord: settings.value.hotkeyPasteLast,
                 screenshotChord: settings.value.hotkeyScreenshot,
+                updates: updates,
+                appInfo: () async => AppInfo(
+                    version: appVersion,
+                    commit: buildCommit.isEmpty ? null : buildCommit,
+                    runtime: runtimeText(),
+                    shellExtension: shellExtensionVersion(Platform.environment),
+                    gnome: await gnomeVersion(),
+                    platform: Platform.operatingSystem,
+                    dataDir: tildePath(p.dirname(dbPath), Platform.environment['HOME']),
+                    dbBytes: dbBytes(dbPath),
+                    historyCount: db.clipCount(),
+                    codesCount: db.otpCount(),
+                    codesBackend: codes.storage.backend,
+                    phones: [for (final d in db.pairedDevices()) (name: d.label, appVersion: d.appVersion)]),
+                openUrl: (url) => unawaited(Process.run('xdg-open', [url]).then((_) {}, onError: (_) {})),
                 showTips: true,
                 on: PanelCallbacks(
                   paste: (id, mode) => unawaited(paste.pasteClip(id, mode: mode)),
