@@ -21,6 +21,7 @@ class AppHandlers {
     required this.onClipboardChanged,
     required this.onScreenSharing,
     required this.onOpenCodes,
+    this.onTakeScreenshot,
     required this.onQuit,
   });
 
@@ -34,6 +35,9 @@ class AppHandlers {
   final void Function() onClipboardChanged;
   final void Function(bool on) onScreenSharing;
   final void Function() onOpenCodes;
+
+  /// M6 (additive): the top-bar menu's "Take screenshot…" and the chord.
+  final void Function()? onTakeScreenshot;
   final void Function() onQuit;
 }
 
@@ -41,7 +45,8 @@ DBusIntrospectMethod _method(String name, [String? arg, String? argName]) => DBu
       if (arg != null) DBusIntrospectArgument(DBusSignature(arg), DBusArgumentDirection.in_, name: argName),
     ]);
 
-/// `io.clippy.App` at `/io/clippy/App`: the v0.4.2 contract, unchanged.
+/// `io.clippy.App` at `/io/clippy/App`: v0.4.2's contract, plus M6's
+/// TakeScreenshot (additive: the top-bar menu shows it only when listed).
 ///
 /// It's exported as soon as the name is claimed; a call that arrives before
 /// start-up has built the panel waits for [handlers] instead of failing
@@ -64,6 +69,7 @@ class ClippyAppService extends DBusObject {
           _method('ClipboardChanged'),
           _method('SetScreenSharing', 'b', 'on'),
           _method('OpenCodes'),
+          _method('TakeScreenshot'),
           _method('Quit'),
         ]),
       ];
@@ -101,6 +107,8 @@ class ClippyAppService extends DBusObject {
         logged(() => h.onScreenSharing(values.first.asBoolean()));
       case ('OpenCodes', ''):
         logged(h.onOpenCodes);
+      case ('TakeScreenshot', ''):
+        logged(h.onTakeScreenshot ?? () {});
       case ('Quit', ''):
         // Reply first, then quit, so the caller (the top-bar menu) gets an answer.
         logLine('dbus Quit called');

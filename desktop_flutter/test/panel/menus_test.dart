@@ -42,7 +42,7 @@ void main() {
   int add(String s, {ContentType type = ContentType.text, String mime = 'text/plain'}) =>
       db.insertClip(type: type, content: utf8.encode(s), mime: mime, preview: s, nowMs: ++at).id;
 
-  Future<void> pump(WidgetTester t) async {
+  Future<void> pump(WidgetTester t, {bool shots = false, String shotKeys = ''}) async {
     t.view.physicalSize = const Size(1920, 380);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
@@ -64,6 +64,8 @@ void main() {
               calls.add('run ${a.label} $id');
               return outcome;
             },
+            takeScreenshot: shots ? () => calls.add('screenshot') : null,
+            screenshotKeys: () => shotKeys,
           ),
         ),
       ),
@@ -165,6 +167,25 @@ void main() {
     expect(find.textContaining('Pair'), findsNothing);
     expect(find.textContaining('screenshot'), findsNothing);
     expect(find.textContaining('Pick colour'), findsNothing);
+  });
+
+  testWidgets('Take screenshot sits in the Clippy group, closes the palette and takes one; its hint is the chord (M6)',
+      (t) async {
+    add('hello');
+    await pump(t, shots: true, shotKeys: 'Super Shift S');
+    await palette(t);
+    expect(rows(t, PaletteView), contains('Take screenshot · Super Shift S'));
+    final clippy = rows(t, PaletteView).indexOf('Keyboard shortcuts · ?');
+    expect(rows(t, PaletteView).indexOf('Take screenshot · Super Shift S'), lessThan(clippy));
+    await t.enterText(find.descendant(of: find.byType(PaletteView), matching: find.byType(EditableText)), 'screens');
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.pump();
+    expect(find.byType(PaletteView), findsNothing);
+    expect(calls, ['screenshot']);
+    await pump(t, shots: true);
+    await palette(t);
+    expect(rows(t, PaletteView), contains('Take screenshot'));
   });
 
   testWidgets('typing filters palette rows; ↵ runs the selected row; Esc closes it', (t) async {

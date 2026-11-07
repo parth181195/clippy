@@ -31,6 +31,8 @@ class PanelCallbacks {
     this.pair,
     this.copyText,
     this.pickColour,
+    this.takeScreenshot,
+    this.screenshotKeys,
   });
 
   /// Writes text to the clipboard as Clippy's own write, so it isn't captured
@@ -39,6 +41,10 @@ class PanelCallbacks {
 
   /// The screen colour picker, from the panel (plan 3 Task 6).
   final VoidCallback? pickColour;
+
+  /// Take a screenshot (M6), and its chord for the hint, when one is set.
+  final VoidCallback? takeScreenshot;
+  final String Function()? screenshotKeys;
 
   /// "Pair a phone" (M5).
   final VoidCallback? pair;

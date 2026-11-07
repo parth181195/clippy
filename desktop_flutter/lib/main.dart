@@ -29,6 +29,7 @@ import 'codes/codes_probe.dart';
 import 'codes/codes_service.dart';
 import 'codes/safe_storage.dart';
 import 'panel/clip_meta.dart' show appMark;
+import 'panel/empty_state.dart' show chordText;
 import 'panel/sync_caption.dart';
 import 'sync/clipboard_sync.dart' show themePayload;
 import 'sync/sync_probe.dart';
@@ -263,6 +264,7 @@ Future<void> main(List<String> argv) async {
       logLine('[screen] sharing $on');
     },
     // The open-codes chord and D-Bus OpenCodes land on Codes (P09-02).
+    onTakeScreenshot: () => unawaited(shotsFlow.take()),
     onOpenCodes: () {
       logLine('[codes] open');
       // Straight to the codes, whatever was open (final review, M4).
@@ -322,6 +324,7 @@ Future<void> main(List<String> argv) async {
                 sync: sync,
                 panelChord: settings.value.hotkeyPanel,
                 pasteLastChord: settings.value.hotkeyPasteLast,
+                screenshotChord: settings.value.hotkeyScreenshot,
                 showTips: true,
                 on: PanelCallbacks(
                   paste: (id, mode) => unawaited(paste.pasteClip(id, mode: mode)),
@@ -329,6 +332,8 @@ Future<void> main(List<String> argv) async {
                   copyOnly: (id) => unawaited(paste.copyOnly(id)),
                   copyText: paste.copyText,
                   pickColour: () => unawaited(picking.fromPanel()),
+                  takeScreenshot: () => unawaited(shotsFlow.take(fromPanel: true)),
+                  screenshotKeys: () => chordText(settings.value.hotkeyScreenshot),
                   open: (id) async {
                     final c = db.summaryOf(id);
                     if (c == null) return;

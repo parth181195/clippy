@@ -14,6 +14,7 @@ class Settings {
     this.hotkeyIncognito = 'Ctrl+Shift+I',
     this.hotkeyPickColor = '',
     this.hotkeyCodes = '',
+    this.hotkeyScreenshot = '',
     this.historySize = 500,
     this.pollingMs = 300,
     this.soundOnCopy = true,
@@ -45,6 +46,9 @@ class Settings {
   final String hotkeyIncognito;
   final String hotkeyPickColor;
   final String hotkeyCodes;
+
+  /// Take a screenshot (M6): optional, unset by default (`hotkey_screenshot`).
+  final String hotkeyScreenshot;
   final int historySize;
   final int pollingMs;
   final bool soundOnCopy;
@@ -85,6 +89,7 @@ class Settings {
     String? hotkeyIncognito,
     String? hotkeyPickColor,
     String? hotkeyCodes,
+    String? hotkeyScreenshot,
     int? historySize,
     int? pollingMs,
     bool? soundOnCopy,
@@ -116,6 +121,7 @@ class Settings {
         hotkeyIncognito: hotkeyIncognito ?? this.hotkeyIncognito,
         hotkeyPickColor: hotkeyPickColor ?? this.hotkeyPickColor,
         hotkeyCodes: hotkeyCodes ?? this.hotkeyCodes,
+        hotkeyScreenshot: hotkeyScreenshot ?? this.hotkeyScreenshot,
         historySize: historySize ?? this.historySize,
         pollingMs: pollingMs ?? this.pollingMs,
         soundOnCopy: soundOnCopy ?? this.soundOnCopy,
@@ -159,6 +165,7 @@ class Settings {
       hotkeyIncognito: str('hotkey_incognito', d.hotkeyIncognito),
       hotkeyPickColor: str('hotkey_pick_color', d.hotkeyPickColor),
       hotkeyCodes: str('hotkey_codes', d.hotkeyCodes),
+      hotkeyScreenshot: str('hotkey_screenshot', d.hotkeyScreenshot),
       historySize: number('history_size', d.historySize),
       pollingMs: number('polling_ms', d.pollingMs),
       soundOnCopy: flag('sound_on_copy', d.soundOnCopy),
@@ -207,6 +214,7 @@ class Settings {
         'codes_show_next': '$codesShowNext',
         'hotkey_pick_color': hotkeyPickColor,
         'hotkey_codes': hotkeyCodes,
+        'hotkey_screenshot': hotkeyScreenshot,
         'skip_sensitive': '$skipSensitive',
         'auto_update_check': '$autoUpdateCheck',
         'ui_tip_step': '$uiTipStep',

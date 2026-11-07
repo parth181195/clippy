@@ -14,11 +14,15 @@ class ShortcutsSheet extends StatefulWidget {
     required this.model,
     required this.panelChord,
     required this.pasteLastChord,
+    this.screenshotChord = '',
   });
 
   final PanelModel model;
   final String panelChord;
   final String pasteLastChord;
+
+  /// Take a screenshot's chord (M6): listed only when set.
+  final String screenshotChord;
 
   @override
   State<ShortcutsSheet> createState() => _ShortcutsSheetState();
@@ -102,6 +106,7 @@ class _ShortcutsSheetState extends State<ShortcutsSheet> {
         if (panelChord.isNotEmpty) ('Open Clippy', chordText(panelChord)),
         if (pasteLastChord.isNotEmpty)
           ('Paste last', chordText(pasteLastChord)),
+        if (widget.screenshotChord.isNotEmpty) ('Take screenshot', chordText(widget.screenshotChord)),
       ],
     ),
   ];

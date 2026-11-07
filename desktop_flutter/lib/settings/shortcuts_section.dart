@@ -12,6 +12,7 @@ Map<String, String> shortcutChords(Settings s) => {
       'toggle-incognito': s.hotkeyIncognito,
       'pick-color': s.hotkeyPickColor,
       'codes': s.hotkeyCodes,
+      'screenshot': s.hotkeyScreenshot,
     };
 
 /// GnomeShortcuts.findConflict's owner as a sentence (plan 2b Call 11).
@@ -25,13 +26,14 @@ String conflictNote(String owner) {
 
 typedef _Row = ({String action, String label, bool optional});
 
-/// The five v0.4.2 chords (Call 11); taking a screenshot joins in M6.
+/// The five v0.4.2 chords (Call 11), then taking a screenshot (M6).
 const List<_Row> _rows = [
   (action: 'toggle', label: 'Open Clippy', optional: false),
   (action: 'paste-last', label: 'Paste the last clip', optional: false),
   (action: 'toggle-incognito', label: 'Turn incognito on or off', optional: false),
   (action: 'pick-color', label: 'Pick a colour from the screen', optional: true),
   (action: 'codes', label: 'Open two-factor codes', optional: true),
+  (action: 'screenshot', label: 'Take a screenshot', optional: true),
 ];
 
 Settings _with(Settings s, String action, String chord) => switch (action) {
@@ -39,6 +41,7 @@ Settings _with(Settings s, String action, String chord) => switch (action) {
       'paste-last' => s.copyWith(hotkeyPasteLast: chord),
       'toggle-incognito' => s.copyWith(hotkeyIncognito: chord),
       'pick-color' => s.copyWith(hotkeyPickColor: chord),
+      'screenshot' => s.copyWith(hotkeyScreenshot: chord),
       _ => s.copyWith(hotkeyCodes: chord),
     };
 

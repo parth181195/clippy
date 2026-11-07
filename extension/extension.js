@@ -15,6 +15,8 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
+import { listsMethod } from './introspect.js';
+
 const CLIPPY_DBUS_NAME = 'io.clippy.App';
 const CLIPPY_DBUS_PATH = '/io/clippy/App';
 const CLIPPY_DBUS_IFACE = 'io.clippy.App';
@@ -64,6 +66,17 @@ class ClippyIndicator extends PanelMenu.Button {
     const incognito = new PopupMenu.PopupMenuItem('Toggle incognito');
     incognito.connect('activate', () => this._dbusCall('ToggleIncognito'));
     this.menu.addMenuItem(incognito);
+
+    // Clippy 0.5's screenshot. Hidden until the running app lists it, so an
+    // older Clippy never shows an item that would do nothing.
+    const shot = new PopupMenu.PopupMenuItem('Take screenshot…');
+    shot.connect('activate', () => this._dbusCall('TakeScreenshot'));
+    shot.visible = false;
+    this._shotItem = shot;
+    this.menu.addMenuItem(shot);
+    this.menu.connect('open-state-changed', (_menu, open) => {
+      if (open) this._checkScreenshot();
+    });
 
     this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
@@ -120,6 +133,22 @@ class ClippyIndicator extends PanelMenu.Button {
     }
   }
 
+  _checkScreenshot() {
+    Gio.DBus.session.call(
+      CLIPPY_DBUS_NAME, CLIPPY_DBUS_PATH, 'org.freedesktop.DBus.Introspectable', 'Introspect',
+      null, new GLib.VariantType('(s)'), Gio.DBusCallFlags.NONE, 1000, null,
+      (b, res) => {
+        if (!this._shotItem) return;
+        try {
+          const [xml] = b.call_finish(res).deep_unpack();
+          this._shotItem.visible = listsMethod(xml, CLIPPY_DBUS_IFACE, 'TakeScreenshot');
+        } catch (_) {
+          this._shotItem.visible = false;
+        }
+      }
+    );
+  }
+
   _refreshStatus() {
     const bus = Gio.DBus.session;
     bus.call(
@@ -137,6 +166,8 @@ class ClippyIndicator extends PanelMenu.Button {
           const [hasOwner] = b.call_finish(res).deep_unpack();
           this._statusItem.label.text = hasOwner ? 'Status: connected' : 'Status: Clippy not running';
           this._quitItem.setSensitive(hasOwner);
+          if (hasOwner) this._checkScreenshot();
+          else if (this._shotItem) this._shotItem.visible = false;
         } catch (e) {
           this._statusItem.label.text = 'Status: unavailable';
         }
@@ -149,6 +180,7 @@ class ClippyIndicator extends PanelMenu.Button {
       clearInterval(this._statusTimer);
       this._statusTimer = null;
     }
+    this._shotItem = null;
     super.destroy();
   }
 });

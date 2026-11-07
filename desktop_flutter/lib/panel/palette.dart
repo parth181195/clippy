@@ -123,6 +123,11 @@ class _PaletteViewState extends State<PaletteView> {
       _ => false,
     };
     groups.add(('Clippy', [
+      if (on.takeScreenshot case final shot?)
+        ClipMenuItem('Take screenshot', () {
+          m.closeOverlay();
+          shot();
+        }, keys: on.screenshotKeys?.call() ?? ''),
       if (on.pickColour case final pick?)
         ClipMenuItem('Pick colour from screen', () {
           m.closeOverlay();

@@ -20,15 +20,17 @@ void main() {
     onClipboardChanged: () => calls.add('changed'),
     onScreenSharing: (on) => calls.add('sharing:$on'),
     onOpenCodes: () => calls.add('codes'),
+    onTakeScreenshot: () => calls.add('screenshot'),
     onQuit: () => calls.add('quit'),
   );
 
-  test('exports exactly the v0.4.2 io.clippy.App methods', () {
+  test('exports exactly the v0.4.2 io.clippy.App methods plus TakeScreenshot()', () {
     final iface = ClippyAppService(Future.value(handlers)).introspect().single;
     expect(iface.name, 'io.clippy.App');
     expect(iface.methods.map((m) => '${m.name}(${sig(m)})'), unorderedEquals([
       'TogglePanel()', 'Show()', 'Hide()', 'PasteLast()', 'ToggleIncognito()', 'SetFocusedApp(s)',
       'PickColor()', 'ClipboardChanged()', 'SetScreenSharing(b)', 'OpenCodes()', 'Quit()',
+      'TakeScreenshot()', // M6, additive
     ]));
   });
 
@@ -41,7 +43,8 @@ void main() {
     await call('SetScreenSharing', [const DBusBoolean(true)]);
     await call('ClipboardChanged');
     await call('TogglePanel');
-    expect(calls, ['focused:kitty', 'sharing:true', 'changed', 'toggle']);
+    await call('TakeScreenshot');
+    expect(calls, ['focused:kitty', 'sharing:true', 'changed', 'toggle', 'screenshot']);
   });
 
   test('Quit replies before it quits', () async {

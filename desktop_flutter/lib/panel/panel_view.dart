@@ -58,6 +58,7 @@ class PanelView extends StatefulWidget {
     required this.controller,
     required this.panelChord,
     this.pasteLastChord = '',
+    this.screenshotChord = '',
     this.showTips = false,
     this.settings,
     this.settingsSections,
@@ -105,6 +106,9 @@ class PanelView extends StatefulWidget {
   /// and the sheet; paste-last's too.
   final String panelChord;
   final String pasteLastChord;
+
+  /// Take a screenshot's chord (M6), for the sheet; empty when unset.
+  final String screenshotChord;
 
   /// Show the onboarding tips while they're due (the app does; tests opt in).
   final bool showTips;
@@ -368,7 +372,11 @@ class PanelViewState extends State<PanelView> {
               if (overlay is Tip) Positioned(left: 12, top: 58, child: OnboardingTip(model: m, step: overlay.step)),
               if (overlay is Sheet)
                 Positioned.fill(
-                  child: ShortcutsSheet(model: m, panelChord: widget.panelChord, pasteLastChord: widget.pasteLastChord),
+                  child: ShortcutsSheet(
+                      model: m,
+                      panelChord: widget.panelChord,
+                      pasteLastChord: widget.pasteLastChord,
+                      screenshotChord: widget.screenshotChord),
                 ),
               if (m.toast case final toast?)
                 vertical

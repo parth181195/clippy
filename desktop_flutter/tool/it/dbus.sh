@@ -24,8 +24,8 @@ waitfor 'grep -q "\[clippy\] ready" "$T/a1.log"' 60 || bad 'first instance ready
 
 METHODS=$(gdbus introspect --session --dest io.clippy.App --object-path /io/clippy/App \
   | sed -n '/interface io.clippy.App {/,/^    };/p' | grep -oE '^\s+[A-Za-z]+\(' | tr -d ' (' | sort | tr '\n' ' ')
-[ "$METHODS" = "ClipboardChanged Hide OpenCodes PasteLast PickColor Quit SetFocusedApp SetScreenSharing Show ToggleIncognito TogglePanel " ] \
-  && ok 'exports the v0.4.2 methods' || bad "exports the v0.4.2 methods (got: $METHODS)"
+[ "$METHODS" = "ClipboardChanged Hide OpenCodes PasteLast PickColor Quit SetFocusedApp SetScreenSharing Show TakeScreenshot ToggleIncognito TogglePanel " ] \
+  && ok 'exports the v0.4.2 methods plus TakeScreenshot' || bad "exports the v0.4.2 methods plus TakeScreenshot (got: $METHODS)"
 
 # A second launch with --hidden (autostart) leaves the running panel alone;
 # a plain second launch asks it to show (v0.4.2 main.ts second-instance, PX-01).

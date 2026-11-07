@@ -37,7 +37,7 @@ void main() {
   int add(String s, {ContentType type = ContentType.text}) =>
       db.insertClip(type: type, content: utf8.encode(s), mime: 'text/plain', preview: s, nowMs: ++at).id;
 
-  Future<void> pump(WidgetTester t, {bool pair = false}) async {
+  Future<void> pump(WidgetTester t, {bool pair = false, String shotChord = ''}) async {
     t.view.physicalSize = const Size(1920, 380);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
@@ -51,6 +51,7 @@ void main() {
           controller: ScrollController(),
           panelChord: 'Ctrl+Alt+Shift+V',
           pasteLastChord: 'Ctrl+Alt+V',
+          screenshotChord: shotChord,
           showTips: true,
           on: PanelCallbacks(paste: (_, _) {}, hide: () {}, pair: pair ? () {} : null),
         ),
@@ -152,6 +153,12 @@ void main() {
     expect(find.text('Ctrl Alt Shift V'), findsOneWidget);
     expect(find.text('Paste last'), findsOneWidget);
     expect(find.text('Ctrl Alt V'), findsOneWidget);
+    expect(find.text('Take screenshot'), findsNothing); // listed only when set (M6)
+    await pump(t, shotChord: 'Super+Shift+S');
+    model.openOverlay(const Sheet());
+    await t.pump();
+    expect(find.text('Take screenshot'), findsOneWidget);
+    expect(find.text('Super Shift S'), findsOneWidget);
   });
 
   testWidgets('Esc, ? or a click closes the sheet', (t) async {

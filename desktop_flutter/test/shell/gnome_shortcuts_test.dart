@@ -66,6 +66,16 @@ void main() {
     expect(v('codes', 'binding'), "'<Super><Alt>k'");
     expect(g.values.keys.where((k) => k.contains('pick-color')), isEmpty);
 
+    // M6's screenshot: set, it follows v0.4.2's five; cleared, it goes.
+    await GnomeShortcuts(run: g.call).installAll({...chords, 'screenshot': 'Super+Shift+S'});
+    expect(g.values['$parent custom-keybindings'],
+        "['${base}toggle/', '${base}paste-last/', '${base}toggle-incognito/', '${base}codes/', '${base}screenshot/']");
+    expect(v('screenshot', 'name'), "'Clippy: screenshot'");
+    expect(v('screenshot', 'command'),
+        "'gdbus call --session --dest io.clippy.App --object-path /io/clippy/App --method io.clippy.App.TakeScreenshot'");
+    await GnomeShortcuts(run: g.call).installAll(chords); // cleared: out of the list, as v0.4.2 removes one
+    expect(g.values['$parent custom-keybindings'], endsWith("'${base}codes/']"));
+
     // Clearing an optional chord takes it out of the list (PX-11).
     await GnomeShortcuts(run: g.call).installAll({...chords, 'codes': ''});
     expect(g.values['$parent custom-keybindings'],

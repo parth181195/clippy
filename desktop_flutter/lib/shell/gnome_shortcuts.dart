@@ -20,10 +20,12 @@ const shortcutActions = {
   'toggle-incognito': 'ToggleIncognito',
   'pick-color': 'PickColor',
   'codes': 'OpenCodes',
+  // M6, after v0.4.2's five: v0.4.2's purge removes it on a downgrade.
+  'screenshot': 'TakeScreenshot',
 };
 
 /// The chords that may be empty: an empty one removes its binding (PX-11).
-const optionalShortcuts = {'pick-color', 'codes'};
+const optionalShortcuts = {'pick-color', 'codes', 'screenshot'};
 
 String _pathFor(String action) => '$_base$action/';
 

@@ -58,12 +58,13 @@ void main() {
       find.descendant(of: find.widgetWithText(Row, label).first, matching: find.byType(ShortcutField));
   Finder inField(String label, String text) => find.descendant(of: field(label), matching: find.text(text));
 
-  testWidgets("the five chords, with Clear only on the optional ones (PX-05, PX-07)", (t) async {
+  testWidgets("v0.4.2's five chords and M6's screenshot, with Clear only on the optional ones (PX-05, PX-07)", (t) async {
     await pump(t);
     expect([for (final f in t.widgetList<ShortcutField>(find.byType(ShortcutField))) f.chord],
-        ['Ctrl+Alt+Shift+V', 'Ctrl+Alt+V', 'Ctrl+Shift+I', '', 'Super+V']);
+        ['Ctrl+Alt+Shift+V', 'Ctrl+Alt+V', 'Ctrl+Shift+I', '', 'Super+V', '']);
     expect([for (final f in t.widgetList<ShortcutField>(find.byType(ShortcutField))) f.optional],
-        [false, false, false, true, true]);
+        [false, false, false, true, true, true]);
+    expect(find.text('Take a screenshot'), findsOneWidget);
   });
 
   testWidgets('a captured chord saves; Esc cancels the capture without leaving Settings', (t) async {
@@ -115,6 +116,9 @@ void main() {
       'toggle-incognito': 'Ctrl+Shift+I',
       'pick-color': '',
       'codes': 'Super+V',
+      'screenshot': '',
     });
+    store.update((s) => s.copyWith(hotkeyScreenshot: 'Super+Shift+S'));
+    expect(shortcutChords(store.value)['screenshot'], 'Super+Shift+S');
   });
 }
