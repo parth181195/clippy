@@ -327,6 +327,8 @@ class ClippyDb {
     return r.isEmpty ? null : r.first;
   }
 
+  int clipCount() => _db.select('SELECT count(*) AS n FROM clips').first['n'] as int;
+
   int otpCount() => _db.select('SELECT count(*) AS n FROM otp_codes').first['n'] as int;
 
   bool otpExists(String fingerprint, String issuer, String account) => _db.select(

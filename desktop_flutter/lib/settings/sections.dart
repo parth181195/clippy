@@ -1,7 +1,10 @@
+import '../app/app_info.dart';
+import '../app/update_check.dart';
 import '../codes/codes_service.dart';
 import '../data/clippy_db.dart';
 import '../data/settings_store.dart';
 import '../panel/panel_model.dart';
+import 'about_section.dart';
 import 'actions_section.dart';
 import 'codes_section.dart';
 import 'devices_section.dart';
@@ -15,7 +18,16 @@ import '../sync/sync_service.dart';
 
 /// What the sections act on.
 class SettingsDeps {
-  const SettingsDeps({required this.model, required this.store, required this.db, this.gnome, this.codes, this.sync});
+  const SettingsDeps(
+      {required this.model,
+      required this.store,
+      required this.db,
+      this.gnome,
+      this.codes,
+      this.sync,
+      this.updates,
+      this.appInfo,
+      this.openUrl});
   final PanelModel model;
   final SettingsStore store;
   final ClippyDb db;
@@ -28,9 +40,15 @@ class SettingsDeps {
 
   /// Looks up GNOME's own bindings for the conflict warnings (PX-08).
   final GnomeShortcuts? gnome;
+
+  /// About (M7): the update check, the facts (read when About opens) and a
+  /// way to open links; without [appInfo] About isn't shown.
+  final UpdateCheck? updates;
+  final Future<AppInfo> Function()? appInfo;
+  final void Function(String url)? openUrl;
 }
 
-/// The sections so far (PX-23 ~): About (M7) arrives with its milestone.
+/// The eight sections (PX-23).
 List<SettingsSectionDef> defaultSettingsSections(SettingsDeps d) => [
       SettingsSectionDef(
           id: 'general', title: 'General', description: 'History and what Clippy keeps.', build: (_) => GeneralSection(deps: d)),
@@ -67,4 +85,7 @@ List<SettingsSectionDef> defaultSettingsSections(SettingsDeps d) => [
           title: 'Actions',
           description: 'Your own commands in the right-click menu, by type.',
           build: (_) => ActionsSection(deps: d)),
+      if (d.appInfo != null)
+        SettingsSectionDef(
+            id: 'about', title: 'About', description: 'Version, updates, and where your data lives.', build: (_) => AboutSection(deps: d)),
     ];

@@ -164,6 +164,9 @@ String? codeLanguage(String code) {
 /// "3.4 MB · JPEG": v0.4.2's size format and the file's kind.
 String fileLabel(int bytes, String mime, String name) => '${_bytes(bytes)} · ${_kind(mime, name)}';
 
+/// v0.4.2's size format: B, KB, MB.
+String bytesText(int n) => _bytes(n);
+
 String _bytes(int n) {
   if (n < 1024) return '$n B';
   if (n < 1024 * 1024) return '${(n / 1024).toStringAsFixed(n < 10 * 1024 ? 1 : 0)} KB';

@@ -1,6 +1,8 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 
+import '../app/app_info.dart';
+import '../app/update_check.dart';
 import '../data/clippy_db.dart';
 import '../data/settings.dart';
 import '../data/settings_store.dart';
@@ -69,7 +71,15 @@ class PanelView extends StatefulWidget {
     this.incognito,
     this.codes,
     this.sync,
+    this.updates,
+    this.appInfo,
+    this.openUrl,
   });
+
+  /// About (M7): the update check, its facts and a way to open links.
+  final UpdateCheck? updates;
+  final Future<AppInfo> Function()? appInfo;
+  final void Function(String url)? openUrl;
 
   /// The Codes segment (M4).
   final CodesController? codes;
@@ -261,7 +271,10 @@ class PanelViewState extends State<PanelView> {
                                 db: widget.db,
                                 gnome: widget.gnome,
                                 codes: widget.codes?.codes,
-                                sync: widget.sync)),
+                                sync: widget.sync,
+                                updates: widget.updates,
+                                appInfo: widget.appInfo,
+                                openUrl: widget.openUrl)),
                   ),
                 ),
                 if (m.toast case final toast?) Positioned(right: 16, bottom: 16, child: ToastView(toast: toast)),
