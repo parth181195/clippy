@@ -121,6 +121,13 @@ install(CODE "
 install(DIRECTORY "${PROJECT_BUILD_DIR}/${FLUTTER_ASSET_DIR_NAME}"
   DESTINATION "${INSTALL_BUNDLE_DATA_DIR}" COMPONENT Runtime)
 
+# The GNOME extension ships in the bundle; the app keeps the user's copy in
+# step with it (plan 7 Task 6). Only the files the extension ships.
+install(CODE "file(REMOVE_RECURSE \"${INSTALL_BUNDLE_DATA_DIR}/gnome-extension\")" COMPONENT Runtime)
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../../extension/"
+  DESTINATION "${INSTALL_BUNDLE_DATA_DIR}/gnome-extension" COMPONENT Runtime
+  PATTERN "Makefile" EXCLUDE PATTERN "README.md" EXCLUDE PATTERN "clippy.zip" EXCLUDE PATTERN "test" EXCLUDE)
+
 # Install the AOT library on non-Debug builds only.
 if(NOT CMAKE_BUILD_TYPE MATCHES "Debug")
   install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
