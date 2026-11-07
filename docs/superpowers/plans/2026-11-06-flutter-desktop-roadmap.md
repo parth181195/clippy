@@ -206,4 +206,6 @@ Each lands in the milestone named; its plan must include it.
 
 ## Not planned for 0.5 (ideas)
 
+- **Screenshots captured inside the shell** (plan 6 Tasks 1 and 8): `SelectArea` and `Shell.Screenshot.screenshot_area` in the extension, avoiding the portal's saved file and clipboard copy. It gives up GNOME's window and screen modes, so 0.5 ships the portal route (plan 6, settled question 1).
+
 - **From the survey's "later" list:** OCR, paste-next stack, time-based retention, encryption at rest, sound off by default, the Flathub name clash.
