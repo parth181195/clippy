@@ -103,13 +103,13 @@ Plan 3's Global Constraints apply unchanged, plus:
 
 **Interfaces:** `class LogFiles { LogFiles(String dir, {DateTime Function()? now}); void write(String line); static LogFiles? current; }`. `logLine` calls `LogFiles.current?.write(line)` after printing.
 
-- [ ] **Tests:**
+- [x] **Tests:**
   - `dbus TogglePanel called` and `[reanchor] …` go to `dbus.log`; `[gnome-shortcut] …` to `hotkeys.log`; `[sync] …` to `sync.log`; `[shot] …` to none;
   - each line is `[<ISO time>] <line>`;
   - a 1.5 MiB file at start keeps its last 256 KiB;
   - a directory that can't be written loses the lines silently.
-- [ ] **Implement.** Files open append, one write per line, no buffering kept. Main sets `LogFiles.current` once the DB's directory exists, and never in `--shot-render`.
-- [ ] Commit `feat(flutter): log files, as v0.4.2 keeps them`.
+- [x] **Implement.** Files open append, one write per line, no buffering kept. Main sets `LogFiles.current` once the DB's directory exists, and never in `--shot-render`.
+- [x] Commit `feat(flutter): log files, as v0.4.2 keeps them`.
 
 ### Task 2: Autostart and the General switches
 
@@ -117,12 +117,12 @@ Plan 3's Global Constraints apply unchanged, plus:
 
 **Interfaces:** `class Autostart { Autostart({required Map<String,String> env, required String executable}); String get path; void apply(bool on); }`.
 
-- [ ] **Tests:**
+- [x] **Tests:**
   - **The file:** on, it's written with `Exec=<exe> --hidden`, `Icon=clippy`, `X-GNOME-Autostart-enabled=true`, mode 0644, under `XDG_CONFIG_HOME`, else `HOME/.config`. A path with a space is quoted.
   - **Off:** the file is removed, and a missing file is fine.
   - **General:** "Launch at login" ("Starts Clippy hidden with your session") and "Crash reports" ("Error reports to Sentry, to help fix bugs") show, and toggling saves `autostart` and `error_reporting`.
-- [ ] **Implement.** Main applies autostart at start while on, and on every change of the setting.
-- [ ] Commit `feat(flutter): launch at login, and the crash-report switch`.
+- [x] **Implement.** Main applies autostart at start while on, and on every change of the setting.
+- [x] Commit `feat(flutter): launch at login, and the crash-report switch`.
 
 ### Task 3: Crash reports
 
@@ -130,15 +130,15 @@ Plan 3's Global Constraints apply unchanged, plus:
 
 **Interfaces:** `class CrashReports { CrashReports({required bool Function() enabled, required String release, required bool production, Uri? ingest, Future<void> Function(Uri, Map<String,String>, List<int>)? post}); void report(Object error, StackTrace? stack); static Uri? ingestFor(String dsn); static String redact(String message); }`.
 
-- [ ] **Tests:**
+- [x] **Tests:**
   - **The DSN** maps to `https://o4511466706567168.ingest.de.sentry.io/api/4511466713514064/envelope/`, with `X-Sentry-Auth: Sentry sentry_version=7, sentry_key=f59125871e02e25184c68539abe30149, sentry_client=clippy-flutter/0.5.0`.
   - **The envelope:** three lines (header, item header, event). The event has `exception.values[0].type`, a value of at most 200 characters with the first line only, `release`, `environment`, and frames in Sentry's order.
   - **Redaction:** `FormatException: Unexpected character (at character 3)\nghp_aB3…` sends no second line. A message holding `ghp_${36 chars}` or a 6-digit code next to "code" sends `[redacted]` in its place.
   - **Off:** nothing is posted, and turning it on later posts the next error.
   - **Limits:** the same type twice posts once, and 25 types post 20.
   - **Isolation:** `CLIPPY_ISOLATED=1` without `CLIPPY_SENTRY_URL` posts nothing. With it, the post goes to that URL (a loopback `HttpServer` in the test).
-- [ ] **Implement.** Main installs the three hooks before `runApp`. The post is fire-and-forget, with a 5 s timeout, and a failure is logged and dropped.
-- [ ] Commit `feat(flutter): crash reports, without clip content`.
+- [x] **Implement.** Main installs the three hooks before `runApp`. The post is fire-and-forget, with a 5 s timeout, and a failure is logged and dropped.
+- [x] Commit `feat(flutter): crash reports, without clip content`.
 
 ### Task 4: The update check
 
@@ -155,14 +155,14 @@ class UpdateCheck extends ChangeNotifier {
 }
 ```
 
-- [ ] **Tests:**
+- [x] **Tests:**
   - **`compareSemver`** matches v0.4.2's cases: `0.10.0 > 0.9.3`; `0.5.0 > 0.5.0-beta.1`; `v0.5.0 == 0.5.0`.
   - **A newer tag:** with a `.deb` asset it's `newer`, with the url. With only `.exe` and `.dmg` assets it's not newer (§9).
   - **Failures:** HTTP 403 gives "GitHub answered 403"; a 5 s timeout gives "Timed out"; a socket error gives "Offline or blocked".
   - **The cache:** the result is stored in `update_info` as v0.4.2's JSON, and read back at start.
   - **Daily:** off, nothing runs. On, the check runs at 30 s only when the cache is over 24 h old, then every 6 h. Turning it off cancels the timer.
   - **Isolation:** `CLIPPY_ISOLATED=1` without `CLIPPY_UPDATE_URL` makes no request ("Couldn't check · Offline or blocked").
-- [ ] Commit `feat(flutter): the update check, Linux builds only`.
+- [x] Commit `feat(flutter): the update check, Linux builds only`.
 
 ### Task 5: About
 
@@ -170,7 +170,7 @@ class UpdateCheck extends ChangeNotifier {
 
 **Interfaces:** `class AppInfo { version, commit, runtime, shellExtension, gnome, platform, dataDir, dbBytes, historyCount, codesCount, codesBackend, phones }`, plus `Future<AppInfo> readAppInfo({...injected readers})`.
 
-- [ ] **Tests:**
+- [x] **Tests:**
   - **The status line:** "Not checked yet" / "Checking…" / "Couldn't check · Offline or blocked" / "Clippy 0.6.0 is available →" (opens the url) / "Up to date · checked 2 min ago".
   - **The rows:**
     - Build: Commit `a261cb7`, Runtime `Flutter 3.41 · Dart 3.11`, Shell ext `v0.5.0 · GNOME 50.1` (or "not installed"), Platform `linux`;
@@ -178,7 +178,7 @@ class UpdateCheck extends ChangeNotifier {
     - Links: Source, Release notes, Report a bug, GPL-3.0.
   - **The controls:** Check now disables while checking, and Check daily saves `auto_update_check`.
   - **Fit:** no overflow at the panel's 380 px height or the 420 px column.
-- [ ] Commit `feat(flutter): About`.
+- [x] Commit `feat(flutter): About`.
 
 ### Task 6: Extension upkeep
 
@@ -186,74 +186,74 @@ class UpdateCheck extends ChangeNotifier {
 
 **Interfaces:** `enum ExtensionSync { installed, updated, current }`; `ExtensionSync syncExtensionFiles(String src, String dest)`; `Future<void> ensureGnomeExtension({required Map<String,String> env, required DBusClient bus, required Notify notify, String? bundled})`.
 
-- [ ] **Tests:**
+- [x] **Tests:**
   - **Copying:** missing gives `installed`; one file differing gives `updated`; identical gives `current`, with no write (mtime kept). `Makefile`, `README.md`, `clippy.zip`, `.git` and `test/` are never shipped.
   - **Notifications:** an update notifies "Log out and back in to finish updating Clippy"; no GNOME does nothing; an enable failure notifies "Enable the Clippy GNOME extension".
   - **`extension.sh`** (isolated, `XDG_CURRENT_DESKTOP=GNOME`, the fake shell):
     - the first launch installs the files and calls `EnableExtension`;
     - a second launch writes nothing;
     - an older copy is updated, with the re-login notice in the log.
-- [ ] Commit `feat(flutter): keep the GNOME extension installed and enabled`.
+- [x] Commit `feat(flutter): keep the GNOME extension installed and enabled`.
 
 ### Task 7: The carried minors
 
 **Files:** modify `lib/settings/shortcuts_section.dart` (or the shortcut field) and `lib/codes/` (the duplicate check); and the roadmap. Tests: `test/settings/shortcuts_test.dart`, the codes duplicate test.
 
-- [ ] **Tests:**
+- [x] **Tests:**
   - **Shortcuts:** capturing Shift+A shows "Add Ctrl, Alt or Super" and saves nothing; Shift+F5 and Ctrl+Shift+A are accepted.
   - **Codes:** a code with no issuer, the same account and the same secret is a duplicate; a different secret isn't.
-- [ ] **The roadmap:** the RGBA row is accepted, and Ente drop moves to "Not planned for 0.5".
-- [ ] Commit `fix(flutter): the minors carried to M7`.
+- [x] **The roadmap:** the RGBA row is accepted, and Ente drop moves to "Not planned for 0.5".
+- [x] Commit `fix(flutter): the minors carried to M7`.
 
 ### Task 8: The package
 
 **Files:** create `tool/pkg/build-deb.sh` and `tool/pkg/clippy.desktop`. Check: `tool/pkg/check-deb.sh`, which extracts the package with `dpkg -x` into a temp dir and runs `dbus.sh`, `capture.sh` and `extension.sh` against the extracted `/opt/clippy` binary through `CLIPPY_APP`.
 
-- [ ] **`build-deb.sh`:**
+- [x] **`build-deb.sh`:**
   - `flutter build linux --release --dart-define=CLIPPY_COMMIT=$(git rev-parse --short HEAD) --dart-define=FLUTTER_VERSION=<flutter --version>`;
   - stages `/opt/clippy`, `/usr/bin/clippy`, `/usr/share/applications/clippy.desktop` and the hicolor icons;
   - writes `DEBIAN/control` as Call 7 gives it, then `dpkg-deb --root-owner-group --build`.
   - **Output:** `build/clippy_0.5.0_amd64.deb`.
-- [ ] **Checks:**
+- [x] **Checks:**
   - `dpkg-deb -I` shows the fields;
   - `dpkg-deb -c` lists the paths;
   - `desktop-file-validate` passes;
   - the extracted binary passes the three loops;
   - its window's `WM_CLASS` matches the desktop file's `StartupWMClass`.
-- [ ] Commit `build: the clippy 0.5.0 .deb`.
+- [x] Commit `build: the clippy 0.5.0 .deb`.
 
 ### Task 9: The upgrade test
 
 **Files:** create `tool/it/make_v042_profile.cjs`, `tool/it/upgrade.sh`, and `lib/app/upgrade_probe.dart` (`--upgrade-probe <dir>`, guarded); modify `lib/app/args.dart` and `lib/main.dart`.
 
-- [ ] **`upgrade.sh`** runs inside `session.sh` with a throwaway keyring. `desktop/` must match tag v0.4.2.
+- [x] **`upgrade.sh`** runs inside `session.sh` with a throwaway keyring. `desktop/` must match tag v0.4.2.
   - **Make the profile:** Electron v0.4.2 runs `make_v042_profile.cjs`, which writes clips (text, link, image), a favourite, a pin, two codes and a pairing through v0.4.2's own modules.
   - **Open it with 0.5:** `--upgrade-probe` prints the counts, each code's current TOTP and the paired device. The script compares the TOTPs with Python's own RFC 6238. Then 0.5 adds a third code.
   - **Back to v0.4.2:** v0.4.2's script reads all three codes back and checks their TOTPs.
-- [ ] Commit `test(flutter): the upgrade from a real v0.4.2 profile, and back`.
+- [x] Commit `test(flutter): the upgrade from a real v0.4.2 profile, and back`.
 
 ### Task 10: The soak harness
 
 **Files:** create `tool/mem/soak.sh`; modify `tool/mem/README.md`.
 
-- [ ] **`soak.sh [--hours N] [--mesa]`**: the 500-clip fixture plus `CLIPPY_MEM_SHOTS`, rounds and rests as Call 9 gives them (scaled to N), and the gate as Call 9 gives it.
-- [ ] **Run `--hours 1` here** (it must pass), and record it.
-- [ ] Commit `test(flutter): the 24 h soak harness`.
+- [x] **`soak.sh [--hours N] [--mesa]`**: the 500-clip fixture plus `CLIPPY_MEM_SHOTS`, rounds and rests as Call 9 gives them (scaled to N), and the gate as Call 9 gives it.
+- [x] **Run `--hours 1` here** (it must pass), and record it.
+- [x] Commit `test(flutter): the 24 h soak harness`.
 
 ### Task 11: Wire, verify, evidence
 
-- [ ] **Run everything, alone:**
+- [x] **Run everything, alone:**
   - `flutter test`, analyze, and the extension test;
   - every `tool/it` loop, `extension.sh` and `upgrade.sh` included;
   - the gates: the four plain ones, both paired, both `--shots`, plus one NVIDIA run with About opened and the daily check on (Review Focus 5).
-- [ ] **Evidence:**
+- [x] **Evidence:**
   - the inventory's "M7 evidence" (21 rows);
   - the roadmap (M7 done; the carried rows ticked);
   - the README's M7 row;
   - this plan's outcome.
-- [ ] **Build the `.deb`** and leave it at `desktop_flutter/build/clippy_0.5.0_amd64.deb`. Publishing it is the owner's.
-- [ ] **Start the 24 h soak** detached, its log path in the final report.
-- [ ] Commit `feat(flutter): M7 wired in; 0.5.0 packaged; evidence`.
+- [x] **Build the `.deb`** and leave it at `desktop_flutter/build/clippy_0.5.0_amd64.deb`. Publishing it is the owner's.
+- [x] **Start the 24 h soak** detached, its log path in the final report.
+- [x] Commit `feat(flutter): M7 wired in; 0.5.0 packaged; evidence`.
 
 ## Row dispositions (21 rows)
 
@@ -268,3 +268,44 @@ class UpdateCheck extends ChangeNotifier {
 | P14-12 | Task 5 |
 | PX-03, PN-09, PN-13 | Task 8 |
 | PX-26 | Task 1 |
+
+## Rulings made while building (from the ledger)
+
+- Task 6: Ruling: `extension.sh`'s loop folds into Task 11 (a fake `org.gnome.Shell` in gjs, run against the package's extracted binary); the unit test drives `ensureGnomeExtension` against a fake Shell on a private D-Bus.
+- Wiring: Ruling: main's wiring for Tasks 1–6 lands as one commit after Task 7 (3925064): `main.dart` holds every task's hunk; each task's own commit is its unit, tested alone.
+- Task 8: Ruling: Flutter's own version reaches About through `FLUTTER_VERSION`, which the Flutter tool defines in every build (a `--dart-define` of it is refused); `build-deb.sh` passes only the commit. The window class is `io.clippy.clippy_desktop` (`g_set_prgname`), the desktop entry's `StartupWMClass`.
+- Task 9: Ruling: v0.4.2's profile is made from a temp app folder whose `package.json` names it clippy, launched with `--password-store=gnome-libsecret` (an isolated session has no desktop for Chromium to pick the backend from), so safeStorage uses v0.4.2's own keyring item. Favourites, pins and the pairing row use v0.4.2's own SQL statements (they live in `ipc.ts` and `sync-service.ts`, not in `Db`).
+- Task 10: Ruling: `soak.sh` is committed before its 1-hour proof, which runs alone with Task 11's gates; the proof's numbers are in the outcome.
+- Task 11: Ruling: no separate NVIDIA gate "with About opened and the daily check on" (Review Focus 5): the self-test can't open Settings, About's facts are read when it opens and dropped with its widget, and the daily check is one Timer. The eight gates run with the daily check's default (off) — cost if wrong: a few hundred KB unmeasured while About is open.
+- Final review (fresh agent): 1 critical, 1 important, 9 minor. Fixed all (22f8c55):
+  - **Critical:** an apt upgrade over 0.4.x would have left `/usr/bin/clippy` dangling (0.4.x's update-alternatives group, re-pointed by its postrm). A postinst takes the link back, run in `check-deb.sh`'s scratch-root simulation in dpkg's upgrade order; the desktop entry runs `/opt/clippy/clippy_desktop` directly.
+  - **Important:** 0.4.x's autostart entry runs `/opt/Clippy/clippy`, so that path stays a link to the new binary through 0.5.x; the first start rewrites the entry.
+  - **Minor:** crash-report redaction before the cut (any whitespace, base32 secrets, otpauth links, query secrets, the home folder); HTTP timeouts inside the clients; log files bounded during a session; extension upkeep leaves a symlinked install alone, swaps in a whole copy and tries Enable once, as v0.4.2; autostart's Exec quoted per the spec; `soak.sh` never grades an older run's log; the package Depends on xdg-utils, has md5sums and a copyright file, and `check-deb.sh` runs `extension.sh` against the extracted binary.
+- Task 11: Ruling: the real apt upgrade over an installed 0.4.x, a KeePassXC or locked-at-login keyring, and the 24 h soak on the owner's PC are the owner's (sudo, their hardware); `check-deb.sh` simulates the upgrade, `upgrade.sh` proves the data both ways, and `soak.sh --hours 1` proves the harness.
+- Task 11: Found by the 1-hour soak (FAIL, slope +0.61 MB a round, r25 259): glibc's in-use count (a new `mallinfo2` column on every rest line) climbed 0.5 MB a round with free bytes flat, so a leak, not fragmentation. Heap dumps at r2 and r12 gained ~5,000 copies of the cards' date label, with 320-byte GObjects and GPtrArrays in step: the Linux embedder's `FlAccessibleNode` per semantics node, which `fl_view_accessible.cc` never removes (3.41.2 and master), with semantics forced on at engine start (`fl_engine.cc`). Ceiling: ~65,535 ids × ~0.9 KB ≈ 57 MB. Confirmed with semantics excluded: in use flat at 82 MB over 12 rounds. Ruling: the app's semantics are sent only while AT-SPI's `org.a11y.Status` says IsEnabled or ScreenReaderEnabled (`A11yStatus` + `SemanticsGate`, watched live), as Chromium builds no tree until asked (1026f6a). `tool/it/a11y.sh` proves both sides through AT-SPI — cost if wrong: with a screen reader on, the upstream leak remains (up to ~57 MB over a very long session).
+- Task 11: Second full run (1026f6a, alone): `--paired` NVIDIA failed the slope rule once (r3 237 → r7 246) with malloc flat at 82 and `dart=` 11 → 20. Ruling: a 16-round paired run alone decides it: r16 252 OK, r3–r15 249–250, `dart=` 20 and malloc 82 throughout, so the 8-round window caught Dart's heap refilling after a collection at r3, not a leak (run 1 passed at 254) — cost if wrong: a slow climb with a phone paired, which the unpaired 24 h soak wouldn't show.
+
+## Outcome
+
+- **Built:** Tasks 1–11 (ad14835..HEAD). Main's wiring is 3925064, the package 0255c80, the final-review fix pass 22f8c55, and the leak the 1-hour soak found 1026f6a.
+- **Tests:** 683 pass (30 skipped: the opt-in shot renders and a Linux-only guard), analyze is clean, `make -C extension test` passes.
+- **Loops (1026f6a, alone):**
+  - Every `tool/it` loop passes, including the new `a11y.sh`, `extension.sh` and `upgrade.sh`; shortcuts 10 of 10.
+  - `sync.sh` matches its fixture's 36 lines in order. The extra lines are the isolated session's daemon stderr, `org.a11y.Bus`'s activation among them (A11yStatus asks for it).
+  - `clipboard.sh`'s decode-memory line fails as it has since M3 (kept 10–11 MB against 8).
+- **Gates (1026f6a, alone):**
+  - NVIDIA 251; legacy 241, flat over 16 rounds (238 → 241; before 1026f6a 243 → 260);
+  - Mesa 161; Mesa legacy 156;
+  - paired 252 over 16 rounds (r3–r15 249–250; the 8-round run's slope failure is above); Mesa paired 187;
+  - `--shots` 243 and 179.
+- **The soak (`soak.sh --hours 1`):** r25 251, slope +0.041 MB a round (before 1026f6a: r25 259, +0.61, FAIL).
+- **The package:** `desktop_flutter/build/clippy_0.5.0_amd64.deb`, built from this plan's closing commit and checked by `check-deb.sh` (the upgrade simulated in a scratch root). Not installed; publishing it is the owner's.
+- **The 24 h soak:** started detached after the closing commit; its log is `desktop_flutter/tool/mem/last-soak.log`.
+- **For the owner:**
+  - an apt upgrade over a real 0.4.x install;
+  - the real phones (0.3.1 and `mobile/` 0.4.0);
+  - a KeePassXC or locked-at-login keyring;
+  - the editor's focus after GNOME's picker;
+  - the 24 h soak's verdict on their PC;
+  - with a screen reader on, Flutter's upstream semantics leak (worth an upstream issue);
+  - publishing 0.5.0.

@@ -904,3 +904,31 @@ Every row the roadmap assigns to M5, ticked with the tests or loops that show it
 | PX-23 | test/settings/devices_section_test.dart (Settings → Devices) |
 | PX-40 | test/sync/clipboard_sync_test.dart::THEME… (the accent goes to the phone) |
 | PX-52, PX-53 | test/settings/devices_section_test.dart::General's phone switches save, and the next message reads them |
+
+## M7 evidence (plan 7, 2026-11-07)
+
+Every row the roadmap assigns to M7, ticked with the tests or loops that show it, or what plan 7 changed it to. Paths are under `desktop_flutter/` (the extension under `extension/`). 12 done, 9 changed on purpose. Still the owner's: an apt upgrade over a real 0.4.x install, and the 24 h soak on their PC.
+
+| Row | Status | Evidence |
+|---|---|---|
+| P13-01 | done | extension unchanged in this behaviour (`extension/extension.js`: the indicator, a left click toggles); tool/it/dbus.sh (the methods it calls) |
+| P13-02 | changed on purpose | the menu gains "Take screenshot…" after Toggle incognito, shown only when the app lists `TakeScreenshot` (plan 6 Task 7; `make -C extension test`); the status row and Quit unchanged |
+| P13-03 | done | `extension/extension.js` unchanged (ServiceUnknown → `clippy.desktop`); the package keeps that desktop id (tool/pkg/check-deb.sh) |
+| P13-06 | done | the extension's ScreenShareWatcher unchanged; test/shell/app_service_test.dart (`SetScreenSharing(b)` reaches its handler) |
+| P13-09 | changed on purpose | version-name 0.5.0 (the extension changed: introspect.js, the menu item); tool/it/extension.sh (the installed copy's version-name) |
+| P13-10 | done | test/shell/extension_upkeep_test.dart (installed / current / updated by content, never the dev files; enable; the two notices; nothing off GNOME); tool/it/extension.sh against a fake gnome-shell |
+| P13-12 | done | no tray on Linux; the extension's icon is the presence (unchanged) |
+| P14-01 | changed on purpose | test/app/autostart_test.dart (XDG_CONFIG_HOME, `Exec=<binary> --hidden`, `Icon=clippy`, mode 0644, removal); test/settings/general_test.dart::launch at login and crash reports… — Exec is the Flutter binary, no Electron flags (plan 7 Call 3) |
+| P14-02 | done | plan 1 (`--hidden`, the second instance: tool/it/dbus.sh) |
+| P14-03 | changed on purpose | test/app/update_check_test.dart (v0.4.2's compare; failures; the `update_info` JSON v0.4.2 reads); test/settings/about_section_test.dart (every status line) — newer needs a Linux build (P14-05) |
+| P14-04 | done | test/app/update_check_test.dart::daily: 30 s after start when the last check is a day old, then every 6 h; off asks nothing |
+| P14-05 | changed on purpose | test/app/update_check_test.dart::newer only with a Linux build among the assets (§9) |
+| P14-06 | changed on purpose | test/app/crash_reports_test.dart (v0.4.2's DSN and envelope; redaction: no second line, token or code; off is live; limits; nothing from isolated runs) — Dart errors only, no native crashes (plan 7 Call 1) |
+| P14-07 | done | plan 2b read the stored choice back; test/settings/general_test.dart (the switch saves `error_reporting`) |
+| P14-12 | changed on purpose | test/settings/about_section_test.dart (v0.4.2's rows; Runtime is Flutter and Dart; the status line; Check now and Check daily; no overflow in the strip or the column) |
+| PX-03 | done | tool/pkg/check-deb.sh (`/usr/share/applications/clippy.desktop`, valid; `/usr/bin/clippy`; StartupWMClass matches the window's class) |
+| PX-26 | done | test/app/log_files_test.dart (dbus.log, hotkeys.log, sync.log by tag; ISO times; over 1 MiB keeps the last 256 KiB) |
+| PN-06 | done | unchanged: without the extension, Linux has no top-bar icon (Quit stays on D-Bus) |
+| PN-08 | done | test/shell/extension_upkeep_test.dart::not GNOME: nothing at all; tool/it/extension.sh (off GNOME, and the re-login notice after an update) |
+| PN-09 | done | plan 2b's binding (`gtk-launch clippy` in the toggle command); the package keeps the id (tool/pkg/check-deb.sh) |
+| PN-13 | changed on purpose | tool/pkg/build-deb.sh and check-deb.sh: `clippy` 0.5.0 amd64, Utility, the extension in the bundle's `data/gnome-extension`, no `--no-sandbox` (no Chromium), 53 MB installed (plan 7 Call 7) |

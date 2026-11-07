@@ -21,7 +21,7 @@ Each milestone gets its own plan, written when the one before it lands, so it ca
 | M4 | **Two-factor codes**: [plan](2026-11-07-flutter-desktop-04-two-factor-codes.md) ✓ | Every 2FA capability, safeStorage-compatible secrets, Ente import | M2 |
 | M5 | **Pairing, sync, file transfer**: [plan](2026-11-07-flutter-desktop-05-pairing-sync.md) ✓ | Wire-compatible sync with phone 0.3.1 and `mobile/` 0.4.0, visible delivery failure, secrets never sync | M2 |
 | M6 | **Screenshot tool**: [plan](2026-11-07-flutter-desktop-06-screenshot.md) ✓ | Capture → pen/highlighter → copy or save (spec §7) | M2 |
-| M7 | **Housekeeping and ship 0.5** | Extension upkeep, autostart, update check, crash reports, About, packaging as `clippy` 0.5.0, the upgrade test, the 24 h soak | M1–M6 |
+| M7 | **Housekeeping and ship 0.5**: [plan](2026-11-07-flutter-desktop-07-housekeeping-ship.md) ✓ | Extension upkeep, autostart, update check, crash reports, About, packaging as `clippy` 0.5.0, the upgrade test, the 24 h soak | M1–M6 |
 | 0.6 | **Windows** | The `W` rows, with a real PC or VM | 0.5 |
 
 M3, M4, M5 and M6 are independent once M2 lands; they can run in any order or in parallel.
@@ -136,6 +136,8 @@ The inventory found four places where spec §4.1 describes more than v0.4.2 does
 
 ## Packaging notes for M7
 
+All landed in the 0.5.0 package (plan 7 Task 8; `check-deb.sh`).
+
 - **Screenshots (M6):** Recommends `xdg-desktop-portal-gnome` (GNOME's picker; without a portal, Take screenshot says "Screenshots need the desktop portal"). The extension is 0.5.0 (Introspect for the menu item); M7's extension upkeep installs it. The 24 h soak's 50 screenshots run as `CLIPPY_MEM_SHOTS` (tool/mem/run.sh `--shots`) with longer rests.
 - **Sync (M5):** `libsodium23` serves sync too (secretbox, ed25519); `avahi-daemon` is a Recommends: without it phones still connect by the QR's address.
 - **Native libraries loaded at run time (M4):** `libsodium23` (Ente import's Argon2id and XChaCha20-Poly1305 secretstream) and `libssl3` (`libcrypto.so.3`, safeStorage's AES-128-CBC) go in the package's Depends. Codes also need a Secret Service (gnome-keyring, or KWallet 6 serving it): a Recommends. Without one, codes say "No system keyring".
@@ -195,7 +197,7 @@ Each lands in the milestone named; its plan must include it.
 
 | Finding | Milestone |
 |---|---|
-| NVIDIA legacy memory sits at the 260 edge after M3 (about 4 MB of Dart garbage a major GC clears; see tool/mem/README.md) | Owner's call, then a heap profile if needed |
+| NVIDIA legacy memory sits at the 260 edge after M3 (about 4 MB of Dart garbage a major GC clears; see tool/mem/README.md) | M7 ✓ (plan 7 Task 11: the Linux embedder keeps a node for every semantics node it is sent; after 1026f6a sends the tree only to assistive tech, legacy r8 241, flat over 16 rounds, where it was 243 → 260 before) |
 | Drop isn't supported in the Ente import (needs a plugin); a path, recent Downloads and paste cover it | Not planned for 0.5 (plan 7 Call 10) |
 
 ## Carried from plan 4's final review
@@ -203,7 +205,7 @@ Each lands in the milestone named; its plan must include it.
 | Finding | Milestone |
 |---|---|
 | The duplicate check misses a code added with no issuer (stored as its account or "Unnamed"); v0.4.2 has the same bug | M7 ✓ (plan 7 Task 7: compared as stored) |
-| KeePassXC and a locked-at-login GNOME keyring were proven only against a fake Secret Service | M7 (the upgrade test) |
+| KeePassXC and a locked-at-login GNOME keyring were proven only against a fake Secret Service | The owner (plan 7: `upgrade.sh` proves a real gnome-keyring both ways; KeePassXC and a keyring locked at login need a real desktop) |
 
 ## Carried from plan 5's final review
 
@@ -212,7 +214,7 @@ Every critical, important and minor finding was fixed (6055db3, e0d308a). What's
 | Finding | Milestone |
 |---|---|
 | A replayed HELLO for a keyless legacy row (v0.1's) can't be told apart: it sends no nonce. The phone's first HELLO stores its key, and nonces are checked from then on | Accepted (a window until that phone's first connect after upgrading) |
-| The real-phone run: phone 0.3.1 and `mobile/` 0.4.0 against 0.5 on a LAN (the fake phone proves the wire only) | M7 (the upgrade test), the owner |
+| The real-phone run: phone 0.3.1 and `mobile/` 0.4.0 against 0.5 on a LAN (the fake phone proves the wire only) | The owner (plan 7: `sync.sh` still matches its fixture) |
 | Mesa with a phone paired sits near its 190 MB budget and swings about 15 MB a run | Owner's call (see tool/mem/README.md) |
 
 ## Carried from plan 6's final review
@@ -222,8 +224,21 @@ Every critical and important finding was fixed (f9c247b). What's left:
 | Finding | Milestone |
 |---|---|
 | The fixed 128 KB mmap threshold costs an mmap per larger allocation; a 512 KB–1 MB threshold may do as well. Frame times on Mesa weren't measured | Owner's call |
-| NVIDIA legacy's slope (243 → 255 over rounds 3–7; r8 257, under budget) | Owner's call, with plan 3's edge |
-| The editor's focus right after GNOME's picker, on a real session | M7 (the owner's checks) |
+| NVIDIA legacy's slope (243 → 255 over rounds 3–7; r8 257, under budget) | M7 ✓ (with plan 3's edge: 239 → 240 over rounds 3–15, observed after 1026f6a) |
+| The editor's focus right after GNOME's picker, on a real session | The owner |
+
+## Carried from plan 7's final review
+
+Every critical, important and minor finding was fixed (22f8c55), and the leak the 1-hour soak found (1026f6a). What's left:
+
+| Finding | Milestone |
+|---|---|
+| With a screen reader on (AT-SPI's IsEnabled or ScreenReaderEnabled), Flutter's Linux embedder still keeps a node for every semantics node it's sent (`fl_view_accessible.cc`, 3.41.2 and master): up to ~57 MB over a very long session | The owner (an upstream issue; drop the gate's cost when Flutter fixes it) |
+| The real apt upgrade over an installed 0.4.x (`check-deb.sh` simulates dpkg's order in a scratch root) | The owner (sudo) |
+| The 24 h soak on the owner's PC (`tool/mem/soak.sh`; `--hours 1` passes here) | The owner |
+| `--paired` NVIDIA's 8-round slope rule failed once on a Dart refill after a collection (r3 237 → r7 246, malloc flat); 16 rounds are flat (r16 252). It's the same single-round sensitivity as plan 2b's Mesa legacy row | Owner's call (measurement rule) |
+| `clipboard.sh`'s decode-memory line still varies by run (kept 10–11 MB against 8), as since M3 | Owner's call (measurement rule) |
+| The crash reporter and the update check were proven against fakes on loopback only (no network from tests); the first real Sentry report and GitHub check happen on an installed 0.5 | The owner (after publishing) |
 
 ## Not planned for 0.5 (ideas)
 
