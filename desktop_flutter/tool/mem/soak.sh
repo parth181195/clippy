@@ -2,7 +2,7 @@
 # The spec §8 soak (plan 7 Call 9): 24 h of real use at rest — 25 rounds of
 # the panel's show/scroll/hide plus two screenshot editor sessions each (50
 # screenshots, half copied with a mark, half closed with Esc), spread evenly.
-# Passes when the last round at rest is within budget (260 / 190 MB) and PSS
+# Passes when the last round at rest is within budget (300 MB; the owner, 2026-11-08) and PSS
 # shows no upward trend: the least-squares slope over rounds 3–25 is at most
 # 0.1 MB a round.
 #
@@ -32,7 +32,7 @@ if ! CLIPPY_MEM_ROUNDS=$ROUNDS CLIPPY_MEM_REST=$REST CLIPPY_IT_TIMEOUT=$(( HOURS
   echo "soak: FAIL (run.sh failed; see $MEM/last-soak-run.txt)"; exit 1
 fi
 cp "$RUNLOG" "$LOG"
-python3 -I - "$LOG" "$([ -n "$MESA" ] && echo 190 || echo 260)" <<'PY'
+python3 -I - "$LOG" 300 <<'PY'
 import re, sys
 log, budget = sys.argv[1], int(sys.argv[2])
 rest = [int(m[1]) for m in re.finditer(r'mem r\d+ rest\+\d+s pss=(\d+)', open(log).read())]

@@ -8,7 +8,7 @@
 # 8 rounds of show/scroll/hide (CLIPPY_MEM_ROUNDS), 30 s rests between them
 # (CLIPPY_MEM_REST), 60 s after the last. --legacy uses Electron-style
 # full-size thumbnails (the upgrade path). --gate exits 1 if the last round
-# at rest is over budget (260 MB NVIDIA, 190 MB Mesa, 300 MB Mesa paired), or if PSS still climbs
+# at rest is over budget (300 MB, NVIDIA and Mesa alike), or if PSS still climbs
 # more than 2 MB a round between round 3 and the round before last (equal
 # rests): a plateau passes, a leak doesn't. --shots adds two screenshot
 # editor sessions a round (Enter with a mark, then Esc) on a UI-like 2560x1440
@@ -86,10 +86,9 @@ grep -E '^\[clippy\] mem ' "$LOG" | sed 's/^\[clippy\] //'
 
 mapfile -t REST < <(grep -E '^\[clippy\] mem r[0-9]+ rest' "$LOG" | sed -E 's/.* pss=([0-9]+).*/\1/')
 N=${#REST[@]}
-BUDGET=$([ -n "$MESA" ] && echo 190 || echo 260) # Mesa raised from 180 by the owner, 2026-11-06 (Panel v2)
-# Mesa with a phone paired: 300, the owner, 2026-11-08. A ~13 MB block follows large transfers
-# there (179–200 MB since plan 6's arena fix); the slope rule below still catches a leak.
-[ -n "$MESA" ] && [ -n "$PAIRED" ] && BUDGET=300
+# The owner, 2026-11-08: 300 MB for every gate (was 260 NVIDIA, 190 Mesa; 300–400 "will also
+# work"). The slope rule below still catches a leak.
+BUDGET=300
 if [ "$N" -lt 5 ]; then echo "gate: FAIL (only $N rounds; see $LOG)"; exit 1; fi
 LAST=${REST[$((N - 1))]}; FROM=${REST[2]}; TO=${REST[$((N - 2))]}; SPAN=$((N - 4))
 if [ "$LAST" -gt "$BUDGET" ]; then echo "gate: FAIL r$N=$LAST MB > $BUDGET MB"; exit 1; fi
