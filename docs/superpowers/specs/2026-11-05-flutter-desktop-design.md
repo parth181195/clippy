@@ -33,6 +33,7 @@ Electron's cost is mostly Chromium: several processes plus a renderer. The multi
    - **Budgets at rest:**
      - ≤ 260 MB on the reference PC (NVIDIA);
      - ≤ 190 MB on Mesa **[owner, 2026-11-06: raised from 180 MB]**. The Panel v2 UI costs ~10 MB more on Mesa than plan 1's bare strip, and settled at 180–183 MB after plan 2a;
+     - ≤ 300 MB on Mesa with a phone paired **[owner, 2026-11-08]**. A ~13 MB block follows large phone transfers there; it read 179–200 MB since plan 6, over the 190 MB budget. The owner said 300–400 MB would also work;
      - **no growth** over a 24-hour soak that includes 50 copied screenshots.
    - **The spike measured** 246–257 MB on NVIDIA and 149–160 MB on Mesa. On NVIDIA the driver keeps ~45 MB after the first show whatever the app does.
    - **"At rest" means after real use.** Open the panel, scroll a 500-clip history with thumbnails, hide it, then wait 60 s. A fresh hidden launch isn't enough.

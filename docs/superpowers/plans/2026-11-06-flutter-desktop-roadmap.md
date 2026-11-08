@@ -216,7 +216,7 @@ Every critical, important and minor finding was fixed (6055db3, e0d308a). What's
 |---|---|
 | A replayed HELLO for a keyless legacy row (v0.1's) can't be told apart: it sends no nonce. The phone's first HELLO stores its key, and nonces are checked from then on | Accepted (a window until that phone's first connect after upgrading) |
 | The real-phone run: phone 0.3.1 and `mobile/` 0.4.0 against 0.5 on a LAN (the fake phone proves the wire only) | The owner (plan 7: `sync.sh` still matches its fixture) |
-| Mesa with a phone paired sits near its 190 MB budget and swings about 15 MB a run. Plan 8 found the swing is one block of about 13 MB in malloc's mmapped blocks that follows the two 10 MiB transfers (one run with no transfer: no such block, r8 177). Plans 7 and 8 both fail the gate in 2 runs of 3 or more (193–200), so it's over budget, not near it | Accepted: the owner (2026-11-08) is fine with memory going a little over budget. The gate's 190 MB limit is unchanged, so it still reads FAIL here (see tool/mem/README.md) |
+| Mesa with a phone paired sits near its 190 MB budget and swings about 15 MB a run. Plan 8 found the swing is one block of about 13 MB in malloc's mmapped blocks that follows the two 10 MiB transfers (one run with no transfer: no such block, r8 177). Plans 7 and 8 both fail the gate in 2 runs of 3 or more (193–200), so it's over budget, not near it | Accepted: the owner (2026-11-08) gave Mesa paired its own limit, 300 MB (`run.sh`, spec §2); the slope rule still catches a leak |
 
 ## Carried from plan 6's final review
 
