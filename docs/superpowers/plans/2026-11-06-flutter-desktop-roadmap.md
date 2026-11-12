@@ -235,7 +235,7 @@ Every critical, important and minor finding was fixed (22f8c55), and the leak th
 | Finding | Milestone |
 |---|---|
 | With a screen reader on (AT-SPI's IsEnabled or ScreenReaderEnabled), Flutter's Linux embedder still keeps a node for every semantics node it's sent (`fl_view_accessible.cc`, 3.41.2 and master): up to ~57 MB over a very long session | The owner (an upstream issue; drop the gate's cost when Flutter fixes it) |
-| The real apt upgrade over an installed 0.4.x (`check-deb.sh` simulates dpkg's order in a scratch root) | The owner (sudo) |
+| The real apt upgrade over an installed 0.4.x (`check-deb.sh` simulates dpkg's order in a scratch root) | Done by the owner, 2026-11-08: 0.4.2 → 0.5.0; the app, autostart, extension 0.5.0 and sync checked after (plan 8's Outcome) |
 | The 24 h soak on the owner's PC (`tool/mem/soak.sh`; `--hours 1` passes here) | The owner |
 | `--paired` NVIDIA's 8-round slope rule failed once on a Dart refill after a collection (r3 237 → r7 246, malloc flat); 16 rounds are flat (r16 252). It's the same single-round sensitivity as plan 2b's Mesa legacy row | Owner's call (measurement rule) |
 | `clipboard.sh`'s decode-memory line still varies by run (kept 10–11 MB against 8), as since M3 | Plan 8 ✓ (Task 6: a measurement fault, not a leak; see plan 1's row) |
