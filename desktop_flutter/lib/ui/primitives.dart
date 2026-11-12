@@ -146,17 +146,21 @@ class PrimaryBtn extends StatelessWidget {
         height: height,
         padding: const EdgeInsets.symmetric(horizontal: 14),
         decoration: BoxDecoration(color: background ?? c.pri, borderRadius: BorderRadius.circular(4)),
-        alignment: Alignment.center,
-        child: Opacity(
-          opacity: onPressed == null ? 0.5 : (hover ? 0.88 : 1),
-          child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic, children: [
-            Text(label, style: ClippyText.sans(13, weight: FontWeight.w500, color: fg)),
-            if (keys.isNotEmpty) ...[
-              const SizedBox(width: 6),
-              Text(keys, style: ClippyText.sans(13, color: fg.withValues(alpha: 0.6))),
-            ],
-          ]),
+        // As wide as its label, even where it may grow (Import's Open ran the
+        // strip's whole width); a stretching parent still widens it.
+        child: Center(
+          widthFactor: 1,
+          child: Opacity(
+            opacity: onPressed == null ? 0.5 : (hover ? 0.88 : 1),
+            child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic, children: [
+              Text(label, style: ClippyText.sans(13, weight: FontWeight.w500, color: fg)),
+              if (keys.isNotEmpty) ...[
+                const SizedBox(width: 6),
+                Text(keys, style: ClippyText.sans(13, color: fg.withValues(alpha: 0.6))),
+              ],
+            ]),
+          ),
         ),
       ),
     );

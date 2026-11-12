@@ -208,4 +208,13 @@ void main() {
     expect(t.state<ScrollableState>(list).position.pixels, 200);
     await t.pump(const Duration(seconds: 1));
   }, variant: linux);
+
+  testWidgets('on the Codes tab the search box says it searches codes', (t) async {
+    add('Acme');
+    model.setTab(PanelTab.codes);
+    await pump(t);
+    expect(find.text('Search codes…'), findsOneWidget);
+    expect(find.textContaining('Search clips'), findsNothing);
+    await t.pump(const Duration(seconds: 1));
+  }, variant: linux);
 }

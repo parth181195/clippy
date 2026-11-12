@@ -38,4 +38,24 @@ void main() {
     expect(find.text('Paste'), findsOneWidget);
     expect(find.text('↵'), findsOneWidget);
   });
+
+  // Import's Open ran the whole strip's width (the owner, 2026-11-12): a
+  // primary button is as wide as its label wherever it may grow, as TextBtn is.
+  testWidgets('PrimaryBtn is as wide as its label in a Wrap or a loose Column', (t) async {
+    await t.pumpWidget(MaterialApp(
+      theme: clippyTheme(ClippyColors.oled()),
+      home: Scaffold(
+        body: SizedBox(
+          width: 1600,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Wrap(children: [const SizedBox(width: 420, height: 28), PrimaryBtn('Open', keys: '↵', onPressed: () {})]),
+            PrimaryBtn('Open codes', onPressed: () {}),
+          ]),
+        ),
+      ),
+    ));
+    expect(t.getSize(find.widgetWithText(PrimaryBtn, 'Open')).width, lessThan(200)); // the test font: 1 em a glyph
+    expect(t.getTopLeft(find.widgetWithText(PrimaryBtn, 'Open')).dx, 420, reason: 'beside the field, not under it');
+    expect(t.getSize(find.widgetWithText(PrimaryBtn, 'Open codes')).width, lessThan(300));
+  });
 }

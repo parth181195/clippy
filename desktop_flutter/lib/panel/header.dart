@@ -32,6 +32,7 @@ String _noun(ContentType t, int n) => switch (t) {
 /// plan 2a Call 20).
 String placeholderFor(PanelModel m) {
   if (m.tab == PanelTab.favourites) return 'Search favourites…';
+  if (m.tab == PanelTab.codes) return 'Search codes…'; // the query filters codes there
   final t = m.typeToken, n = m.tokenCount;
   if (t != null) return 'Search $n ${_noun(t, n)}…';
   if (m.dateToken != null) return 'Search $n ${n == 1 ? 'clip' : 'clips'}…';
