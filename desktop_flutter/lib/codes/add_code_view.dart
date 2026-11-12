@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../panel/panel_model.dart';
 import '../settings/controls.dart';
 import '../ui/primitives.dart';
+import '../ui/sideways.dart';
 import '../ui/tokens.dart';
 import 'code_card.dart';
 import 'codes_controller.dart';
@@ -235,13 +236,18 @@ class _AddCodeViewState extends State<AddCodeView> {
             if (wide) ...[const SizedBox(height: 12), actions],
           ]),
         );
-        return SingleChildScrollView(
-          scrollDirection: wide ? Axis.horizontal : Axis.vertical,
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
-          child: wide
-              ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [form, const SizedBox(width: 32), preview])
-              : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [form, const SizedBox(height: 16), preview]),
-        );
+        const pad = EdgeInsets.fromLTRB(20, 14, 20, 12);
+        return wide
+            ? SidewaysScrollView(
+                padding: pad,
+                child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start, children: [form, const SizedBox(width: 32), preview]),
+              )
+            : SingleChildScrollView(
+                padding: pad,
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start, children: [form, const SizedBox(height: 16), preview]),
+              );
       }),
     );
   }

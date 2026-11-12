@@ -194,4 +194,18 @@ void main() {
     expect([groupCode('123456'), groupCode('12345678'), groupCode('1234567'), groupCode('VH8YJ')],
         ['123 456', '1234 5678', '1234 567', 'VH8YJ']);
   });
+
+  testWidgets('the vertical wheel scrolls the codes strip sideways, as it does the clips (P03-31)', (t) async {
+    for (var i = 0; i < 20; i++) {
+      add('Issuer $i');
+    }
+    model.setTab(PanelTab.codes);
+    await pump(t);
+    final list = find.ancestor(of: find.byType(CodeCard).first, matching: find.byType(Scrollable)).first;
+    t.binding.handlePointerEvent(PointerScrollEvent(position: t.getCenter(find.byType(CodeCard).first),
+        scrollDelta: const Offset(0, 100)));
+    await t.pump();
+    expect(t.state<ScrollableState>(list).position.pixels, 200);
+    await t.pump(const Duration(seconds: 1));
+  }, variant: linux);
 }

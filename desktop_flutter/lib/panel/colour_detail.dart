@@ -5,6 +5,7 @@ import '../data/clip.dart';
 import '../paste/paste_service.dart';
 import '../ui/colour_math.dart';
 import '../ui/primitives.dart';
+import '../ui/sideways.dart';
 import '../ui/tokens.dart';
 import 'clip_meta.dart';
 import 'panel_callbacks.dart';
@@ -249,8 +250,7 @@ class _ColourDetailState extends State<ColourDetail> {
                 for (final (i, part) in parts.indexed) ...[if (i > 0) const SizedBox(height: 16), part],
               ]),
             )
-          : SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
+          : SidewaysScrollView(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
               child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 for (final (i, part) in parts.indexed) ...[if (i > 0) const SizedBox(width: 32), part],

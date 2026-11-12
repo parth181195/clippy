@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../data/clip.dart';
 import '../data/clippy_db.dart';
+import '../ui/sideways.dart';
 import '../ui/tokens.dart';
 import 'cards/clip_card.dart';
 import 'cards/stage.dart';
@@ -210,14 +211,4 @@ class StripScrollThumb extends StatelessWidget {
       ),
     );
   }
-}
-
-/// The vertical wheel scrolls a horizontal strip sideways, at 2× (P03-31).
-void scrollSideways(ScrollController c, PointerSignalEvent e) {
-  if (e is! PointerScrollEvent || e.scrollDelta.dy == 0 || e.scrollDelta.dx != 0 || !c.hasClients) return;
-  GestureBinding.instance.pointerSignalResolver.register(e, (event) {
-    final p = c.position;
-    final dy = (event as PointerScrollEvent).scrollDelta.dy;
-    c.jumpTo((p.pixels + dy * 2).clamp(0, p.maxScrollExtent));
-  });
 }

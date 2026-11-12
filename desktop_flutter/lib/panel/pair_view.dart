@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../sync/sync_service.dart';
 import '../ui/primitives.dart';
 import '../ui/qr_view.dart';
+import '../ui/sideways.dart';
 import '../ui/tokens.dart';
 import 'panel_model.dart';
 
@@ -215,11 +216,9 @@ class _PairViewState extends State<PairView> {
       onKeyEvent: _onKey,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Expanded(
-          child: SingleChildScrollView(
-            scrollDirection: widget.vertical ? Axis.vertical : Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-            child: content,
-          ),
+          child: widget.vertical
+              ? SingleChildScrollView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 8), child: content)
+              : SidewaysScrollView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 8), child: content),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),

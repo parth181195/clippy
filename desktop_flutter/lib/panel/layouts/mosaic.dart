@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../../data/clippy_db.dart';
+import '../../ui/sideways.dart';
 import '../../ui/tokens.dart';
 import '../cards/clip_card.dart';
 import '../panel_callbacks.dart';
 import '../panel_model.dart';
-import '../strip.dart' show StripScrollThumb, scrollSideways;
+import '../strip.dart' show StripScrollThumb;
 import 'interactions.dart';
 import 'layout.dart';
 import 'mosaic_layout.dart';

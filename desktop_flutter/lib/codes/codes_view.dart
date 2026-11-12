@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../panel/panel_model.dart';
 import '../ui/primitives.dart';
+import '../ui/sideways.dart';
 import '../ui/tokens.dart';
 import 'code_card.dart';
 import 'codes_controller.dart';
@@ -122,34 +123,37 @@ class _CodesViewState extends State<CodesView> {
             child: visible.isEmpty
                 ? Center(
                     child: Text('No codes match “${k.model.query}”', style: ClippyText.sans(14, color: c.ink(c.t2))))
-                : ListView.separated(
-                    controller: _scroll,
-                    scrollDirection: widget.vertical ? Axis.vertical : Axis.horizontal,
-                    padding: widget.vertical
-                        ? const EdgeInsets.fromLTRB(12, 10, 12, 10)
-                        : const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                    itemCount: visible.length,
-                    separatorBuilder: (_, _) =>
-                        widget.vertical ? const SizedBox(height: 12) : const SizedBox(width: 12),
-                    itemBuilder: (context, i) {
-                      final e = visible[i];
-                      return Align(
-                        alignment: Alignment.topLeft,
-                        child: CodeCard(
-                          entry: e,
-                          now: nows[e.id],
-                          selected: e.id == sel,
-                          masked: k.masking,
-                          brokenText: k.codes.storage.available
-                              ? 'Needs re-import'
-                              : (k.codes.storage.locked ? 'Keyring locked' : 'No keyring'),
-                          status: k.statusOf(e.id),
-                          onTap: () => k.select(e.id),
-                          onNext: e.id == sel ? k.hotpNext : null,
-                          wide: widget.vertical,
-                        ),
-                      );
-                    },
+                : Listener(
+                    onPointerSignal: widget.vertical ? null : (e) => scrollSideways(_scroll, e),
+                    child: ListView.separated(
+                      controller: _scroll,
+                      scrollDirection: widget.vertical ? Axis.vertical : Axis.horizontal,
+                      padding: widget.vertical
+                          ? const EdgeInsets.fromLTRB(12, 10, 12, 10)
+                          : const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                      itemCount: visible.length,
+                      separatorBuilder: (_, _) =>
+                          widget.vertical ? const SizedBox(height: 12) : const SizedBox(width: 12),
+                      itemBuilder: (context, i) {
+                        final e = visible[i];
+                        return Align(
+                          alignment: Alignment.topLeft,
+                          child: CodeCard(
+                            entry: e,
+                            now: nows[e.id],
+                            selected: e.id == sel,
+                            masked: k.masking,
+                            brokenText: k.codes.storage.available
+                                ? 'Needs re-import'
+                                : (k.codes.storage.locked ? 'Keyring locked' : 'No keyring'),
+                            status: k.statusOf(e.id),
+                            onTap: () => k.select(e.id),
+                            onNext: e.id == sel ? k.hotpNext : null,
+                            wide: widget.vertical,
+                          ),
+                        );
+                      },
+                    ),
                   ),
           ),
         ]);
