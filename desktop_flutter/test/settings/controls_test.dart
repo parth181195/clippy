@@ -146,4 +146,67 @@ void main() {
     expect(find.text('Press keys…'), findsNothing);
     expect(got, ['']);
   }, variant: linux);
+
+  // A real click has frames between press and release; t.tap has none. A
+  // control that isn't focused yet takes focus on the press and draws its
+  // ring: that frame must not rebuild what the release lands on (the owner,
+  // 2026-11-12: "click twice to select layout").
+  Future<void> click(WidgetTester t, Finder f) async {
+    final g = await t.startGesture(t.getCenter(f), kind: PointerDeviceKind.mouse);
+    await t.pump(const Duration(milliseconds: 16));
+    await t.pump(const Duration(milliseconds: 16));
+    await g.up();
+    await t.pump();
+  }
+
+  group('one click, not yet focused', () {
+    testWidgets('the layout picker picks', (t) async {
+      var v = 'cards';
+      await pump(t, StatefulBuilder(builder: (context, set) => LayoutPicker(value: v, onChanged: (n) => set(() => v = n))));
+      await click(t, find.byKey(const ValueKey('layout-thumb-mosaic')));
+      expect(v, 'mosaic');
+    }, variant: linux);
+
+    testWidgets('a segmented choice picks', (t) async {
+      var v = 'b';
+      await pump(t, StatefulBuilder(
+          builder: (context, set) => SettingsSegmented<String>(
+              options: const [('a', 'Auto'), ('b', 'Dark'), ('c', 'Light')], value: v, onChanged: (n) => set(() => v = n))));
+      await click(t, find.text('Light'));
+      expect(v, 'c');
+    }, variant: linux);
+
+    testWidgets('an accent swatch picks', (t) async {
+      var v = '#111111';
+      await pump(t, StatefulBuilder(
+          builder: (context, set) => AccentSwatches(
+              presets: const [(name: 'One', hex: '#111111'), (name: 'Two', hex: '#222222')],
+              value: v,
+              onChanged: (n) => set(() => v = n))));
+      await click(t, find.byKey(const ValueKey('accent-Two')));
+      expect(v, '#222222');
+    }, variant: linux);
+
+    testWidgets('the stepper steps', (t) async {
+      var v = 500;
+      await pump(t, StatefulBuilder(
+          builder: (context, set) =>
+              SettingsStepper(value: v, steps: historySteps, onChanged: (n) => set(() => v = n))));
+      await click(t, find.byKey(const ValueKey('step-up')));
+      expect(v, 1000);
+    }, variant: linux);
+
+    testWidgets("a shortcut field's Clear clears and Change captures", (t) async {
+      final got = <String>[];
+      await pump(t, ShortcutField(chord: 'Ctrl+Alt+V', onChanged: got.add, optional: true));
+      await click(t, find.text('Clear'));
+      expect(got, ['']);
+    }, variant: linux);
+
+    testWidgets("a shortcut field's Change captures on the first click", (t) async {
+      await pump(t, ShortcutField(chord: 'Ctrl+Alt+V', onChanged: (_) {}, optional: true));
+      await click(t, find.text('Change'));
+      expect(find.text('Press keys…'), findsOneWidget);
+    }, variant: linux);
+  });
 }

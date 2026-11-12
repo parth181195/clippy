@@ -61,9 +61,12 @@ class _ControlState extends State<_Control> {
 
 bool _down(KeyEvent e) => e is KeyDownEvent || e is KeyRepeatEvent;
 
-BoxDecoration? _ring(ClippyColors c, bool focused, {double radius = 4}) => focused
-    ? BoxDecoration(borderRadius: BorderRadius.circular(radius), border: Border.all(color: c.sel))
-    : null;
+/// The focus ring. Always a decoration, with no border while unfocused: a
+/// Container that gains a foregroundDecoration wraps its child in a new
+/// DecoratedBox, which rebuilds everything under it. The press that focuses a
+/// control would then lose its tap (the owner had to click twice).
+BoxDecoration _ring(ClippyColors c, bool focused, {double radius = 4}) =>
+    BoxDecoration(borderRadius: BorderRadius.circular(radius), border: focused ? Border.all(color: c.sel) : null);
 
 /// On or off: a 28 × 16 track, `ink(.16)` off and `pri` on, a 12 px knob.
 class SettingsToggle extends StatelessWidget {
