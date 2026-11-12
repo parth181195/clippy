@@ -209,6 +209,37 @@ void main() {
     await t.pump(const Duration(seconds: 1));
   }, variant: linux);
 
+  testWidgets('the strip stays where you scrolled it while the codes tick; arrows still bring the selection in',
+      (t) async {
+    for (var i = 0; i < 20; i++) {
+      add('Issuer $i');
+    }
+    model.setTab(PanelTab.codes);
+    await pump(t);
+    final list = find.ancestor(of: find.byType(CodeCard).first, matching: find.byType(Scrollable)).first;
+    double at() => t.state<ScrollableState>(list).position.pixels;
+    // The first code is selected; wheel away from it, then let it tick.
+    t.binding.handlePointerEvent(PointerScrollEvent(position: t.getCenter(find.byType(CodeCard).first),
+        scrollDelta: const Offset(0, 300)));
+    await t.pump();
+    expect(at(), 600);
+    for (var s = 0; s < 3; s++) {
+      await t.pump(const Duration(seconds: 1));
+    }
+    expect(at(), 600, reason: 'the second tick pulled the strip back to the selected code');
+    // Clicking a code doesn't move the strip either, if it's in view.
+    await t.tap(find.widgetWithText(CodeCard, 'Issuer 4'));
+    expect(k.selected?.issuer, 'Issuer 4');
+    await t.pump(const Duration(seconds: 1));
+    expect(at(), 600);
+    // Moving the selection off the left edge brings it back into view.
+    k.select(k.visible.first.id);
+    await t.pump();
+    await t.pump();
+    expect(at(), 0);
+    await t.pump(const Duration(seconds: 1));
+  }, variant: linux);
+
   testWidgets('on the Codes tab the search box says it searches codes', (t) async {
     add('Acme');
     model.setTab(PanelTab.codes);

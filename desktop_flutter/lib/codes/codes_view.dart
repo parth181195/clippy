@@ -27,6 +27,12 @@ class _CodesViewState extends State<CodesView> {
   Timer? _tick;
   final _scroll = ScrollController();
 
+  /// The code last scrolled into view. The strip rebuilds every second, and
+  /// one code is always selected, so revealing on every build pulled the
+  /// strip back from wherever the wheel had taken it; like the clips strip,
+  /// it moves only when the selection does.
+  int? _revealed;
+
   CodesController get k => widget.controller;
 
   @override
@@ -54,6 +60,7 @@ class _CodesViewState extends State<CodesView> {
   void _reveal(List<CodeEntry> v, int? id) {
     final i = v.indexWhere((e) => e.id == id);
     if (i < 0 || !_scroll.hasClients) return;
+    _revealed = id;
     final p = _scroll.position;
     final extent = widget.vertical ? codeRowHeight : codeCardWidth;
     final left = i * (extent + 12), right = left + extent + 32;
@@ -74,9 +81,11 @@ class _CodesViewState extends State<CodesView> {
       builder: (context, _) {
         final visible = k.visible;
         final sel = k.selected?.id;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _reveal(visible, sel);
-        });
+        if (sel != _revealed) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _reveal(visible, sel);
+          });
+        }
         final nows = {for (final n in k.codes.now(k.nowMs())) n.id: n};
         final sharing = [
           const StateDot(DotState.warn),
