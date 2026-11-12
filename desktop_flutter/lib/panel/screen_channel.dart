@@ -25,6 +25,11 @@ class ScreenChannel {
     return (all: all, primary: primary ?? (all.isEmpty ? const ScreenDisplay('none', Rect.zero) : all.first));
   }
 
+  /// Shows the window in front with focus, stamped with the X server's time
+  /// now: GTK's own stamp (the last key the panel got) loses to an X11 app
+  /// typed in since, and mutter then maps the panel behind it, unfocused.
+  Future<void> activate() => _channel.invokeMethod<void>('activate');
+
   Future<Offset?> cursor() async {
     final p = await _channel.invokeMapMethod<String, Object?>('cursor');
     if (p == null) return null;

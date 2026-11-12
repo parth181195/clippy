@@ -93,7 +93,7 @@ static void my_application_activate(GApplication* application) {
   FlBinaryMessenger* messenger = fl_engine_get_binary_messenger(fl_view_get_engine(view));
   clipboard_channel_register(messenger);
   shot_channel_register(messenger);
-  screen_channel_register(messenger);
+  screen_channel_register(messenger, window);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }

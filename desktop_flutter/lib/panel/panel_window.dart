@@ -100,7 +100,7 @@ class PanelWindow with WindowListener implements EditorWindow {
   Future<void> show({Duration shellTimeout = const Duration(milliseconds: 150)}) => _serial(() async {
         // While editing, the panel's chord and Show bring the editor forward;
         // nothing drops the marks (plan 6 Call 3, Review Focus 2).
-        if (_editing) return windowManager.focus();
+        if (_editing) return _screen.activate();
         final screens = await _screen.displays();
         final shellMonitor = await _shell.pointerMonitor(timeout: shellTimeout);
         final cursor = shellMonitor == null ? await _screen.cursor() : null;
@@ -111,8 +111,7 @@ class PanelWindow with WindowListener implements EditorWindow {
         await _memory.restore(b.size);
         if (await windowManager.isMinimized()) await windowManager.restore();
         await windowManager.setBounds(b);
-        await windowManager.show();
-        await windowManager.focus();
+        await _screen.activate(); // shown in front with focus (tool/it/focus.sh)
         // The WM may move a window when it maps it; anchor it again.
         await windowManager.setBounds(b);
         _mode.value = WindowMode.panel;
@@ -174,15 +173,14 @@ class PanelWindow with WindowListener implements EditorWindow {
         await windowManager.setTitle('Clippy screenshot');
         if (await windowManager.isMinimized()) await windowManager.restore();
         await windowManager.setBounds(window);
-        await windowManager.show();
-        await windowManager.focus();
+        await _screen.activate();
         await windowManager.setBounds(window);
         logLine('[shot] editor ${window.width.round()}x${window.height.round()}');
       });
 
   @override
   Future<void> focusEditor() async {
-    if (_editing) await windowManager.focus();
+    if (_editing) await _screen.activate();
   }
 
   /// The panel's hide recipe, then hidden (spec §5.5 rule 7).
