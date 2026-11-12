@@ -211,3 +211,14 @@ Plan 7's Global Constraints apply unchanged, plus:
   - plan 6 Tasks 1 and 8, the shell screenshot route (deferred after 0.5; the owner wants to talk it through first);
   - Windows (0.6);
   - the roadmap's "Not planned for 0.5" ideas.
+
+## After the install: the owner's reports (2026-11-12)
+
+The owner used 0.5.0 and reported these. The 24 h soak was stopped for them (same as before: stop, build, re-soak).
+- **Settings needed two clicks** (7da3472): the layout picker, density, theme, accent and the history stepper. The press that focused a control turned on its ring through `Container.foregroundDecoration`, and the new `DecoratedBox` rebuilt the control mid-click, so the tap was lost. The ring is now always a decoration. The tests click with frames between press and release; `t.tap` has none, which is why the old ones passed.
+- **No wheel scrolling on the Codes tab** (5430724): Flutter doesn't turn a vertical wheel sideways. The codes strip, and the strip forms of pairing, adding a code and colour detail, now do, through `lib/ui/sideways.dart`.
+- **Found while rendering Codes in the strip** (76d7349): Import's Open ran the full width (`PrimaryBtn` grew wherever it could; now as wide as its label, and every shot was compared before and after), and the Codes tab's search said "Search clips…".
+- **The panel opened behind other windows** (56f6d05). After the panel had a key and the person typed in another X11 app, mutter's focus-stealing prevention mapped it behind, unfocused. The runner's `activate` now uses the X server's time. `tool/it/focus.sh` is new: rounds 2–3 against X11 failed before, all six pass now.
+- **The `.deb`** was rebuilt with these, sha256 `ad530e8c…`; `check-deb.sh` passes. It's still version 0.5.0, so it installs with `apt install --reinstall`. The extension is unchanged.
+- **Open:** the owner's other Codes issues (not described yet); two design calls (Paste and Copy inside the selected code card; the Manage list's heavy selected row); the 24 h soak on the final build.
+
