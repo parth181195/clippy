@@ -156,7 +156,7 @@ class _CodesViewState extends State<CodesView> {
                                 ? 'Needs re-import'
                                 : (k.codes.storage.locked ? 'Keyring locked' : 'No keyring'),
                             status: k.statusOf(e.id),
-                            onTap: () => k.select(e.id),
+                            onTap: () => k.click(e.id),
                             onNext: e.id == sel ? k.hotpNext : null,
                             wide: widget.vertical,
                           ),

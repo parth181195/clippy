@@ -11,6 +11,7 @@ import 'package:clippy_desktop/data/settings.dart';
 import 'package:clippy_desktop/panel/panel_model.dart';
 import 'package:clippy_desktop/panel/panel_view.dart';
 import 'package:clippy_desktop/paste/paste_service.dart';
+import 'package:clippy_desktop/ui/primitives.dart';
 import 'package:clippy_desktop/ui/tokens.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -128,6 +129,29 @@ void main() {
     await t.pump(const Duration(seconds: 31));
   }, variant: linux);
 
+  testWidgets('a click pastes the code, as Enter does: no Enter after the click (owner, 2026-11-13)', (t) async {
+    add('Beta');
+    add('Acme', kind: OtpKind.hotp, digits: 6, s: 'GEZDGNBVGY3TQOJQ');
+    model.setTab(PanelTab.codes);
+    await pump(t);
+    await t.tap(find.widgetWithText(CodeCard, 'Acme'), kind: PointerDeviceKind.mouse);
+    await t.pump();
+    expect(k.selected?.issuer, 'Acme');
+    expect(pasted, [(codes.codeFor(k.selected!.id, clock), PasteMode.normal)]);
+    expect(find.text('Pasted into Firefox · not saved to history'), findsOneWidget);
+    // The HOTP card's own Next button advances it and pastes nothing.
+    await t.tap(find.widgetWithText(TextBtn, 'Next'), kind: PointerDeviceKind.mouse);
+    await t.pump();
+    expect(find.text('counter #1'), findsOneWidget);
+    expect(pasted, hasLength(1));
+    // Another card: that one's code.
+    await t.tap(find.widgetWithText(CodeCard, 'Beta'), kind: PointerDeviceKind.mouse);
+    await t.pump();
+    expect(pasted.last, ('94287082', PasteMode.normal));
+    expect(db.queryClips(const ClipQuery()), isEmpty);
+    await t.pump(const Duration(seconds: 31));
+  }, variant: linux);
+
   testWidgets('Ctrl Shift P pins; Ctrl N advances an HOTP (P09-11, P09-12)', (t) async {
     add('Beta');
     add('Acme', kind: OtpKind.hotp, digits: 6, s: 'GEZDGNBVGY3TQOJQ');
@@ -227,7 +251,7 @@ void main() {
       await t.pump(const Duration(seconds: 1));
     }
     expect(at(), 600, reason: 'the second tick pulled the strip back to the selected code');
-    // Clicking a code doesn't move the strip either, if it's in view.
+    // Clicking a code (which pastes it) doesn't move the strip either, if it's in view.
     await t.tap(find.widgetWithText(CodeCard, 'Issuer 4'));
     expect(k.selected?.issuer, 'Issuer 4');
     await t.pump(const Duration(seconds: 1));
@@ -237,7 +261,7 @@ void main() {
     await t.pump();
     await t.pump();
     expect(at(), 0);
-    await t.pump(const Duration(seconds: 1));
+    await t.pump(const Duration(seconds: 31)); // the click's clipboard clear
   }, variant: linux);
 
   testWidgets('on the Codes tab the search box says it searches codes', (t) async {

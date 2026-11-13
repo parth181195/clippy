@@ -124,6 +124,14 @@ class CodesController extends ChangeNotifier {
     codes.armClearAfterPaste(code);
   }
 
+  /// A click on a card: that code, pasted as Enter pastes it (onto the
+  /// clipboard and into the app below), with no Enter after it (owner,
+  /// 2026-11-13). The card's own buttons (HOTP's Next) don't get here.
+  void click(int id) {
+    select(id);
+    paste(PasteMode.normal);
+  }
+
   /// Ctrl C (P09-07).
   Future<void> copy() async {
     final c = selected;
