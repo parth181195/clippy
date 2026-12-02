@@ -4,6 +4,8 @@
 //! `panel_model.dart`, `panel_view.dart`, `header.dart`, `footer.dart`, `strip.dart`,
 //! `empty_state.dart`, `incognito_banner.dart` and `keymap.dart`.
 
+mod codes_import;
+mod codes_manage;
 mod codes_tab;
 mod overlays;
 mod settings;
@@ -809,7 +811,12 @@ impl Panel {
             return;
         }
         if matches!(self.view, View::CodesAdd | View::CodesImport | View::CodesManage) {
-            if self.codes_screen_key(ev, window, cx) {
+            let handled = match self.view {
+                View::CodesImport => self.import_key(ev, window, cx),
+                View::CodesManage => self.manage_key(ev, window, cx),
+                _ => self.codes_screen_key(ev, window, cx),
+            };
+            if handled {
                 cx.stop_propagation();
                 window.prevent_default();
             }
@@ -1599,8 +1606,8 @@ impl Render for Panel {
             View::List => self.render_strip(window, cx),
             View::Settings => div().into_any_element(),
             View::CodesAdd => self.render_add_code(window, cx),
-            View::CodesImport => self.render_placeholder("Import codes", cx),
-            View::CodesManage => self.render_placeholder("Manage codes", cx),
+            View::CodesImport => self.render_import(window, cx),
+            View::CodesManage => self.render_manage(window, cx),
             View::Edit => self.render_edit(window, cx),
             View::Colour => self.render_colour(cx),
             View::Pair => self.render_placeholder("Pair a phone", cx),

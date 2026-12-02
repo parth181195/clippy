@@ -3,6 +3,7 @@
 pub mod codes;
 pub mod db;
 pub mod detect;
+pub mod ente;
 pub mod incognito;
 pub mod model;
 pub mod otp;

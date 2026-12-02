@@ -21,7 +21,7 @@ pub const CARD_H: f32 = 232.0;
 const TILES: [u32; 8] = [0x3B6FD8, 0x7A3B7E, 0x55557A, 0x8A4FD8, 0x2E9C82, 0x4F7EB0, 0xB0644F, 0x4F9EB0];
 
 /// An issuer's monogram colour, from its name.
-fn issuer_colour(issuer: &str) -> Rgba {
+pub(super) fn issuer_colour(issuer: &str) -> Rgba {
     let mut h: u32 = 0;
     for ch in issuer.to_lowercase().chars() {
         // Dart's runes are code points; its & 0x7fffffff keeps h positive.
@@ -45,6 +45,8 @@ pub(super) struct CodesUi {
     add: Option<AddForm>,
     /// Esc from Add, Import or Manage goes back to Settings (opened there).
     pub(super) from_settings: bool,
+    pub(super) import: super::codes_import::ImportUi,
+    pub(super) manage: super::codes_manage::ManageUi,
 }
 
 #[derive(Default)]
@@ -176,6 +178,8 @@ impl Panel {
         self.overlay = None;
         self.codes_ui.from_settings = from_settings;
         self.codes_ui.add = None;
+        self.codes_ui.import = Default::default();
+        self.codes_ui.manage = Default::default();
         self.view = view;
         window.focus(&self.focus, cx);
         cx.notify();
