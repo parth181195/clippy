@@ -177,6 +177,8 @@ pub fn state_dot(state: Dot, cx: &App) -> Div {
 pub fn popover(cx: &App) -> Div {
     let t = theme(cx);
     div()
+        // Presses and the wheel stop here: the backdrop behind would close it first.
+        .occlude()
         .p(px(4.0))
         .rounded(px(8.0))
         .bg(t.pop)
