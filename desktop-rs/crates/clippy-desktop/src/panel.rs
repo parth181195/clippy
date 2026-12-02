@@ -1,0 +1,1430 @@
+//! The panel, v2: header (search with tokens, All / Favourites / Codes, incognito, settings), the
+//! Cards strip with the stage, the footer (sync caption, the selected clip's actions), the
+//! multi-select footer, the incognito banner, empty states and toasts. Port of 0.5's
+//! `panel_model.dart`, `panel_view.dart`, `header.dart`, `footer.dart`, `strip.dart`,
+//! `empty_state.dart`, `incognito_banner.dart` and `keymap.dart`.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use clippy_core::db::Db;
+use clippy_core::incognito::Incognito;
+use clippy_core::model::{ClipCounts, ClipDto, ContentType, DateToken, ListClipsArgs, now_ms};
+use clippy_core::pipeline::{self, ClipboardEvent};
+use clippy_core::secret::is_masked_clip;
+use clippy_core::settings::Settings;
+use clippy_platform::WatchControl;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::prelude::*;
+use gpui_kit::{
+    AnyElement, App, ClickEvent, Context, Entity, FocusHandle, Focusable, Image, ImageFormat, KeyDownEvent,
+    ModifiersChangedEvent, ScrollHandle, ScrollWheelEvent, Window, div, point, px,
+};
+
+use crate::card::{
+    self, BodyInput, CARD_HEIGHT, BAND_HEIGHT, Density, LoadedImage, band, body, card_shell, chosen_ring, hover_bar_shell,
+    order_badge,
+};
+use crate::stage::{StageInput, secondary_for, stage, stage_btn, stage_width};
+use crate::strip::{CARD_GAP, STRIP_PAD, StripLayout};
+use crate::theme::{Theme, alpha};
+use crate::ui::{
+    Dot, SANS, W4, W5, W6, glyph, icon_btn, key_hint, primary_btn, sans, state_dot, text_btn, theme, toast_view,
+};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tab {
+    All,
+    Favourites,
+    Codes,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum View {
+    List,
+    Settings,
+    Edit,
+    Colour,
+    Pair,
+}
+
+struct Toast {
+    id: u64,
+    text: String,
+    warn: bool,
+}
+
+/// A type's name in a token and the type menu.
+fn type_name(t: ContentType) -> &'static str {
+    match t {
+        ContentType::Text => "Text",
+        ContentType::Image => "Image",
+        ContentType::Link => "Link",
+        ContentType::Code => "Code",
+        ContentType::Color => "Colour",
+        ContentType::Emoji => "Emoji",
+        ContentType::File => "File",
+    }
+}
+
+fn noun(t: ContentType, n: i64) -> &'static str {
+    let one = n == 1;
+    match t {
+        ContentType::Text => if one { "text clip" } else { "text clips" },
+        ContentType::Image => if one { "image" } else { "images" },
+        ContentType::Link => if one { "link" } else { "links" },
+        ContentType::Code => if one { "code clip" } else { "code clips" },
+        ContentType::Color => if one { "colour" } else { "colours" },
+        ContentType::Emoji => "emoji",
+        ContentType::File => if one { "file" } else { "files" },
+    }
+}
+
+fn plural(t: ContentType) -> String {
+    match t {
+        ContentType::Text => "text clips".into(),
+        ContentType::Code => "code clips".into(),
+        ContentType::Emoji => "emoji".into(),
+        other => format!("{}s", type_name(other).to_lowercase()),
+    }
+}
+
+fn decode(bytes: Vec<u8>) -> Option<LoadedImage> {
+    let (width, height) = clippy_core::db::image_dimensions(&bytes)?;
+    let format = match image::guess_format(&bytes).ok()? {
+        image::ImageFormat::Png => ImageFormat::Png,
+        image::ImageFormat::Jpeg => ImageFormat::Jpeg,
+        image::ImageFormat::Gif => ImageFormat::Gif,
+        image::ImageFormat::WebP => ImageFormat::Webp,
+        image::ImageFormat::Bmp => ImageFormat::Bmp,
+        _ => return None,
+    };
+    Some(LoadedImage { image: Arc::new(Image::from_bytes(format, bytes)), width, height })
+}
+
+pub struct Panel {
+    focus: FocusHandle,
+    search: Entity<InputState>,
+    db: Arc<Mutex<Db>>,
+    pub settings: Settings,
+    query: String,
+    type_token: Option<ContentType>,
+    date_token: Option<DateToken>,
+    date_count: i64,
+    tab: Tab,
+    clips: Vec<ClipDto>,
+    counts: ClipCounts,
+    selected: Option<i64>,
+    /// The multi-selection in the order it was chosen: the numbers on the cards, the paste order.
+    chosen: Vec<i64>,
+    anchor: Option<i64>,
+    view: View,
+    revealed: HashSet<i64>,
+    secret_cache: HashMap<i64, bool>,
+    incognito: Incognito,
+    toast: Option<Toast>,
+    next_toast: u64,
+    scroll: ScrollHandle,
+    revealed_for: Option<i64>,
+    thumbnails: HashMap<i64, Option<LoadedImage>>,
+    favicons: HashMap<i64, Option<LoadedImage>>,
+    /// Alt pressed with nothing after it toggles Favourites.
+    alt_alone: bool,
+    /// The panel had focus since it was last shown.
+    was_active: bool,
+    pub hwnd: isize,
+    pub previous_window: isize,
+    control: WatchControl,
+    now: i64,
+}
+
+impl Panel {
+    pub fn new(db: Arc<Mutex<Db>>, settings: Settings, control: WatchControl, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let search = cx.new(|cx| InputState::new(window, cx));
+        cx.subscribe_in(&search, window, |this: &mut Panel, state, ev: &InputEvent, _window, cx| {
+            if let InputEvent::Change = ev {
+                let q = state.read(cx).value().to_string();
+                if q != this.query {
+                    this.query = q;
+                    this.refresh(cx);
+                }
+            }
+        })
+        .detach();
+        let incognito = Incognito::new(settings.incognito_auto_disable_secs);
+        let mut panel = Panel {
+            focus: cx.focus_handle(),
+            search,
+            db,
+            settings,
+            query: String::new(),
+            type_token: None,
+            date_token: None,
+            date_count: 0,
+            tab: Tab::All,
+            clips: Vec::new(),
+            counts: ClipCounts::default(),
+            selected: None,
+            chosen: Vec::new(),
+            anchor: None,
+            view: View::List,
+            revealed: HashSet::new(),
+            secret_cache: HashMap::new(),
+            incognito,
+            toast: None,
+            next_toast: 0,
+            scroll: ScrollHandle::new(),
+            revealed_for: None,
+            thumbnails: HashMap::new(),
+            favicons: HashMap::new(),
+            alt_alone: false,
+            was_active: false,
+            hwnd: 0,
+            previous_window: 0,
+            control,
+            now: now_ms(),
+        };
+        panel.refresh(cx);
+        panel.sync_placeholder(window, cx);
+        // Clicking another app hides the panel; only once it has had focus, so a show that
+        // Windows didn't let take the foreground doesn't hide again at once.
+        cx.observe_window_activation(window, |this: &mut Panel, window, cx| {
+            if window.is_window_active() {
+                this.was_active = true;
+            } else if this.was_active && std::env::var_os("CLIPPY_DEV_KEEP_OPEN").is_none() {
+                this.was_active = false;
+                this.hide(false, cx);
+            }
+        })
+        .detach();
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                let Ok(()) = this.update(cx, |p, cx| p.tick(cx)) else { break };
+            }
+        })
+        .detach();
+        panel
+    }
+
+    fn tick(&mut self, cx: &mut Context<Self>) {
+        let now = now_ms();
+        let resumed = self.incognito.tick(now);
+        let minute = now / 60_000 != self.now / 60_000;
+        self.now = now;
+        if resumed || self.incognito.is_active() || minute {
+            cx.notify();
+        }
+    }
+
+    // ── Data (panel_model.dart) ──
+
+    fn args(&self) -> ListClipsArgs {
+        ListClipsArgs {
+            search: Some(self.query.clone()).filter(|q| !q.is_empty()),
+            content_type: self.type_token,
+            favorites_only: self.tab == Tab::Favourites,
+            date: self.date_token,
+            previews: self.settings.link_previews_enabled,
+            now: Some(now_ms()),
+            limit: None,
+        }
+    }
+
+    /// Lists again. The selection stays on its clip while it's listed, else moves to the first.
+    pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        let args = self.args();
+        {
+            let db = self.db.lock().unwrap();
+            self.clips = db.list_clips(&args).unwrap_or_default();
+            self.counts = db.counts().unwrap_or_default();
+            self.date_count = if self.date_token.is_some() {
+                db.count_clips(&ListClipsArgs { search: None, favorites_only: false, previews: false, ..args })
+                    .unwrap_or(0)
+            } else {
+                0
+            };
+        }
+        if self.secret_cache.len() > self.clips.len() * 2 {
+            self.secret_cache.clear();
+        }
+        if !self.selected.is_some_and(|id| self.clips.iter().any(|c| c.id == id)) {
+            self.selected = self.clips.first().map(|c| c.id);
+        }
+        cx.notify();
+    }
+
+    fn token_count(&self) -> i64 {
+        if self.date_token.is_some() {
+            self.date_count
+        } else if let Some(t) = self.type_token {
+            self.counts.of(t)
+        } else {
+            self.counts.all
+        }
+    }
+
+    /// The search placeholder carries the count.
+    fn placeholder(&self) -> String {
+        match self.tab {
+            Tab::Favourites => return "Search favourites…".into(),
+            Tab::Codes => return "Search codes…".into(),
+            Tab::All => {}
+        }
+        let n = self.token_count();
+        if let Some(t) = self.type_token {
+            return format!("Search {n} {}…", noun(t, n));
+        }
+        if self.date_token.is_none() && n == 0 {
+            return "Search clips…".into();
+        }
+        format!("Search {n} {}…", if n == 1 { "clip" } else { "clips" })
+    }
+
+    fn sync_placeholder(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let p = self.placeholder();
+        self.search.update(cx, |s, cx| s.set_placeholder(p, window, cx));
+    }
+
+    fn index_of(&self, id: i64) -> Option<usize> {
+        self.clips.iter().position(|c| c.id == id)
+    }
+
+    fn selected_clip(&self) -> Option<&ClipDto> {
+        self.selected.and_then(|id| self.index_of(id)).map(|i| &self.clips[i])
+    }
+
+    /// The multi-selection, only clips listed now, in the order chosen.
+    fn chosen(&self) -> Vec<i64> {
+        self.chosen.iter().copied().filter(|id| self.index_of(*id).is_some()).collect()
+    }
+
+    fn multi(&self) -> bool {
+        !self.chosen().is_empty()
+    }
+
+    fn is_secret(&mut self, c: &ClipDto) -> bool {
+        *self.secret_cache.entry(c.id).or_insert_with(|| is_masked_clip(c))
+    }
+
+    fn is_masked(&mut self, c: &ClipDto) -> bool {
+        self.is_secret(c) && !self.revealed.contains(&c.id)
+    }
+
+    fn select(&mut self, id: i64, cx: &mut Context<Self>) {
+        self.selected = Some(id);
+        self.anchor = Some(id);
+        cx.notify();
+    }
+
+    /// Moves the selection, wrapping at both ends.
+    fn move_by(&mut self, delta: isize, cx: &mut Context<Self>) {
+        if self.clips.is_empty() {
+            return;
+        }
+        let n = self.clips.len() as isize;
+        let i = self.selected.and_then(|id| self.index_of(id)).unwrap_or(0) as isize;
+        let id = self.clips[((i + delta) % n + n) as usize % n as usize].id;
+        self.select(id, cx);
+    }
+
+    /// Shift+arrows: the selected clip joins, the selection moves, the one it lands on joins.
+    fn extend(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let Some(i) = self.selected.and_then(|id| self.index_of(id)) else { return };
+        let here = self.clips[i].id;
+        if !self.chosen.contains(&here) {
+            self.chosen.push(here);
+        }
+        let j = (i as isize + delta).clamp(0, self.clips.len() as isize - 1) as usize;
+        let to = self.clips[j].id;
+        self.selected = Some(to);
+        if !self.chosen.contains(&to) {
+            self.chosen.push(to);
+        }
+        cx.notify();
+    }
+
+    fn toggle_chosen(&mut self, id: i64, cx: &mut Context<Self>) {
+        if let Some(p) = self.chosen.iter().position(|&c| c == id) {
+            self.chosen.remove(p);
+        } else {
+            self.chosen.push(id);
+        }
+        self.anchor = Some(id);
+        cx.notify();
+    }
+
+    fn choose_range_to(&mut self, id: i64, cx: &mut Context<Self>) {
+        let Some(to) = self.index_of(id) else { return };
+        let from = self.anchor.or(self.selected).and_then(|a| self.index_of(a)).unwrap_or(to);
+        let (a, b) = if from < to { (from, to) } else { (to, from) };
+        for i in a..=b {
+            let c = self.clips[i].id;
+            if !self.chosen.contains(&c) {
+                self.chosen.push(c);
+            }
+        }
+        cx.notify();
+    }
+
+    fn click_clip(&mut self, id: i64, ctrl: bool, shift: bool, cx: &mut Context<Self>) {
+        if shift {
+            self.choose_range_to(id, cx);
+        } else if ctrl {
+            self.toggle_chosen(id, cx);
+        } else {
+            self.chosen.clear();
+            self.select(id, cx);
+        }
+    }
+
+    fn set_tab(&mut self, t: Tab, window: &mut Window, cx: &mut Context<Self>) {
+        self.tab = t;
+        self.refresh(cx);
+        self.sync_placeholder(window, cx);
+    }
+
+    fn set_type(&mut self, t: Option<ContentType>, window: &mut Window, cx: &mut Context<Self>) {
+        self.type_token = t;
+        self.refresh(cx);
+        self.sync_placeholder(window, cx);
+    }
+
+    fn set_date(&mut self, d: Option<DateToken>, window: &mut Window, cx: &mut Context<Self>) {
+        self.date_token = d;
+        self.refresh(cx);
+        self.sync_placeholder(window, cx);
+    }
+
+    fn set_query(&mut self, q: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let q = q.to_string();
+        self.search.update(cx, |s, cx| s.set_value(q, window, cx));
+    }
+
+    fn toggle_favourite(&mut self, id: i64, cx: &mut Context<Self>) {
+        let _ = self.db.lock().unwrap().toggle_favorite(id);
+        self.refresh(cx);
+    }
+
+    fn toggle_pin(&mut self, id: i64, cx: &mut Context<Self>) {
+        let _ = self.db.lock().unwrap().toggle_pin(id);
+        self.refresh(cx);
+    }
+
+    /// Del; Shift+Del forces. A pinned or favourite clip stays, and the toast says how.
+    fn delete(&mut self, id: i64, force: bool, cx: &mut Context<Self>) {
+        if self.db.lock().unwrap().delete_clip(id, force).is_err() {
+            self.show_toast("Pinned and favourite clips stay. Shift Del deletes it anyway.", true, cx);
+            return;
+        }
+        self.chosen.retain(|&c| c != id);
+        self.thumbnails.remove(&id);
+        self.refresh(cx);
+    }
+
+    fn delete_chosen(&mut self, cx: &mut Context<Self>) {
+        let ids = self.chosen();
+        let mut deleted = 0;
+        for id in &ids {
+            if self.db.lock().unwrap().delete_clip(*id, false).is_ok() {
+                deleted += 1;
+            }
+        }
+        let kept = ids.len() - deleted;
+        self.chosen.clear();
+        self.refresh(cx);
+        if kept > 0 {
+            self.show_toast(&format!("Deleted {deleted} · kept {kept} pinned or favourite"), true, cx);
+        } else {
+            self.show_toast(&format!("Deleted {deleted} {}", if deleted == 1 { "clip" } else { "clips" }), false, cx);
+        }
+    }
+
+    fn merge_chosen(&mut self, cx: &mut Context<Self>) {
+        let ids = self.chosen();
+        let texts = ids.iter().filter(|id| self.clips.iter().any(|c| c.id == **id && c.is_text_shaped())).count();
+        let merged = self.db.lock().unwrap().merge_clips(&ids).ok().flatten();
+        let Some(new_id) = merged else {
+            self.show_toast("Merge needs two or more text clips", true, cx);
+            return;
+        };
+        self.chosen.clear();
+        self.refresh(cx);
+        self.select(new_id, cx);
+        self.show_toast(&format!("Merged {texts} clips into one"), false, cx);
+    }
+
+    fn toggle_reveal(&mut self, id: i64, cx: &mut Context<Self>) {
+        if !self.revealed.remove(&id) {
+            self.revealed.insert(id);
+        }
+        cx.notify();
+    }
+
+    pub fn toggle_incognito(&mut self, cx: &mut Context<Self>) {
+        self.incognito.set_auto_disable_secs(self.settings.incognito_auto_disable_secs);
+        self.incognito.toggle(now_ms());
+        self.now = now_ms();
+        cx.notify();
+    }
+
+    fn show_toast(&mut self, text: &str, warn: bool, cx: &mut Context<Self>) {
+        self.next_toast += 1;
+        let id = self.next_toast;
+        self.toast = Some(Toast { id, text: text.into(), warn });
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(2400)).await;
+            let _ = this.update(cx, |p, cx| {
+                if p.toast.as_ref().is_some_and(|t| t.id == id) {
+                    p.toast = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn later(&mut self, what: &str, cx: &mut Context<Self>) {
+        self.show_toast(&format!("{what} comes in a later step of the port"), false, cx);
+    }
+
+    // ── Capture ──
+
+    pub fn on_clipboard_event(&mut self, ev: ClipboardEvent, focused_app: Option<String>, cx: &mut Context<Self>) {
+        if self.incognito.is_active() {
+            return;
+        }
+        let new = {
+            let db = self.db.lock().unwrap();
+            let excluded = db.excluded_apps().unwrap_or_default();
+            pipeline::handle(&db, &ev, focused_app.as_deref(), &excluded, self.settings.history_size)
+        };
+        if let Ok(Some(clip)) = new {
+            if self.settings.sound_on_copy {
+                #[cfg(windows)]
+                clippy_platform::play_copy_sound();
+            }
+            self.refresh(cx);
+            if self.index_of(clip.id).is_some() {
+                self.selected = Some(clip.id);
+                cx.notify();
+            }
+        }
+    }
+
+    // ── Window ──
+
+    pub fn is_visible(&self) -> bool {
+        #[cfg(windows)]
+        return clippy_platform::is_window_visible(self.hwnd);
+        #[cfg(not(windows))]
+        false
+    }
+
+    pub fn show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(windows)]
+        {
+            let fg = clippy_platform::foreground_window();
+            if fg != self.hwnd {
+                self.previous_window = fg;
+            }
+            clippy_platform::show_panel(self.hwnd, &self.settings.panel_position);
+        }
+        self.now = now_ms();
+        self.refresh(cx);
+        self.sync_placeholder(window, cx);
+        self.search.update(cx, |s, cx| s.focus(window, cx));
+    }
+
+    /// Hides; overlays close and secrets mask again. `restore_focus` hands focus back.
+    pub fn hide(&mut self, restore_focus: bool, cx: &mut Context<Self>) {
+        self.revealed.clear();
+        #[cfg(windows)]
+        clippy_platform::hide_panel(self.hwnd, restore_focus.then_some(self.previous_window));
+        #[cfg(not(windows))]
+        let _ = restore_focus;
+        cx.notify();
+    }
+
+    pub fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_visible() && window.is_window_active() {
+            self.hide(true, cx);
+        } else {
+            self.show(window, cx);
+        }
+    }
+
+    // ── Paste ──
+
+    fn paste_text(&mut self, text: String, cx: &mut Context<Self>) {
+        self.hide(true, cx);
+        let control = self.control.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(80));
+            #[cfg(windows)]
+            {
+                let shift = clippy_platform::should_force_shifted_paste(clippy_platform::focused_app().as_deref());
+                let _ = clippy_platform::paste_text(&text, shift, &control);
+            }
+            #[cfg(not(windows))]
+            let _ = (text, control);
+        });
+    }
+
+    fn paste(&mut self, id: i64, cx: &mut Context<Self>) {
+        let payload = self.db.lock().unwrap().clip_payload(id).ok().flatten();
+        let Some((content, mime)) = payload else { return };
+        if mime.starts_with("text/") {
+            self.paste_text(String::from_utf8_lossy(&content).into_owned(), cx);
+        } else {
+            // Images and files paste once the Windows clipboard writes them (a later step).
+            self.later("Pasting images and files", cx);
+        }
+    }
+
+    pub fn paste_last(&mut self, cx: &mut Context<Self>) {
+        let latest = self.db.lock().unwrap().latest_clip_id().ok().flatten();
+        let Some(id) = latest else { return };
+        let payload = self.db.lock().unwrap().clip_payload(id).ok().flatten();
+        if let Some((content, mime)) = payload
+            && mime.starts_with("text/")
+        {
+            let text = String::from_utf8_lossy(&content).into_owned();
+            let control = self.control.clone();
+            std::thread::spawn(move || {
+                #[cfg(windows)]
+                {
+                    let shift = clippy_platform::should_force_shifted_paste(clippy_platform::focused_app().as_deref());
+                    let _ = clippy_platform::paste_text(&text, shift, &control);
+                }
+                #[cfg(not(windows))]
+                let _ = (text, control);
+            });
+        }
+    }
+
+    fn paste_all(&mut self, cx: &mut Context<Self>) {
+        let ids = self.chosen();
+        let parts = self.db.lock().unwrap().texts_of(&ids).unwrap_or_default();
+        if parts.is_empty() {
+            self.show_toast("Nothing to paste: images and files can't be joined", true, cx);
+            return;
+        }
+        self.chosen.clear();
+        self.paste_text(parts.join("\n"), cx);
+    }
+
+    /// Ctrl Enter: copy only.
+    fn copy_only(&mut self, id: i64, cx: &mut Context<Self>) {
+        let payload = self.db.lock().unwrap().clip_payload(id).ok().flatten();
+        if let Some((content, mime)) = payload
+            && mime.starts_with("text/")
+        {
+            #[cfg(windows)]
+            let _ = clippy_platform::write_text(&String::from_utf8_lossy(&content));
+            #[cfg(not(windows))]
+            let _ = content;
+            self.show_toast("Copied", false, cx);
+        }
+    }
+
+    fn open(&mut self, id: i64, cx: &mut Context<Self>) {
+        let Some(c) = self.clips.iter().find(|c| c.id == id).cloned() else { return };
+        if c.content_type == ContentType::Link {
+            let url = c.preview.trim().to_string();
+            let lower = url.to_ascii_lowercase();
+            if lower.starts_with("http://") || lower.starts_with("https://") {
+                cx.open_url(&url);
+                self.hide(false, cx);
+            } else {
+                self.show_toast("Not a web link", true, cx);
+            }
+        } else {
+            self.later("Opening images and files", cx);
+        }
+    }
+
+    fn start_edit(&mut self, id: i64, cx: &mut Context<Self>) {
+        let Some(c) = self.clips.iter().find(|c| c.id == id).cloned() else { return };
+        if c.content_type == ContentType::Color {
+            return self.later("Colour detail", cx);
+        }
+        if self.is_masked(&c) {
+            return self.show_toast("Reveal it first with Ctrl U", true, cx);
+        }
+        if matches!(c.content_type, ContentType::Image | ContentType::File) {
+            let name = if c.content_type == ContentType::Image { "image" } else { "file" };
+            return self.show_toast(&format!("Edit isn't available for {name} clips"), true, cx);
+        }
+        self.later("The editor", cx);
+    }
+
+    // ── Keys (keymap.dart): typing always searches; these act on the list ──
+
+    fn on_modifiers(&mut self, ev: &ModifiersChangedEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let m = ev.modifiers;
+        let only_alt = m.alt && !m.control && !m.shift && !m.platform;
+        if only_alt {
+            self.alt_alone = true;
+        } else if !m.alt && self.alt_alone {
+            self.alt_alone = false;
+            let next = match self.tab {
+                Tab::All => Tab::Favourites,
+                Tab::Favourites => Tab::All,
+                Tab::Codes => Tab::All,
+            };
+            self.set_tab(next, window, cx);
+        } else {
+            self.alt_alone = false;
+        }
+    }
+
+    fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.alt_alone = false;
+        let ks = &ev.keystroke;
+        let m = ks.modifiers;
+        let key = ks.key.as_str();
+        let (ctrl, shift) = (m.control, m.shift);
+        let target = self.selected_clip().cloned();
+        let mut handled = true;
+        match key {
+            "escape" => {
+                if self.view != View::List {
+                    self.view = View::List;
+                    cx.notify();
+                } else if self.multi() {
+                    self.chosen.clear();
+                    cx.notify();
+                } else if !self.query.is_empty() || self.type_token.is_some() || self.date_token.is_some() {
+                    self.type_token = None;
+                    self.date_token = None;
+                    self.set_query("", window, cx);
+                    self.refresh(cx);
+                    self.sync_placeholder(window, cx);
+                } else if self.tab == Tab::Codes {
+                    self.set_tab(Tab::All, window, cx);
+                } else {
+                    self.hide(true, cx);
+                }
+            }
+            _ if self.view != View::List => handled = false,
+            "left" | "up" if shift && !ctrl => self.extend(-1, cx),
+            "right" | "down" if shift && !ctrl => self.extend(1, cx),
+            "left" | "up" if !ctrl => self.move_by(-1, cx),
+            "right" | "down" if !ctrl => self.move_by(1, cx),
+            "enter" if ev.is_held => {}
+            "enter" if ctrl => {
+                if let Some(c) = target {
+                    self.copy_only(c.id, cx);
+                }
+            }
+            "enter" => {
+                if self.multi() {
+                    self.paste_all(cx);
+                } else if let Some(c) = target
+                    && !(shift && !c.is_text_shaped())
+                {
+                    self.paste(c.id, cx);
+                }
+            }
+            k if ctrl && !shift && k.len() == 1 && ('1'..='9').contains(&k.chars().next().unwrap()) => {
+                let n = k.parse::<usize>().unwrap();
+                if let Some(c) = self.clips.get(n - 1).cloned() {
+                    self.paste(c.id, cx);
+                }
+            }
+            "s" if ctrl && shift => self.show_toast("No phone paired", true, cx),
+            "s" if ctrl => {
+                if let Some(c) = target {
+                    self.toggle_favourite(c.id, cx);
+                }
+            }
+            "p" if ctrl && shift => {
+                if let Some(c) = target {
+                    self.toggle_pin(c.id, cx);
+                }
+            }
+            "p" if ctrl => self.later("The type menu", cx),
+            "e" if ctrl && !shift => {
+                if let Some(c) = target {
+                    self.start_edit(c.id, cx);
+                }
+            }
+            "o" if ctrl && !shift => {
+                if let Some(c) = target.filter(|c| matches!(c.content_type, ContentType::Link | ContentType::Image | ContentType::File)) {
+                    self.open(c.id, cx);
+                }
+            }
+            "m" if ctrl && self.multi() => self.merge_chosen(cx),
+            "k" if ctrl => self.later("The action palette", cx),
+            "," if ctrl => {
+                self.view = View::Settings;
+                cx.notify();
+            }
+            "u" if ctrl => {
+                if let Some(c) = target
+                    && self.is_secret(&c)
+                {
+                    self.toggle_reveal(c.id, cx);
+                }
+            }
+            "i" if ctrl && shift => self.toggle_incognito(cx),
+            "delete" if self.search.read(cx).cursor() >= self.query.len() => {
+                if self.multi() {
+                    self.delete_chosen(cx);
+                } else if let Some(c) = target {
+                    self.delete(c.id, shift, cx);
+                }
+            }
+            "backspace" if self.query.is_empty() && (self.type_token.is_some() || self.date_token.is_some()) => {
+                if self.date_token.is_some() {
+                    self.set_date(None, window, cx);
+                } else {
+                    self.set_type(None, window, cx);
+                }
+            }
+            "space" if !ctrl && self.query.is_empty() && self.type_token.is_none() && target.as_ref().is_some_and(|c| c.content_type == ContentType::Color) => {
+                self.later("Colour detail", cx)
+            }
+            "space" if ctrl && target.as_ref().is_some_and(|c| c.content_type == ContentType::Color) => self.later("Colour detail", cx),
+            _ if ks.key_char.as_deref() == Some("?") && self.query.is_empty() && self.type_token.is_none() => {
+                self.later("The shortcuts sheet", cx)
+            }
+            _ => handled = false,
+        }
+        if handled {
+            cx.stop_propagation();
+            window.prevent_default();
+        }
+    }
+
+    // ── Rendering ──
+
+    fn render_header(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let t = theme(cx).clone();
+        let _ = window;
+        let token = |label: &str, value: &str, id: &'static str, on_remove: Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>, t: &Theme| {
+            let (fg, t3) = (t.fg, t.ink(t.t3));
+            div()
+                .h(px(28.0))
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(6.0))
+                .pl(px(9.0))
+                .pr(px(6.0))
+                .rounded(px(4.0))
+                .bg(t.ink(0.12))
+                .child(sans(14.0, W4, t3).child(label.to_string()))
+                .child(sans(14.0, W5, fg).child(value.to_string()))
+                .child(
+                    div()
+                        .id(id)
+                        .group(id)
+                        .cursor_pointer()
+                        .on_click(on_remove)
+                        .child(glyph("x", 12.0, t3).group_hover(id, move |s| s.text_color(fg))),
+                )
+        };
+        let mut search_row: Vec<AnyElement> = vec![glyph("search", 20.0, t.ink(t.t3)).into_any_element(), div().w(px(14.0)).into_any_element()];
+        if let Some(tt) = self.type_token {
+            search_row.push(
+                token("type", type_name(tt), "token-type", Box::new(cx.listener(|p, _: &ClickEvent, w, cx| p.set_type(None, w, cx))), &t)
+                    .into_any_element(),
+            );
+            search_row.push(div().w(px(12.0)).into_any_element());
+        }
+        if let Some(d) = self.date_token {
+            search_row.push(
+                token("date", d.label(), "token-date", Box::new(cx.listener(|p, _: &ClickEvent, w, cx| p.set_date(None, w, cx))), &t)
+                    .into_any_element(),
+            );
+            search_row.push(div().w(px(12.0)).into_any_element());
+        }
+        search_row.push(
+            div()
+                .flex_1()
+                .min_w_0()
+                .font_family(SANS)
+                .text_size(px(20.0))
+                .text_color(t.fg)
+                .child(Input::new(&self.search).appearance(false))
+                .into_any_element(),
+        );
+
+        let tab = |label: &'static str, which: Tab, p: &Panel, cx: &mut Context<Self>| {
+            let sel = p.tab == which;
+            let (fg, t2, ring) = (t.fg, t.ink(t.t2), t.ring);
+            div()
+                .id(label)
+                .h(px(56.0))
+                .relative()
+                .flex()
+                .items_center()
+                .cursor_pointer()
+                .on_click(cx.listener(move |p, _: &ClickEvent, w, cx| p.set_tab(which, w, cx)))
+                .child(sans(14.0, if sel { W5 } else { W4 }, if sel { fg } else { t2 }).hover(move |s| s.text_color(fg)).child(label))
+                .when(sel, |d| d.child(div().absolute().left_0().right_0().bottom_0().h(px(2.0)).bg(ring)))
+        };
+        let incognito_el: AnyElement = if self.incognito.is_active() {
+            let warn = t.warn;
+            div()
+                .id("incognito-pill")
+                .h(px(32.0))
+                .px(px(10.0))
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .rounded(px(4.0))
+                .bg(alpha(warn, 0.16))
+                .hover(move |s| s.bg(alpha(warn, 0.24)))
+                .cursor_pointer()
+                .on_click(cx.listener(|p, _: &ClickEvent, _, cx| p.toggle_incognito(cx)))
+                .child(glyph("incog", 16.0, t.warnt))
+                .child(sans(13.0, W4, t.warnt).child("Incognito"))
+                .into_any_element()
+        } else {
+            icon_btn("btn-incognito", "incog", false, 32.0, 32.0, 4.0, 16.0, cx.listener(|p, _: &ClickEvent, _, cx| p.toggle_incognito(cx)), cx)
+                .into_any_element()
+        };
+        let settings_el = icon_btn(
+            "btn-settings",
+            "settings",
+            false,
+            32.0,
+            32.0,
+            4.0,
+            16.0,
+            cx.listener(|p, _: &ClickEvent, _, cx| {
+                p.view = if p.view == View::Settings { View::List } else { View::Settings };
+                cx.notify();
+            }),
+            cx,
+        );
+        div()
+            .h(px(56.0))
+            .flex_none()
+            .flex()
+            .items_center()
+            .pl(px(20.0))
+            .pr(px(12.0))
+            .children(search_row)
+            .child(div().w(px(12.0)))
+            .child(tab("All", Tab::All, self, cx))
+            .child(div().w(px(22.0)))
+            .child(tab("Favourites", Tab::Favourites, self, cx))
+            .child(div().w(px(1.0)).h(px(20.0)).mx(px(18.0)).bg(t.ink(t.hl)))
+            .child(incognito_el)
+            .child(settings_el)
+            .into_any_element()
+    }
+
+    fn render_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let state = self.incognito.state();
+        if !state.on {
+            return None;
+        }
+        let t = theme(cx).clone();
+        let left = state.ends_at.map(|end| ((end - self.now) as f64 / 1000.0).round().max(0.0) as i64);
+        let resume_bg = (t.ink(0.08), t.ink(0.12));
+        Some(
+            div()
+                .h(px(40.0))
+                .flex_none()
+                .flex()
+                .items_center()
+                .px(px(16.0))
+                .border_b_1()
+                .border_color(t.ink(t.hl))
+                .child(state_dot(Dot::Warn, cx))
+                .child(div().w(px(10.0)))
+                .child(sans(13.0, W5, t.warnt).child("Incognito"))
+                .child(div().w(px(10.0)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .child(sans(13.0, W4, t.ink(t.t2)).truncate().child("Clippy isn’t saving or syncing new copies."))
+                        .when_some(left, |d, s| d.child(div().w(px(10.0))).child(sans(13.0, W4, t.ink(t.t3)).child(format!("Resumes in {}:{:02}", s / 60, s % 60)))),
+                )
+                .child(div().w(px(12.0)))
+                .child(
+                    div()
+                        .id("resume-capture")
+                        .h(px(28.0))
+                        .px(px(10.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(6.0))
+                        .rounded(px(4.0))
+                        .bg(resume_bg.0)
+                        .hover(move |s| s.bg(resume_bg.1))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|p, _: &ClickEvent, _, cx| p.toggle_incognito(cx)))
+                        .child(sans(13.0, W4, t.fg).child("Resume capture"))
+                        .child(sans(12.0, W4, t.ink(t.t3)).child("Ctrl Shift I")),
+                )
+                .into_any_element(),
+        )
+    }
+
+    fn thumbnail(&mut self, c: &ClipDto) -> Option<LoadedImage> {
+        if c.content_type != ContentType::Image {
+            return None;
+        }
+        let db = self.db.clone();
+        self.thumbnails
+            .entry(c.id)
+            .or_insert_with(|| decode(db.lock().unwrap().thumbnail(c.id).ok().flatten()?))
+            .clone()
+    }
+
+    fn favicon(&mut self, c: &ClipDto) -> Option<LoadedImage> {
+        if c.content_type != ContentType::Link || !c.has_favicon {
+            return None;
+        }
+        let db = self.db.clone();
+        self.favicons.entry(c.id).or_insert_with(|| decode(db.lock().unwrap().favicon(c.id).ok().flatten()?)).clone()
+    }
+
+    fn hover_bar(&mut self, c: &ClipDto, cx: &mut Context<Self>) -> AnyElement {
+        let t = theme(cx).clone();
+        let id = c.id;
+        let btn = |name: &str, key: &str, active: bool, f: Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>, cx: &App| {
+            icon_btn(gpui_kit::ElementId::Name(format!("hb-{key}-{id}").into()), name, active, 24.0, 22.0, 3.0, 12.0, move |e, w, a| f(e, w, a), cx)
+                .into_any_element()
+        };
+        let secret = self.is_secret(c);
+        let mut items = Vec::new();
+        if !secret {
+            items.push(btn("phone", "send", false, Box::new(cx.listener(|p, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                p.show_toast("No phone paired", true, cx)
+            })), cx));
+        }
+        items.push(btn("star", "fav", c.is_favorite, Box::new(cx.listener(move |p, _: &ClickEvent, _, cx| {
+            cx.stop_propagation();
+            p.toggle_favourite(id, cx)
+        })), cx));
+        items.push(btn("pin", "pin", c.is_pinned, Box::new(cx.listener(move |p, _: &ClickEvent, _, cx| {
+            cx.stop_propagation();
+            p.toggle_pin(id, cx)
+        })), cx));
+        if matches!(c.content_type, ContentType::Text | ContentType::Code | ContentType::Link) {
+            items.push(btn("edit", "edit", false, Box::new(cx.listener(move |p, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                p.start_edit(id, cx)
+            })), cx));
+        }
+        items.push(btn("trash", "del", false, Box::new(cx.listener(move |p, _: &ClickEvent, _, cx| {
+            cx.stop_propagation();
+            p.delete(id, false, cx)
+        })), cx));
+        hover_bar_shell(&t).children(items).into_any_element()
+    }
+
+    fn render_strip(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let t = theme(cx).clone();
+        let panel_width = f32::from(window.viewport_size().width);
+        let density = Density::parse(&self.settings.density);
+        let multi = self.multi();
+        let stage_index = if multi { None } else { self.selected.and_then(|id| self.index_of(id)) };
+        let paused = self.incognito.is_active();
+        let height = if paused { 232.0 } else { CARD_HEIGHT };
+        let layout = StripLayout::compute(&self.clips, stage_index, panel_width, density);
+        let chosen = self.chosen();
+        let clips = self.clips.clone();
+        let query = self.query.clone();
+        let mut items: Vec<AnyElement> = Vec::with_capacity(clips.len() * 2);
+        for (i, c) in clips.iter().enumerate() {
+            let width = layout.widths[i];
+            let masked = self.is_masked(c);
+            let order = chosen.iter().position(|&x| x == c.id).map(|p| p + 1);
+            let thumb = self.thumbnail(c);
+            let item: AnyElement = if Some(i) == stage_index {
+                let image_size = if c.content_type == ContentType::Image { self.db.lock().unwrap().image_size(c.id) } else { None };
+                let s = StageInput { clip: c, query: &query, height, now: self.now, masked, thumbnail: thumb, image_size };
+                let actions = self.stage_actions(c, cx);
+                let bar = self.hover_bar(c, cx);
+                div()
+                    .relative()
+                    .flex_none()
+                    .group("stage")
+                    .child(stage(&s, width, actions, &t))
+                    .when(t.stagering.a > 0.0, |d| d.child(chosen_ring(t.stagering, 8.0)))
+                    .child(div().absolute().right(px(8.0)).bottom(px(8.0)).invisible().group_hover("stage", |s| s.visible()).child(bar))
+                    .into_any_element()
+            } else {
+                let favicon = self.favicon(c);
+                let b = BodyInput { clip: c, query: &query, height: height - BAND_HEIGHT, emoji_size: 72.0, masked, thumbnail: thumb, favicon };
+                let hint = (i < 9).then_some(i + 1);
+                let group: gpui_kit::SharedString = format!("card-{}", c.id).into();
+                let show_bar = !multi && order.is_none();
+                let bar = if show_bar { Some(self.hover_bar(c, cx)) } else { None };
+                let band_el = band(c, hint, self.now, BAND_HEIGHT, None, &t);
+                div()
+                    .relative()
+                    .flex_none()
+                    .w(px(width))
+                    .h(px(height))
+                    .group(group.clone())
+                    .child(card_shell(c, band_el, body(&b, &t), &t))
+                    .when(order.is_some(), |d| d.child(chosen_ring(t.ring, 8.0)))
+                    .when_some(bar, |d, bar| {
+                        d.child(div().absolute().right(px(8.0)).bottom(px(8.0)).invisible().group_hover(group.clone(), |s| s.visible()).child(bar))
+                    })
+                    .when_some(order, |d, n| d.child(order_badge(n, &t)))
+                    .into_any_element()
+            };
+            let id = c.id;
+            items.push(
+                div()
+                    .id(("clip", id as usize))
+                    .flex_none()
+                    .on_click(cx.listener(move |p, ev: &ClickEvent, _, cx| {
+                        let m = ev.modifiers();
+                        p.click_clip(id, m.control || m.platform, m.shift, cx);
+                    }))
+                    .child(item)
+                    .into_any_element(),
+            );
+            if Some(i) == layout.hairline_after {
+                items.push(div().w(px(1.0)).h(px(height - 56.0)).mx(px(4.0)).my(px(28.0)).flex_none().bg(t.ink(t.hl)).into_any_element());
+            }
+        }
+        // Keep the selection in view, scrolling as little as possible.
+        if self.revealed_for != self.selected
+            && let Some(i) = self.selected.and_then(|id| self.index_of(id))
+        {
+            let offset = -f32::from(self.scroll.offset().x);
+            let to = layout.reveal(i, panel_width, offset);
+            if (to - offset).abs() > 0.5 {
+                self.scroll.set_offset(point(px(-to), px(0.0)));
+            }
+            self.revealed_for = self.selected;
+        }
+        let extent = layout.extent;
+        let offset = -f32::from(self.scroll.offset().x);
+        let max = (extent - panel_width).max(0.0);
+        let thumb_w = (panel_width * 0.24).round();
+        let track = (panel_width - 24.0 - thumb_w).max(0.0);
+        let thumb_el = (max > 0.0).then(|| {
+            div()
+                .absolute()
+                .bottom(px(3.0))
+                .left(px(12.0 + track * (offset / max).clamp(0.0, 1.0)))
+                .w(px(thumb_w))
+                .h(px(3.0))
+                .rounded(px(2.0))
+                .bg(t.ink(0.28))
+        });
+        let scroll = self.scroll.clone();
+        div()
+            .relative()
+            .size_full()
+            .child(
+                div()
+                    .id("strip")
+                    .size_full()
+                    .flex()
+                    .items_start()
+                    .gap(px(CARD_GAP))
+                    .pl(px(STRIP_PAD))
+                    .pr(px(STRIP_PAD))
+                    .pt(px(4.0))
+                    .pb(px(12.0))
+                    .overflow_x_scroll()
+                    .track_scroll(&self.scroll)
+                    // The vertical wheel scrolls sideways at 2×.
+                    .on_scroll_wheel(cx.listener(move |_p, ev: &ScrollWheelEvent, window, cx| {
+                        let d = ev.delta.pixel_delta(window.line_height());
+                        if f32::from(d.x) == 0.0 && f32::from(d.y) != 0.0 {
+                            let cur = scroll.offset();
+                            let next = (f32::from(cur.x) + f32::from(d.y) * 2.0).clamp(-max, 0.0);
+                            scroll.set_offset(point(px(next), cur.y));
+                            cx.notify();
+                        }
+                    }))
+                    .children(items),
+            )
+            .children(thumb_el)
+            .into_any_element()
+    }
+
+    fn stage_actions(&mut self, c: &ClipDto, cx: &mut Context<Self>) -> AnyElement {
+        let t = theme(cx).clone();
+        let id = c.id;
+        let secret = self.is_secret(c);
+        let (label, keys) = if secret {
+            (if self.revealed.contains(&id) { "Hide" } else { "Reveal" }, "Ctrl U")
+        } else {
+            secondary_for(c.content_type)
+        };
+        let ink = t.stagefg;
+        let hover = alpha(ink, 0.06);
+        let ctype = c.content_type;
+        let paste = primary_btn(
+            ("stage-paste", id as usize),
+            "Paste",
+            "↵",
+            30.0,
+            Some((t.stagebtn, t.stagebtnfg)),
+            cx.listener(move |p, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                p.paste(id, cx)
+            }),
+            cx,
+        );
+        let secondary = div()
+            .id(("stage-secondary", id as usize))
+            .cursor_pointer()
+            .rounded(px(4.0))
+            .hover(move |s| s.bg(hover))
+            .on_click(cx.listener(move |p, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                if secret {
+                    return p.toggle_reveal(id, cx);
+                }
+                match ctype {
+                    ContentType::Link | ContentType::Image | ContentType::File => p.open(id, cx),
+                    ContentType::Text | ContentType::Code => p.start_edit(id, cx),
+                    ContentType::Color => p.later("Colour detail", cx),
+                    ContentType::Emoji => p.copy_only(id, cx),
+                }
+            }))
+            .child(stage_btn(label, keys, &t));
+        let big = matches!(c.content_type, ContentType::Image | ContentType::File);
+        let send = (!secret).then(|| {
+            div()
+                .id(("stage-send", id as usize))
+                .cursor_pointer()
+                .rounded(px(4.0))
+                .hover(move |s| s.bg(hover))
+                .on_click(cx.listener(|p, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    p.show_toast("No phone paired", true, cx)
+                }))
+                .child(stage_btn(if big { "Send to phone · up to 10 MB" } else { "Send to phone" }, "Ctrl Shift S", &t))
+        });
+        // Paste keeps its width; the secondary and Send share what's left (2:3) and truncate.
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(4.0))
+            .min_w_0()
+            .overflow_hidden()
+            .child(paste)
+            .child(secondary.flex_shrink(2.0).min_w_0())
+            .children(send.map(|s| s.flex_shrink(3.0).min_w_0()))
+            .into_any_element()
+    }
+
+    fn render_empty(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let t = theme(cx).clone();
+        let (title, text, button): (String, String, Option<(&str, &str, u8)>) = if !self.query.is_empty() {
+            let body = match (self.type_token, self.date_token) {
+                (None, None) => "Try a shorter word.".to_string(),
+                (Some(tt), None) => format!("Try a shorter word, or remove the {} filter.", type_name(tt)),
+                (None, Some(_)) => "Try a shorter word, or remove the date filter.".into(),
+                _ => "Try a shorter word, or remove a filter.".into(),
+            };
+            (format!("No matches for “{}”", self.query), body, Some(("Clear search", "Esc", 0)))
+        } else if self.tab == Tab::Favourites {
+            ("No favourites yet".into(), "Select a clip and press Ctrl S to keep it here.".into(), Some(("Show all clips", "Alt", 1)))
+        } else if let Some(d) = self.date_token {
+            let when = match d {
+                DateToken::Today => "from today",
+                DateToken::Yesterday => "from yesterday",
+                DateToken::Week => "in the last 7 days",
+                DateToken::Month => "in the last 30 days",
+            };
+            let what = self.type_token.map_or("Nothing".to_string(), |tt| format!("No {}", plural(tt)));
+            (format!("{what} {when}"), "Try a longer stretch of time, or remove the date filter.".into(), Some(("Remove the date filter", "Backspace", 2)))
+        } else if let Some(tt) = self.type_token {
+            (format!("No {} yet", plural(tt)), "Copy one and it appears here.".into(), Some(("Remove the filter", "Backspace", 3)))
+        } else {
+            (
+                "Nothing copied yet".into(),
+                format!(
+                    "Copy anything, whether text, a link or a screenshot, and it appears here. Open Clippy any time with {}.",
+                    self.settings.hotkey_panel.replace('+', " ")
+                ),
+                Some(("Pair a phone", "to sync clips both ways", 4)),
+            )
+        };
+        let (bg, hover) = (t.ink(0.08), t.ink(0.12));
+        let button_el = button.map(|(label, keys, which)| {
+            let label = if which == 3 { format!("Remove the {} filter", self.type_token.map(type_name).unwrap_or("")) } else { label.to_string() };
+            div()
+                .id("empty-action")
+                .mt(px(16.0))
+                .h(px(28.0))
+                .px(px(12.0))
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .rounded(px(4.0))
+                .bg(bg)
+                .hover(move |s| s.bg(hover))
+                .cursor_pointer()
+                .on_click(cx.listener(move |p, _: &ClickEvent, w, cx| match which {
+                    0 => p.set_query("", w, cx),
+                    1 => p.set_tab(Tab::All, w, cx),
+                    2 => p.set_date(None, w, cx),
+                    3 => p.set_type(None, w, cx),
+                    _ => p.later("Pairing", cx),
+                }))
+                .child(sans(13.0, W4, t.fg).child(label))
+                .child(sans(12.0, W4, t.ink(t.t3)).child(keys.to_string()))
+        });
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .px(px(24.0))
+            .child(sans(18.0, W6, t.fg).text_center().child(title))
+            .child(div().h(px(8.0)))
+            .child(sans(14.0, W4, t.ink(t.t2)).line_height(px(21.0)).max_w(px(520.0)).text_center().child(text))
+            .children(button_el)
+            .into_any_element()
+    }
+
+    fn render_footer(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let t = theme(cx).clone();
+        let stage_showing = !self.multi() && self.selected_clip().is_some();
+        let caption: AnyElement = if self.incognito.is_active() {
+            div().flex().items_center().child(state_dot(Dot::Warn, cx)).child(div().w(px(8.0))).child(sans(12.0, W4, t.warnt).child("Capture paused")).into_any_element()
+        } else {
+            div()
+                .flex()
+                .items_center()
+                .child(state_dot(Dot::Hollow, cx))
+                .child(div().w(px(8.0)))
+                .child(sans(12.0, W4, t.ink(t.t3)).child("No phone paired ·"))
+                .child(div().w(px(4.0)))
+                .child(text_btn("caption-pair", "Pair", "", 22.0, Some(Box::new(cx.listener(|p, _: &ClickEvent, _, cx| p.later("Pairing", cx)))), cx))
+                .into_any_element()
+        };
+        let actions: Vec<(&str, &str)> = if stage_showing { vec![("Actions", "Ctrl K"), ("Shortcuts", "?")] } else { vec![] };
+        div()
+            .h(px(36.0))
+            .flex_none()
+            .flex()
+            .items_center()
+            .px(px(16.0))
+            .border_t_1()
+            .border_color(t.ink(t.hl))
+            .child(caption)
+            .child(div().flex_1())
+            .children(actions.into_iter().enumerate().map(|(i, (l, k))| {
+                div().when(i > 0, |d| d.ml(px(20.0))).child(key_hint(l, k, !stage_showing && i == 0, cx))
+            }))
+            .into_any_element()
+    }
+
+    fn render_multi_footer(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let t = theme(cx).clone();
+        let n = self.chosen().len();
+        let action = |id: &'static str, label: &'static str, keys: &str, f: Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>| {
+            let (fg, t2, t3) = (t.fg, t.ink(t.t2), t.ink(t.t3));
+            div()
+                .id(id)
+                .group(id)
+                .flex()
+                .items_baseline()
+                .gap(px(6.0))
+                .cursor_pointer()
+                .on_click(f)
+                .child(sans(12.0, W4, t2).group_hover(id, move |s| s.text_color(fg)).child(label))
+                .child(sans(12.0, W4, t3).child(keys.to_string()))
+        };
+        div()
+            .h(px(36.0))
+            .flex_none()
+            .flex()
+            .items_center()
+            .pl(px(16.0))
+            .pr(px(6.0))
+            .bg(t.ink(0.04))
+            .border_t_1()
+            .border_color(t.ink(t.hl))
+            .child(sans(13.0, W5, t.fg).child(format!("{n} selected")))
+            .child(div().w(px(16.0)))
+            .child(sans(12.0, W4, t.ink(t.t3)).truncate().child("Pasted in the order shown"))
+            .child(div().flex_1())
+            .child(action("multi-merge", "Merge into a new clip", "Ctrl M", Box::new(cx.listener(|p, _: &ClickEvent, _, cx| p.merge_chosen(cx)))))
+            .child(div().w(px(16.0)))
+            .child(action("multi-delete", "Delete", "Del · keeps pinned and favourites", Box::new(cx.listener(|p, _: &ClickEvent, _, cx| p.delete_chosen(cx)))))
+            .child(div().w(px(16.0)))
+            .child(action("multi-clear", "Clear", "Esc", Box::new(cx.listener(|p, _: &ClickEvent, _, cx| {
+                p.chosen.clear();
+                cx.notify();
+            }))))
+            .child(div().w(px(16.0)))
+            .child(primary_btn("multi-paste", "Paste all in order", "↵", 26.0, None, cx.listener(|p, _: &ClickEvent, _, cx| p.paste_all(cx)), cx))
+            .into_any_element()
+    }
+
+    fn render_placeholder(&mut self, title: &str, cx: &mut Context<Self>) -> AnyElement {
+        let t = theme(cx).clone();
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .child(sans(18.0, W6, t.fg).child(title.to_string()))
+            .child(div().h(px(8.0)))
+            .child(sans(14.0, W4, t.ink(t.t2)).child("This view comes in a later step of the port. Esc goes back."))
+            .into_any_element()
+    }
+}
+
+impl Focusable for Panel {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for Panel {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = theme(cx).clone();
+        let header = self.render_header(window, cx);
+        let banner = self.render_banner(cx);
+        let main = match self.view {
+            View::List if self.clips.is_empty() => self.render_empty(cx),
+            View::List => self.render_strip(window, cx),
+            View::Settings => self.render_placeholder("Settings", cx),
+            View::Edit => self.render_placeholder("Edit", cx),
+            View::Colour => self.render_placeholder("Colour", cx),
+            View::Pair => self.render_placeholder("Pair a phone", cx),
+        };
+        let footer = if self.multi() && self.view == View::List { self.render_multi_footer(cx) } else { self.render_footer(cx) };
+        let toast = self.toast.as_ref().map(|ts| div().absolute().right(px(16.0)).bottom(px(46.0)).child(toast_view(&ts.text, ts.warn, None, cx)));
+        div()
+            .key_context("Panel")
+            .track_focus(&self.focus)
+            .capture_key_down(cx.listener(Self::on_key))
+            .on_modifiers_changed(cx.listener(Self::on_modifiers))
+            .size_full()
+            .relative()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .bg(alpha(t.bg, t.opacity))
+            .font_family(SANS)
+            .text_color(t.fg)
+            .child(header)
+            .children(banner)
+            .child(div().flex_1().min_h_0().relative().child(main))
+            .child(footer)
+            .children(toast)
+    }
+}

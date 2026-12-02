@@ -49,13 +49,16 @@ pub fn handle(
             Ok(Some(NewClip { id: ins.id, content_type: ct }))
         }
         ClipboardEvent::Image { png } => {
-            let preview = format!("Image {} bytes", png.len());
+            // 0.5: "Image W×H" (v0.4.2 wrote "Image N bytes") and a ≤ 320 px thumbnail.
+            let (w, h) = crate::db::image_dimensions(png).unwrap_or((0, 0));
+            let preview = format!("Image {w}×{h}");
             let ins = db.insert_clip(ContentType::Image, png, "image/png", &preview, focused_app, now_ms(), None, None)?;
             if !ins.was_new {
                 return Ok(None);
             }
-            // Electron stores the PNG itself as the thumbnail; the panel scales it.
-            db.set_thumbnail(ins.id, png)?;
+            if let Some(thumb) = crate::db::make_thumbnail(png) {
+                db.set_thumbnail(ins.id, &thumb)?;
+            }
             db.prune(history_size)?;
             Ok(Some(NewClip { id: ins.id, content_type: ContentType::Image }))
         }
@@ -86,13 +89,40 @@ mod tests {
         assert_eq!(db.history_count().unwrap(), 0);
     }
 
+    fn png(w: u32, h: u32) -> Vec<u8> {
+        let img = image::RgbaImage::from_pixel(w, h, image::Rgba([10, 20, 30, 255]));
+        let mut out = Vec::new();
+        img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).unwrap();
+        out
+    }
+
     #[test]
-    fn images_get_a_thumbnail_and_prune_runs() {
+    fn images_get_a_small_thumbnail_and_their_size_as_preview() {
         let db = Db::open_in_memory().unwrap();
         let old = handle(&db, &text("one"), None, &[], 1).unwrap().unwrap();
         db.bump_clip(old.id, 1).unwrap(); // clearly older than the image
-        let img = handle(&db, &ClipboardEvent::Image { png: vec![1, 2, 3] }, None, &[], 1).unwrap().unwrap();
-        assert_eq!(db.thumbnail(img.id).unwrap(), Some(vec![1, 2, 3]));
-        assert_eq!(db.history_count().unwrap(), 1);
+        let img = handle(&db, &ClipboardEvent::Image { png: png(1280, 400) }, None, &[], 1).unwrap().unwrap();
+        let thumb = db.thumbnail(img.id).unwrap().expect("thumbnail");
+        assert_eq!(crate::db::image_dimensions(&thumb), Some((320, 100)));
+        let row = db.summary_of(img.id).unwrap().unwrap();
+        assert_eq!(row.preview, "Image 1280×400");
+        assert_eq!((row.thumb_width, row.thumb_height), (Some(1280), Some(400)));
+        assert_eq!(db.history_count().unwrap(), 1, "pruned to 1");
+    }
+
+    #[test]
+    fn electron_full_size_thumbnails_are_backfilled() {
+        let db = Db::open_in_memory().unwrap();
+        let big = png(800, 600);
+        let ins = db.insert_clip(ContentType::Image, &big, "image/png", "Image 4 bytes", None, 1, None, None).unwrap();
+        db.set_thumbnail(ins.id, &big).unwrap(); // what v0.4.2 stored
+        assert_eq!(db.thumbnails_to_backfill().unwrap(), vec![ins.id]);
+        assert!(db.rebuild_thumbnail(ins.id).unwrap());
+        assert_eq!(crate::db::image_dimensions(&db.thumbnail(ins.id).unwrap().unwrap()), Some((320, 240)));
+        assert!(db.thumbnails_to_backfill().unwrap().is_empty());
+        // v0.4.2's preview says nothing about size; the thumbnail header does.
+        let row = db.summary_of(ins.id).unwrap().unwrap();
+        assert_eq!((row.thumb_width, row.thumb_height), (Some(320), Some(240)));
+        assert_eq!(db.image_size(ins.id), Some((800, 600)));
     }
 }

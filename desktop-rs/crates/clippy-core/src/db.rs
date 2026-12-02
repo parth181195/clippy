@@ -1,6 +1,8 @@
 //! The history database. Same file, schema and migrations as `desktop/electron/db.ts`, so the
 //! Rust app opens an existing Electron profile in place. Clip queries mirror `ipc.ts`.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -191,6 +193,56 @@ pub struct Inserted {
 
 pub struct Db {
     conn: Connection,
+    /// Thumbnail sizes learnt from PNG headers, so lists never read blobs.
+    thumb_sizes: RefCell<HashMap<i64, (u32, u32)>>,
+    /// Full image sizes, read once each.
+    content_sizes: RefCell<HashMap<i64, Option<(u32, u32)>>>,
+}
+
+/// Thumbnails are at most this many pixels on their longest side (0.5's `kThumbMax`).
+pub const THUMB_MAX: u32 = 320;
+
+/// The FTS5 query for what the person typed: every word a quoted prefix term, so FTS syntax
+/// (`"`, `*`, `-`, `NEAR(`, `AND`…) is searched as plain text and can't throw. Words with no
+/// letter or digit are dropped, since the tokenizer indexes neither. (0.5 `fts.dart`.)
+pub fn fts_query(text: &str) -> Option<String> {
+    let terms: Vec<String> = text
+        .split_whitespace()
+        .filter(|t| t.chars().any(char::is_alphanumeric))
+        .map(|t| format!("\"{}\"*", t.replace('"', "\"\"")))
+        .collect();
+    (!terms.is_empty()).then(|| terms.join(" "))
+}
+
+/// "Image 1280×400", as 0.5 writes image previews. v0.4.2 wrote "Image N bytes".
+fn preview_size(preview: &str) -> Option<(u32, u32)> {
+    let rest = preview.strip_prefix("Image ")?;
+    let (w, h) = rest.split_once('×')?;
+    Some((w.parse().ok()?, h.parse().ok()?))
+}
+
+/// Width and height from a PNG IHDR's first 8 bytes (file bytes 17–24).
+fn ihdr_size(b: &[u8]) -> Option<(u32, u32)> {
+    let w = u32::from_be_bytes(b.get(0..4)?.try_into().ok()?);
+    let h = u32::from_be_bytes(b.get(4..8)?.try_into().ok()?);
+    (w > 0 && h > 0).then_some((w, h))
+}
+
+/// An encoded image's size, from its header.
+pub fn image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_dimensions().ok()
+}
+
+/// A PNG at most [`THUMB_MAX`] px on its longest side, never scaled up.
+pub fn make_thumbnail(bytes: &[u8]) -> Option<Vec<u8>> {
+    let img = image::load_from_memory(bytes).ok()?;
+    let (w, h) = (img.width(), img.height());
+    let scale = (THUMB_MAX as f64 / w.max(h) as f64).min(1.0);
+    let (tw, th) = (((w as f64 * scale).round() as u32).max(1), ((h as f64 * scale).round() as u32).max(1));
+    let small = if scale < 1.0 { img.resize_exact(tw, th, image::imageops::FilterType::Triangle) } else { img };
+    let mut out = Vec::new();
+    small.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).ok()?;
+    Some(out)
 }
 
 impl Db {
@@ -210,7 +262,7 @@ impl Db {
         // better-sqlite3 waits up to 5 s on a locked database by default; match it.
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.execute_batch(SCHEMA_V1).context("applying schema")?;
-        let db = Db { conn };
+        let db = Db { conn, thumb_sizes: RefCell::new(HashMap::new()), content_sizes: RefCell::new(HashMap::new()) };
         db.run_migrations().context("running migrations")?;
         Ok(db)
     }
@@ -319,6 +371,9 @@ impl Db {
             "INSERT OR REPLACE INTO clip_thumbnails(clip_id, png_bytes) VALUES (?, ?)",
             params![clip_id, png],
         )?;
+        if let Some(size) = png.get(16..24).and_then(ihdr_size) {
+            self.thumb_sizes.borrow_mut().insert(clip_id, size);
+        }
         Ok(())
     }
 
@@ -374,52 +429,149 @@ impl Db {
             .optional()?)
     }
 
-    pub fn list_clips(&self, args: &ListClipsArgs) -> Result<Vec<ClipDto>> {
-        let mut sql = String::from(
-            "SELECT id, content_type, mime, content_hash, preview, source_app, is_favorite, is_pinned, created_at,
-                    length(content) AS byte_size, lp.title AS link_title, (lp.favicon_png IS NOT NULL) AS has_favicon
-             FROM clips LEFT JOIN link_previews lp ON lp.clip_id = clips.id WHERE 1=1",
-        );
+    // No blob is read for a list: `substr()` on a BLOB makes SQLite load all of it; `length()`
+    // doesn't (0.5's memory gate).
+    const SUMMARY_COLUMNS: &str = "SELECT c.id, c.content_type, c.preview, c.source_app, c.is_favorite, c.is_pinned, \
+         c.created_at, c.source_device_name, c.mime, length(c.content) AS byte_size, \
+         EXISTS (SELECT 1 FROM clip_thumbnails t WHERE t.clip_id = c.id) AS has_thumb, \
+         NULL AS preview_title, 0 AS has_favicon FROM clips c";
+    /// With link previews on: the title and whether there's an icon, never the icon itself.
+    const PREVIEW_COLUMNS: &str = "SELECT c.id, c.content_type, c.preview, c.source_app, c.is_favorite, c.is_pinned, \
+         c.created_at, c.source_device_name, c.mime, length(c.content) AS byte_size, \
+         EXISTS (SELECT 1 FROM clip_thumbnails t WHERE t.clip_id = c.id) AS has_thumb, \
+         lp.title AS preview_title, lp.favicon_png IS NOT NULL AS has_favicon \
+         FROM clips c LEFT JOIN link_previews lp ON lp.clip_id = c.id AND lp.status = 'ok'";
+    const PANEL_ORDER: &str = " ORDER BY c.is_pinned DESC, c.is_favorite DESC, c.created_at DESC";
+
+    fn summary(&self, r: &rusqlite::Row) -> rusqlite::Result<ClipDto> {
+        let id: i64 = r.get(0)?;
+        let ct = ContentType::parse(&r.get::<_, String>(1)?).unwrap_or(ContentType::Text);
+        let preview: String = r.get::<_, Option<String>>(2)?.unwrap_or_default();
+        let size = (ct == ContentType::Image)
+            .then(|| preview_size(&preview).or_else(|| self.thumb_sizes.borrow().get(&id).copied()))
+            .flatten();
+        Ok(ClipDto {
+            id,
+            content_type: ct,
+            preview,
+            source_app: r.get(3)?,
+            is_favorite: r.get::<_, i64>(4)? == 1,
+            is_pinned: r.get::<_, i64>(5)? == 1,
+            created_at: r.get(6)?,
+            source_device_name: r.get(7)?,
+            mime: r.get(8)?,
+            byte_size: r.get::<_, Option<i64>>(9)?.unwrap_or(0),
+            has_thumbnail: r.get::<_, i64>(10)? == 1,
+            thumb_width: size.map(|s| s.0),
+            thumb_height: size.map(|s| s.1),
+            preview_title: r.get(11)?,
+            has_favicon: r.get::<_, Option<i64>>(12)?.unwrap_or(0) == 1,
+        })
+    }
+
+    fn where_clause(args: &ListClipsArgs) -> (String, Vec<rusqlite::types::Value>) {
+        let mut parts: Vec<&str> = Vec::new();
         let mut values: Vec<rusqlite::types::Value> = Vec::new();
-        if let Some(search) = args.search.as_deref().filter(|s| !s.is_empty()) {
-            sql.push_str(" AND id IN (SELECT rowid FROM clips_fts WHERE clips_fts MATCH ?)");
-            values.push(format!("{search}*").into());
+        if let Some(q) = args.search.as_deref().and_then(fts_query) {
+            parts.push("c.id IN (SELECT rowid FROM clips_fts WHERE clips_fts MATCH ?)");
+            values.push(q.into());
         }
         if let Some(t) = args.content_type {
-            sql.push_str(" AND content_type = ?");
+            parts.push("c.content_type = ?");
             values.push(t.as_str().to_string().into());
         }
         if args.favorites_only {
-            sql.push_str(" AND is_favorite = 1");
+            parts.push("c.is_favorite = 1");
         }
-        sql.push_str(" ORDER BY is_pinned DESC, is_favorite DESC, created_at DESC LIMIT ?");
-        values.push(args.limit.unwrap_or(500).into());
+        if let Some(d) = args.date {
+            let (since, until) = d.range_ms(args.now.unwrap_or_else(now_ms));
+            parts.push("c.created_at >= ?");
+            values.push(since.into());
+            if let Some(until) = until {
+                parts.push("c.created_at < ?");
+                values.push(until.into());
+            }
+        }
+        let clause = if parts.is_empty() { String::new() } else { format!(" WHERE {}", parts.join(" AND ")) };
+        (clause, values)
+    }
 
+    /// What the panel lists: pinned, then favourites, then newest, at most `limit` (500).
+    pub fn list_clips(&self, args: &ListClipsArgs) -> Result<Vec<ClipDto>> {
+        let (clause, mut values) = Self::where_clause(args);
+        let cols = if args.previews { Self::PREVIEW_COLUMNS } else { Self::SUMMARY_COLUMNS };
+        values.push(args.limit.unwrap_or(500).into());
+        let sql = format!("{cols}{clause}{} LIMIT ?", Self::PANEL_ORDER);
         let mut stmt = self.conn.prepare(&sql)?;
-        let rows = stmt.query_map(rusqlite::params_from_iter(values), |r| {
-            let ct: String = r.get(1)?;
-            Ok(ClipDto {
-                id: r.get(0)?,
-                content_type: ContentType::parse(&ct).unwrap_or(ContentType::Text),
-                mime: r.get(2)?,
-                hash: r.get(3)?,
-                preview: r.get::<_, Option<String>>(4)?.unwrap_or_default(),
-                source_app: r.get(5)?,
-                is_favorite: r.get::<_, i64>(6)? == 1,
-                is_pinned: r.get::<_, i64>(7)? == 1,
-                created_at: r.get(8)?,
-                byte_size: r.get::<_, Option<i64>>(9)?.unwrap_or(0),
-                link_title: r.get(10)?,
-                has_favicon: r.get::<_, i64>(11)? == 1,
-            })
-        });
-        // An FTS query the user is still typing (`"`, `AND`, `-` …) is a syntax error in FTS5;
-        // Electron's IPC would reject and the panel keeps its last list. Return nothing instead.
-        match rows {
-            Ok(rows) => Ok(rows.collect::<rusqlite::Result<Vec<_>>>().unwrap_or_default()),
-            Err(_) if args.search.is_some() => Ok(Vec::new()),
-            Err(e) => Err(e.into()),
+        let rows = stmt.query_map(rusqlite::params_from_iter(values), |r| self.summary(r))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// How many clips `args` matches, uncapped: the placeholder's count while a filter is set.
+    pub fn count_clips(&self, args: &ListClipsArgs) -> Result<i64> {
+        let (clause, values) = Self::where_clause(args);
+        Ok(self
+            .conn
+            .query_row(&format!("SELECT count(*) FROM clips c{clause}"), rusqlite::params_from_iter(values), |r| r.get(0))?)
+    }
+
+    /// One clip's summary, listed or not.
+    pub fn summary_of(&self, id: i64) -> Result<Option<ClipDto>> {
+        let sql = format!("{} WHERE c.id = ?", Self::SUMMARY_COLUMNS);
+        Ok(self.conn.query_row(&sql, [id], |r| self.summary(r)).optional()?)
+    }
+
+    /// Every thumbnail's size from its PNG header, learnt for the list. Reads 8 bytes of each.
+    pub fn learn_thumbnail_sizes(&self) -> Result<usize> {
+        let mut stmt = self.conn.prepare("SELECT clip_id, substr(png_bytes, 17, 8) FROM clip_thumbnails")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<Vec<u8>>>(1)?)))?;
+        let mut sizes = self.thumb_sizes.borrow_mut();
+        for row in rows {
+            let (id, ihdr) = row?;
+            if let Some(size) = ihdr.as_deref().and_then(ihdr_size) {
+                sizes.insert(id, size);
+            }
         }
+        Ok(sizes.len())
+    }
+
+    /// An image clip's full size, read once from its content's header (the stage's W × H).
+    pub fn image_size(&self, id: i64) -> Option<(u32, u32)> {
+        if let Some(s) = self.content_sizes.borrow().get(&id) {
+            return *s;
+        }
+        let content: Option<Vec<u8>> =
+            self.conn.query_row("SELECT content FROM clips WHERE id = ?", [id], |r| r.get(0)).optional().ok().flatten();
+        let size = content.as_deref().and_then(image_dimensions);
+        self.content_sizes.borrow_mut().insert(id, size);
+        size
+    }
+
+    /// Image clips with no thumbnail (phone images; v0.4.2 stored them without one) and
+    /// thumbnails larger than 320 px (v0.4.2 stored the full PNG as the "thumbnail"): what the
+    /// start-up backfill rewrites, as 0.5 does.
+    pub fn thumbnails_to_backfill(&self) -> Result<Vec<i64>> {
+        self.learn_thumbnail_sizes()?;
+        let mut ids: Vec<i64> = {
+            let mut stmt = self.conn.prepare(
+                "SELECT id FROM clips WHERE content_type = 'image'
+                 AND NOT EXISTS (SELECT 1 FROM clip_thumbnails t WHERE t.clip_id = clips.id) ORDER BY id",
+            )?;
+            stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
+        };
+        let big = self.thumb_sizes.borrow().iter().filter(|(_, (w, h))| (*w).max(*h) > THUMB_MAX).map(|(id, _)| *id).collect::<Vec<_>>();
+        ids.extend(big);
+        ids.sort_unstable();
+        ids.dedup();
+        Ok(ids)
+    }
+
+    /// Rewrites one clip's thumbnail from its content (≤ 320 px). False when it isn't an image.
+    pub fn rebuild_thumbnail(&self, id: i64) -> Result<bool> {
+        let content: Option<Vec<u8>> = self.conn.query_row("SELECT content FROM clips WHERE id = ?", [id], |r| r.get(0)).optional()?;
+        let Some(thumb) = content.as_deref().and_then(make_thumbnail) else { return Ok(false) };
+        self.set_thumbnail(id, &thumb)?;
+        Ok(true)
     }
 
     pub fn counts(&self) -> Result<ClipCounts> {
@@ -661,6 +813,26 @@ mod tests {
         assert_eq!(found[0].id, new);
         // Half-typed FTS syntax doesn't error.
         assert!(db.list_clips(&ListClipsArgs { search: Some("\"".into()), ..Default::default() }).is_ok());
+    }
+
+    #[test]
+    fn fts_query_quotes_every_word() {
+        assert_eq!(fts_query("hello wor").as_deref(), Some("\"hello\"* \"wor\"*"));
+        assert_eq!(fts_query("say \"hi\" -x AND").as_deref(), Some("\"say\"* \"\"\"hi\"\"\"* \"-x\"* \"AND\"*"));
+        assert_eq!(fts_query("  -- ** "), None);
+    }
+
+    #[test]
+    fn date_token_and_count() {
+        use crate::model::DateToken;
+        let db = Db::open_in_memory().unwrap();
+        let now = now_ms();
+        text(&db, "fresh", now - 1000);
+        text(&db, "ancient", now - 400 * 86_400_000);
+        let today = ListClipsArgs { date: Some(DateToken::Today), now: Some(now), ..Default::default() };
+        assert_eq!(db.list_clips(&today).unwrap().len(), 1);
+        assert_eq!(db.count_clips(&today).unwrap(), 1);
+        assert_eq!(db.count_clips(&ListClipsArgs::default()).unwrap(), 2);
     }
 
     #[test]

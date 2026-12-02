@@ -1,8 +1,17 @@
-# Clippy desktop: Electron → Rust + GPUI
+# Clippy desktop: Flutter 0.5 → Rust + GPUI
 
-One-to-one port of `desktop/` (Electron 32 + React, v0.4.2). Every feature moves; the UI looks
-and behaves exactly as it does now. Nothing is redesigned. When the port is done, the next
-feature is pairing several desktops with each other.
+> **Source of truth (corrected 2026-12-02):** the desktop to port is **Clippy 0.5, the Flutter
+> app in `desktop_flutter/` ("Panel v2")**, not the Electron app in `desktop/` (v0.4.2). 0.5 is
+> a deliberate redesign of v0.4.2 plus new features; its specs are
+> `docs/superpowers/specs/2026-11-06-design-extract.md` (look),
+> `docs/superpowers/specs/2026-11-06-flutter-parity-inventory.md` (feature rows) and the
+> "Changed on purpose" table in `docs/superpowers/plans/2026-11-06-flutter-desktop-roadmap.md`.
+> 0.5 shipped on Linux; Windows was planned as 0.6, which this port becomes. The sections below
+> were written against Electron and are being revised to 0.5; the core (schema, sync wire,
+> safeStorage) is shared, since 0.5 itself stayed compatible with v0.4.2's data and phones.
+
+One-to-one port. Every feature moves; the UI looks and behaves exactly as 0.5 does. Nothing is
+redesigned. When the port is done, the next feature is pairing several desktops with each other.
 
 The spike in `spikes/gpui-panel/` showed GPUI can do the panel on Windows and runs without the
 WebKit hang on GNOME Wayland that ended the Tauri version.
@@ -80,6 +89,12 @@ desktop-rs/
 | UI: layouts Cards, Mosaic, Sectioned, Spotlight, Vertical; ClipCard, ClipPreview, EmptyState | `layouts/*`, `components/*` | desktop |
 | UI: Edit, Color detail, Pairing, Settings (General, Appearance, Hotkeys, Exclusions, Actions, Devices, Two-factor codes, About), Codes view, Import, Manage, Add | `components/*` | desktop |
 | Themes: auto/dark/oled/light, accent with derived inks, density, transparency | `tokens.css`, `lib/store.ts` | desktop::theme |
+
+Additions beyond Electron (asked for during the port):
+
+| Addition | Notes |
+|---|---|
+| Win+V opens Clippy (Windows, opt-in) | Win+V is the shell's own; a low-level keyboard hook takes it while Clippy runs (no system change). Registry `DisabledHotkeys` only as a fallback, never without asking. |
 
 Not ported: Sentry error reporting (the setting stays and is honoured once a Rust reporter is
 chosen), the macOS adapter (no Mac to test on yet; the structure leaves room).

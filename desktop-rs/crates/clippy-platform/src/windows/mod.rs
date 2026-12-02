@@ -1,11 +1,18 @@
 //! Windows implementations.
 
+mod autostart;
 mod clipboard;
 mod focus;
 mod paste;
+pub mod single_instance;
 mod sound;
+mod window;
 
+pub use autostart::{install_autostart, uninstall_autostart};
 pub use clipboard::{ClipboardWatcher, read_text, start_clipboard_watcher, write_text};
 pub use focus::focused_app;
 pub use paste::{paste_text, should_force_shifted_paste};
 pub use sound::play_copy_sound;
+pub use window::{
+    PANEL_COLUMN_WIDTH, PANEL_STRIP_HEIGHT, foreground_window, hide_panel, is_window_visible, show_panel, style_panel,
+};

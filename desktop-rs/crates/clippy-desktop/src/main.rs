@@ -1,14 +1,42 @@
-//! Clippy's desktop app. The GPUI panel comes next; for now this binary checks the core and the
-//! Windows capture path against a profile.
+//! Clippy's desktop app.
 //!
-//!   clippy [DB]            report what the database holds
-//!   clippy --capture [DB]  capture clipboard changes into DB until Ctrl+C (Windows)
+//!   clippy                 run (development profile: %APPDATA%\clippy-dev)
+//!   clippy --hidden        run without opening the panel (login start)
+//!   clippy --report [DB]   print what a database holds and exit
+
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+mod assets;
+mod card;
+mod meta;
+mod oklch;
+mod panel;
+mod stage;
+mod strip;
+mod theme;
+mod ui;
 
 use std::path::PathBuf;
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use anyhow::{Context, Result};
+use anyhow::{Context as _, Result};
 use clippy_core::db::Db;
+use clippy_core::pipeline::ClipboardEvent;
 use clippy_core::settings::Settings;
+use clippy_platform::WatchControl;
+use gpui_kit::prelude::*;
+use gpui_kit::{App, Bounds, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, point, px, size};
+
+use crate::panel::Panel;
+use crate::theme::Theme;
+
+/// Messages from other threads (clipboard watcher, second instance) to the UI.
+enum Msg {
+    Clip(ClipboardEvent, Option<String>),
+    Show,
+}
 
 /// Development profile: a copy of the real one, so the real history is never touched.
 fn dev_db_path() -> Option<PathBuf> {
@@ -16,52 +44,328 @@ fn dev_db_path() -> Option<PathBuf> {
 }
 
 fn main() -> Result<()> {
-    let mut args: Vec<String> = std::env::args().skip(1).collect();
-    let capture = args.first().is_some_and(|a| a == "--capture");
-    if capture {
-        args.remove(0);
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--report") {
+        let path = args.get(1).map(PathBuf::from).or_else(dev_db_path).context("no database path")?;
+        let db = Db::open(&path)?;
+        let counts = db.counts()?;
+        println!("{}: {} clips ({} favorites)", path.display(), counts.all, counts.favorites);
+        return Ok(());
     }
-    let path = args.first().map(PathBuf::from).or_else(dev_db_path).context("no database path")?;
-    let db = Db::open(&path)?;
-    let settings = Settings::load(db.conn())?;
-    let counts = db.counts()?;
-    println!("{}: {} clips ({} favorites)", path.display(), counts.all, counts.favorites);
-    if capture {
-        run_capture(db, settings)?;
-    }
-    Ok(())
+    let hidden = args.iter().any(|a| a == "--hidden");
+    run(hidden)
 }
 
 #[cfg(windows)]
-fn run_capture(db: Db, settings: Settings) -> Result<()> {
-    use std::sync::mpsc;
-
-    use clippy_core::pipeline;
-    use clippy_platform::{WatchControl, focused_app, start_clipboard_watcher};
-
-    let control = WatchControl::new(settings.skip_sensitive);
-    let (tx, rx) = mpsc::channel();
-    let _watcher = start_clipboard_watcher(control, move |ev| {
-        let _ = tx.send((ev, focused_app()));
-    })?;
-    println!("capturing (focused app now: {:?}); Ctrl+C to stop", focused_app());
-    for (ev, app) in rx {
-        let excluded = db.excluded_apps()?;
-        match pipeline::handle(&db, &ev, app.as_deref(), &excluded, settings.history_size)? {
-            Some(clip) => {
-                let preview = db.list_clips(&Default::default())?.into_iter().find(|c| c.id == clip.id).map(|c| c.preview);
-                println!("new #{} {:?} from {:?}: {:?}", clip.id, clip.content_type, app, preview.unwrap_or_default());
-                if settings.sound_on_copy && std::env::var_os("CLIPPY_QUIET").is_none() {
-                    clippy_platform::play_copy_sound();
-                }
-            }
-            None => println!("seen again or excluded ({app:?})"),
-        }
+fn hwnd_of(window: &gpui_kit::Window) -> isize {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match HasWindowHandle::window_handle(window).ok().map(|h| h.as_raw()) {
+        Some(RawWindowHandle::Win32(h)) => h.hwnd.get(),
+        _ => 0,
     }
-    Ok(())
 }
 
 #[cfg(not(windows))]
-fn run_capture(_db: Db, _settings: Settings) -> Result<()> {
-    anyhow::bail!("capture is Windows-only for now")
+fn hwnd_of(_window: &gpui_kit::Window) -> isize {
+    0
+}
+
+fn run(hidden: bool) -> Result<()> {
+    let (tx, rx) = mpsc::channel::<Msg>();
+
+    #[cfg(windows)]
+    let _instance = {
+        use clippy_platform::single_instance::{Instance, acquire};
+        let show_tx = tx.clone();
+        match acquire("ClippyDev", !hidden, move || {
+            let _ = show_tx.send(Msg::Show);
+        })? {
+            Instance::First(guard) => guard,
+            Instance::Second => return Ok(()),
+        }
+    };
+
+    let path = dev_db_path().context("no APPDATA")?;
+    let db = Db::open(&path)?;
+    let settings = Settings::load(db.conn())?;
+    db.learn_thumbnail_sizes()?;
+    // 0.5's start-up backfill: thumbnails for phone images, and ≤ 320 px ones in place of
+    // v0.4.2's full-size copies. On its own connection, off the UI thread.
+    {
+        let path = path.clone();
+        std::thread::Builder::new().name("thumbnail-backfill".into()).spawn(move || {
+            if let Ok(db) = Db::open(&path)
+                && let Ok(ids) = db.thumbnails_to_backfill()
+            {
+                let done = ids.iter().filter(|&&id| db.rebuild_thumbnail(id).unwrap_or(false)).count();
+                if done > 0 {
+                    eprintln!("clippy: rebuilt {done} thumbnails");
+                }
+            }
+        })?;
+    }
+    let db = Arc::new(Mutex::new(db));
+    let control = WatchControl::new(settings.skip_sensitive);
+
+    #[cfg(windows)]
+    let _watcher = {
+        let tx = tx.clone();
+        clippy_platform::start_clipboard_watcher(control.clone(), move |ev| {
+            let _ = tx.send(Msg::Clip(ev, clippy_platform::focused_app()));
+        })?
+    };
+
+    gpui_kit::application().with_assets(assets::Assets).run(move |cx: &mut App| {
+        gpui_kit::init(cx);
+        if let Err(e) = assets::load_fonts(cx) {
+            eprintln!("clippy: {e:#}");
+        }
+        let os_is_light = matches!(cx.window_appearance(), gpui_kit::WindowAppearance::Light | gpui_kit::WindowAppearance::VibrantLight);
+        let theme = Theme::for_settings(&settings, os_is_light);
+        {
+            // gpui-kit's Root paints the component theme's background over the window: clear, so
+            // the panel draws its own. The search field takes v2's caret, ink and placeholder.
+            let c = gpui_kit::component::Theme::global_mut(cx);
+            c.tokens.background = gpui_kit::transparent_black().into();
+            c.tokens.caret = gpui_kit::Hsla::from(theme.ring).into();
+            c.tokens.foreground = gpui_kit::Hsla::from(theme.fg).into();
+            c.tokens.muted_foreground = gpui_kit::Hsla::from(theme.ink(theme.t3)).into();
+            c.tokens.selection = gpui_kit::Hsla::from(theme.ink(0.22)).into();
+        }
+        cx.set_global(theme);
+
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(0.0), px(0.0)), size(px(1200.0), px(380.0))))),
+            titlebar: None,
+            kind: WindowKind::PopUp,
+            window_background: WindowBackgroundAppearance::Transparent,
+            is_movable: false,
+            is_resizable: false,
+            is_minimizable: false,
+            focus: true,
+            show: false,
+            app_id: Some("io.clippy.app".into()),
+            ..Default::default()
+        };
+        let db_for_panel = db.clone();
+        let settings_for_panel = settings.clone();
+        let control_for_panel = control.clone();
+        let (window_handle, panel) = gpui_kit::open_window(options, cx, move |window, cx| {
+            let hwnd = hwnd_of(window);
+            #[cfg(windows)]
+            clippy_platform::style_panel(hwnd);
+            cx.new(|cx| {
+                let mut p = Panel::new(db_for_panel, settings_for_panel, control_for_panel, window, cx);
+                p.hwnd = hwnd;
+                p
+            })
+        })
+        .expect("open the panel window");
+
+        #[cfg(windows)]
+        let shell = platform_shell::install(&settings);
+
+        let show = {
+            let panel = panel.clone();
+            move |cx: &mut App| {
+                let _ = window_handle.update(cx, |_, window, cx| panel.update(cx, |p, cx| p.show(window, cx)));
+            }
+        };
+        if !hidden {
+            show(cx);
+        }
+
+        // Drain other threads' messages, hotkeys and tray clicks on the UI thread.
+        cx.spawn(async move |cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(25)).await;
+                let quit = cx.update(|cx| {
+                    while let Ok(msg) = rx.try_recv() {
+                        match msg {
+                            Msg::Clip(ev, app) => panel.update(cx, |p, cx| p.on_clipboard_event(ev, app, cx)),
+                            Msg::Show => show(cx),
+                        }
+                    }
+                    #[cfg(windows)]
+                    for action in shell.poll() {
+                        match action {
+                            platform_shell::Action::TogglePanel => {
+                                let _ = window_handle.update(cx, |_, window, cx| panel.update(cx, |p, cx| p.toggle(window, cx)));
+                            }
+                            platform_shell::Action::ShowPanel => show(cx),
+                            platform_shell::Action::HidePanel => panel.update(cx, |p, cx| p.hide(true, cx)),
+                            platform_shell::Action::PasteLast => panel.update(cx, |p, cx| p.paste_last(cx)),
+                            platform_shell::Action::ToggleIncognito => panel.update(cx, |p, cx| p.toggle_incognito(cx)),
+                            platform_shell::Action::Quit => return true,
+                        }
+                    }
+                    false
+                });
+                if quit {
+                    let _ = cx.update(|cx| cx.quit());
+                    break;
+                }
+            }
+        })
+        .detach();
+    });
+    Ok(())
+}
+
+/// Global hotkeys and the tray icon (Windows). Electron registers the same three chords with
+/// `globalShortcut` and builds the same tray menu.
+#[cfg(windows)]
+mod platform_shell {
+    use std::str::FromStr;
+
+    use clippy_core::settings::Settings;
+    use global_hotkey::hotkey::{Code, HotKey, Modifiers};
+    use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
+    use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
+    use tray_icon::{Icon, TrayIcon, TrayIconBuilder, TrayIconEvent};
+
+    pub enum Action {
+        TogglePanel,
+        ShowPanel,
+        HidePanel,
+        PasteLast,
+        ToggleIncognito,
+        Quit,
+    }
+
+    pub struct Shell {
+        _manager: Option<GlobalHotKeyManager>,
+        _tray: Option<TrayIcon>,
+        bindings: Vec<(u32, Action)>,
+        menu: Vec<(MenuId, Action)>,
+    }
+
+    /// "Ctrl+Alt+Shift+V" (Electron accelerator) → a hotkey.
+    pub fn parse_accelerator(accel: &str) -> Option<HotKey> {
+        let mut mods = Modifiers::empty();
+        let mut key = None;
+        for part in accel.split('+').map(str::trim).filter(|p| !p.is_empty()) {
+            match part.to_ascii_lowercase().as_str() {
+                "ctrl" | "control" | "cmdorctrl" | "commandorcontrol" => mods |= Modifiers::CONTROL,
+                "alt" | "option" => mods |= Modifiers::ALT,
+                "shift" => mods |= Modifiers::SHIFT,
+                "super" | "meta" | "win" | "cmd" | "command" => mods |= Modifiers::SUPER,
+                other => {
+                    let code = if other.len() == 1 && other.chars().all(|c| c.is_ascii_alphabetic()) {
+                        format!("Key{}", other.to_ascii_uppercase())
+                    } else if other.len() == 1 && other.chars().all(|c| c.is_ascii_digit()) {
+                        format!("Digit{other}")
+                    } else {
+                        let mut c = other.chars();
+                        c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+                    };
+                    key = Code::from_str(&code).ok();
+                }
+            }
+        }
+        Some(HotKey::new(Some(mods), key?))
+    }
+
+    fn tray_icon() -> Option<Icon> {
+        let img = image::load_from_memory(crate::assets::TRAY_PNG).ok()?.to_rgba8();
+        let (w, h) = img.dimensions();
+        Icon::from_rgba(img.into_raw(), w, h).ok()
+    }
+
+    pub fn install(settings: &Settings) -> Shell {
+        let manager = GlobalHotKeyManager::new().ok();
+        let mut bindings = Vec::new();
+        if let Some(m) = &manager {
+            for (accel, action) in [
+                (&settings.hotkey_panel, Action::TogglePanel),
+                (&settings.hotkey_paste_last, Action::PasteLast),
+                (&settings.hotkey_incognito, Action::ToggleIncognito),
+            ] {
+                match parse_accelerator(accel) {
+                    Some(hk) => match m.register(hk) {
+                        Ok(()) => bindings.push((hk.id(), action)),
+                        Err(e) => eprintln!("clippy: hotkey {accel}: {e}"),
+                    },
+                    None => eprintln!("clippy: can't read hotkey {accel:?}"),
+                }
+            }
+        }
+
+        let show = MenuItem::new("Show panel", true, None);
+        let hide = MenuItem::new("Hide panel", true, None);
+        let quit = MenuItem::new("Quit Clippy", true, None);
+        let menu = Menu::new();
+        let _ = menu.append(&show);
+        let _ = menu.append(&hide);
+        let _ = menu.append(&PredefinedMenuItem::separator());
+        let _ = menu.append(&quit);
+        let tray = tray_icon().and_then(|icon| {
+            TrayIconBuilder::new()
+                .with_tooltip("Clippy")
+                .with_icon(icon)
+                .with_menu(Box::new(menu))
+                .with_menu_on_left_click(false)
+                .build()
+                .ok()
+        });
+        Shell {
+            _manager: manager,
+            _tray: tray,
+            bindings,
+            menu: vec![(show.id().clone(), Action::ShowPanel), (hide.id().clone(), Action::HidePanel), (quit.id().clone(), Action::Quit)],
+        }
+    }
+
+    impl Shell {
+        pub fn poll(&self) -> Vec<Action> {
+            let mut out = Vec::new();
+            let same = |a: &Action| -> Action {
+                match a {
+                    Action::TogglePanel => Action::TogglePanel,
+                    Action::ShowPanel => Action::ShowPanel,
+                    Action::HidePanel => Action::HidePanel,
+                    Action::PasteLast => Action::PasteLast,
+                    Action::ToggleIncognito => Action::ToggleIncognito,
+                    Action::Quit => Action::Quit,
+                }
+            };
+            while let Ok(ev) = GlobalHotKeyEvent::receiver().try_recv() {
+                if ev.state == HotKeyState::Pressed
+                    && let Some((_, a)) = self.bindings.iter().find(|(id, _)| *id == ev.id)
+                {
+                    out.push(same(a));
+                }
+            }
+            while let Ok(ev) = TrayIconEvent::receiver().try_recv() {
+                if let TrayIconEvent::Click {
+                    button: tray_icon::MouseButton::Left,
+                    button_state: tray_icon::MouseButtonState::Up,
+                    ..
+                } = ev
+                {
+                    out.push(Action::TogglePanel);
+                }
+            }
+            while let Ok(ev) = MenuEvent::receiver().try_recv() {
+                if let Some((_, a)) = self.menu.iter().find(|(id, _)| *id == ev.id) {
+                    out.push(same(a));
+                }
+            }
+            out
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn accelerators() {
+            let hk = parse_accelerator("Ctrl+Alt+Shift+V").unwrap();
+            assert_eq!(hk, HotKey::new(Some(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SHIFT), Code::KeyV));
+            assert_eq!(parse_accelerator("Ctrl+Shift+I").unwrap(), HotKey::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyI));
+            assert_eq!(parse_accelerator("Ctrl+F12").unwrap(), HotKey::new(Some(Modifiers::CONTROL), Code::F12));
+            assert!(parse_accelerator("").is_none());
+        }
+    }
 }
