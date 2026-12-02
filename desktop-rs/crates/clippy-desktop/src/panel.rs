@@ -663,7 +663,11 @@ impl Panel {
             self.show_tip_if_due(cx);
         }
         // Screenshots without sending keys to the desktop: CLIPPY_DEV_OVERLAY opens one overlay.
-        let v = std::env::var("CLIPPY_DEV_OVERLAY");
+        // The first show only, so using the panel afterwards is as usual.
+        static SHOWN: std::sync::Once = std::sync::Once::new();
+        let mut first = false;
+        SHOWN.call_once(|| first = true);
+        let v = if first { std::env::var("CLIPPY_DEV_OVERLAY") } else { Err(std::env::VarError::NotPresent) };
         match v.as_deref() {
             Ok("type") => self.open_type_menu(cx),
             Ok("palette") => self.open_palette(window, cx),
@@ -674,15 +678,7 @@ impl Panel {
             }
             Ok("query") => self.set_query("capture", window, cx),
             Ok("pair") => self.open_pair(window, cx),
-            // Once: the panel comes back through here.
-            Ok("pick") => {
-                static PICK: std::sync::Once = std::sync::Once::new();
-                let mut first = false;
-                PICK.call_once(|| first = true);
-                if first {
-                    self.pick_from_panel(window, cx);
-                }
-            }
+            Ok("pick") => self.pick_from_panel(window, cx),
             Ok("shot") => self.take_screenshot(cx),
             Ok("codes") | Ok("codes-add") | Ok("codes-import") | Ok("codes-manage") => {
                 // Test codes for the dev profile: RFC 6238's published secret.
