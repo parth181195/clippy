@@ -140,6 +140,7 @@ fn run(hidden: bool) -> Result<()> {
             ..Default::default()
         };
         let db_for_panel = db.clone();
+        let db_for_sync = db.clone();
         let codes_profile = path.parent().and_then(|p| p.parent()).map(|p| p.to_path_buf());
         let settings_for_panel = settings.clone();
         let control_for_panel = control.clone();
@@ -152,6 +153,10 @@ fn run(hidden: bool) -> Result<()> {
                 p.hwnd = hwnd;
                 // Electron keeps safeStorage's key in its profile's Local State, beside the
                 // folder that holds clippy.db.
+                // Sync with the phones: it listens only while one is paired or a code waits.
+                let mut sync = clippy_sync::service::SyncService::new(db_for_sync, env!("CARGO_PKG_VERSION"));
+                sync.start(clippy_core::model::now_ms());
+                p.sync = Some(sync);
                 #[cfg(windows)]
                 if let Some(user_data) = codes_profile.as_deref() {
                     p.cipher = Some(std::rc::Rc::new(clippy_platform::SafeStorage::open(user_data)));
@@ -185,6 +190,7 @@ fn run(hidden: bool) -> Result<()> {
                             Msg::Show => show(cx),
                         }
                     }
+                    panel.update(cx, |p, cx| p.poll_sync(cx));
                     #[cfg(windows)]
                     shell.rebind(&panel.read(cx).settings);
                     for action in shell.poll() {

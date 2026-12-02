@@ -16,7 +16,7 @@ use crate::meta::bytes_text;
 use crate::ui::{MONO, mono};
 
 /// (id, title, description). The id is stored in `ui_settings_section`.
-const SECTIONS: [(&str, &str, &str); 7] = [
+const SECTIONS: [(&str, &str, &str); 8] = [
     ("general", "General", "History and what Clippy keeps."),
     ("shortcuts", "Shortcuts", "Global shortcuts. Changes apply at once."),
     ("exclusions", "Exclusions", "Copies made while one of these apps is focused are never kept or sent to your phone."),
@@ -26,6 +26,7 @@ const SECTIONS: [(&str, &str, &str); 7] = [
         "Generated on this computer from secrets only your Windows account can unlock. Never kept in history or sent to your phone.",
     ),
     ("layout", "Layout", "How the panel looks and where it sits."),
+    ("devices", "Devices", "Phones that sync with this computer over your network, end-to-end encrypted."),
     ("actions", "Actions", "Your own commands in the right-click menu, by type."),
     ("about", "About", "Version, updates, and where your data lives."),
 ];
@@ -214,6 +215,10 @@ impl Panel {
             cx.notify();
             return true;
         }
+        // Devices' own keys first: Esc leaves a rename or an Unpair question before Settings.
+        if self.current_section() == "devices" && !m.control && self.devices_key(key, window, cx) {
+            return true;
+        }
         if key == "escape" || (key == "," && m.control) {
             if !ev.is_held {
                 self.close_settings(window, cx);
@@ -339,6 +344,7 @@ impl Panel {
             "layout" => self.render_layout(&t, window, cx),
             "actions" => self.render_actions(&t, window, cx),
             "codes" => self.render_codes_settings(&t, cx),
+            "devices" => self.render_devices_settings(&t, window, cx),
             _ => self.render_about(&t, cx),
         };
         let section = div()
@@ -1079,6 +1085,7 @@ mod tests {
         assert_eq!(section_id("Hotkeys"), "shortcuts");
         assert_eq!(section_id("layout"), "layout");
         assert_eq!(section_id("codes"), "codes");
-        assert_eq!(section_id("devices"), "general", "a section not shown yet falls back");
+        assert_eq!(section_id("devices"), "devices");
+        assert_eq!(section_id("nonsense"), "general", "an unknown section falls back");
     }
 }

@@ -14,6 +14,10 @@ path = "src/main.rs"
 anyhow.workspace = true
 clippy-core.workspace = true
 clippy-platform.workspace = true
+clippy-sync.workspace = true
+hex = "0.4"
+sha2 = "0.10"
+qrcode = { version = "0.14", default-features = false, features = ["image"] }
 # gpui-kit pins Zed's `gpui-pre` snapshot, its platform crates and gpui-component together.
 gpui-kit = "=0.12.0"
 raw-window-handle = "0.6"

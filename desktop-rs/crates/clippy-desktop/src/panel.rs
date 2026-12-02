@@ -10,6 +10,7 @@ mod codes_tab;
 mod layouts;
 mod overlays;
 mod settings;
+mod sync_ui;
 mod views;
 
 use std::collections::{HashMap, HashSet};
@@ -161,6 +162,12 @@ pub struct Panel {
     /// Where the window was placed when last shown: a new position applies when it next opens.
     docked: Option<String>,
     list_scrolls: HashMap<String, ScrollHandle>,
+    /// Sync with the phones; None where it isn't running.
+    pub sync: Option<clippy_sync::service::SyncService>,
+    pushed_theme: Option<(String, Option<String>)>,
+    pair_had_phone: bool,
+    qr_cache: Option<(String, Arc<Image>)>,
+    devices_ui: sync_ui::DevicesUi,
     /// Electron's safeStorage: two-factor secrets. None where codes aren't available.
     pub cipher: Option<std::rc::Rc<dyn clippy_core::codes::Cipher>>,
     colour: Option<(i64, usize)>,
@@ -220,6 +227,11 @@ impl Panel {
             codes_ui: codes_tab::CodesUi::default(),
             docked: None,
             list_scrolls: HashMap::new(),
+            sync: None,
+            pushed_theme: None,
+            pair_had_phone: false,
+            qr_cache: None,
+            devices_ui: sync_ui::DevicesUi::default(),
             cipher: None,
             colour: None,
         };
@@ -551,6 +563,7 @@ impl Panel {
                 self.selected = Some(clip.id);
                 cx.notify();
             }
+            self.sync_local_clip(clip.id, cx);
         }
     }
 
@@ -822,6 +835,13 @@ impl Panel {
             }
             return;
         }
+        if self.view == View::Pair {
+            if self.pair_key(ev, window, cx) {
+                cx.stop_propagation();
+                window.prevent_default();
+            }
+            return;
+        }
         if matches!(self.view, View::CodesAdd | View::CodesImport | View::CodesManage) {
             let handled = match self.view {
                 View::CodesImport => self.import_key(ev, window, cx),
@@ -906,7 +926,11 @@ impl Panel {
                     self.paste(c.id, cx);
                 }
             }
-            "s" if ctrl && shift => self.show_toast("No phone paired", true, cx),
+            "s" if ctrl && shift => {
+                if let Some(c) = target {
+                    self.send_to_phone(c.id, cx);
+                }
+            }
             "s" if ctrl => {
                 if let Some(c) = target {
                     self.toggle_favourite(c.id, cx);
@@ -1206,9 +1230,9 @@ impl Panel {
         let secret = self.is_secret(c);
         let mut items = Vec::new();
         if !secret {
-            items.push(btn("phone", "send", false, Box::new(cx.listener(|p, _: &ClickEvent, _, cx| {
+            items.push(btn("phone", "send", false, Box::new(cx.listener(move |p, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
-                p.show_toast("No phone paired", true, cx)
+                p.send_to_phone(id, cx)
             })), cx));
         }
         items.push(btn("star", "fav", c.is_favorite, Box::new(cx.listener(move |p, _: &ClickEvent, _, cx| {
@@ -1416,9 +1440,9 @@ impl Panel {
                 .cursor_pointer()
                 .rounded(px(4.0))
                 .hover(move |s| s.bg(hover))
-                .on_click(cx.listener(|p, _: &ClickEvent, _, cx| {
+                .on_click(cx.listener(move |p, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
-                    p.show_toast("No phone paired", true, cx)
+                    p.send_to_phone(id, cx)
                 }))
                 .child(stage_btn(if big { "Send to phone · up to 10 MB" } else { "Send to phone" }, "Ctrl Shift S", &t))
         });
@@ -1499,7 +1523,7 @@ impl Panel {
                     1 => p.set_tab(Tab::All, w, cx),
                     2 => p.set_date(None, w, cx),
                     3 => p.set_type(None, w, cx),
-                    _ => p.later("Pairing", cx),
+                    _ => p.open_pair(w, cx),
                 }))
                 .child(sans(13.0, W4, t.fg).child(label))
                 .child(sans(12.0, W4, t.ink(t.t3)).child(keys.to_string()))
@@ -1524,19 +1548,7 @@ impl Panel {
         let vertical = self.layout() == layouts::Layout::Vertical;
         let stage_showing = self.layout() == layouts::Layout::Cards && !self.multi() && self.selected_clip().is_some();
         let selected = if self.multi() || self.view != View::List { None } else { self.selected_clip().cloned() };
-        let caption: AnyElement = if self.incognito.is_active() {
-            div().flex().items_center().child(state_dot(Dot::Warn, cx)).child(div().w(px(8.0))).child(sans(12.0, W4, t.warnt).child("Capture paused")).into_any_element()
-        } else {
-            div()
-                .flex()
-                .items_center()
-                .child(state_dot(Dot::Hollow, cx))
-                .child(div().w(px(8.0)))
-                .child(sans(12.0, W4, t.ink(t.t3)).child("No phone paired ·"))
-                .child(div().w(px(4.0)))
-                .child(text_btn("caption-pair", "Pair", "", 22.0, Some(Box::new(cx.listener(|p, _: &ClickEvent, _, cx| p.later("Pairing", cx)))), cx))
-                .into_any_element()
-        };
+        let caption = self.render_caption(cx);
         let actions: Vec<(&str, &str)> = if stage_showing {
             vec![("Actions", "Ctrl K"), ("Shortcuts", "?")]
         } else if let Some(c) = selected {
@@ -1687,7 +1699,7 @@ impl Render for Panel {
             View::CodesManage => self.render_manage(window, cx),
             View::Edit => self.render_edit(window, cx),
             View::Colour => self.render_colour(cx),
-            View::Pair => self.render_placeholder("Pair a phone", cx),
+            View::Pair => self.render_pair(cx),
         };
         let footer = if self.tab == Tab::Codes && self.view == View::List {
             self.render_codes_footer(cx)

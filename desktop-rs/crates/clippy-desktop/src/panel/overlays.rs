@@ -207,7 +207,7 @@ impl Panel {
             Act::Paste(id) | Act::PastePlain(id) => self.paste(id, cx),
             Act::PasteShifted(id) => self.paste_with(id, true, cx),
             Act::CopyOnly(id) => self.copy_only(id, cx),
-            Act::Send(_) => self.show_toast("No phone paired", true, cx),
+            Act::Send(id) => self.send_to_phone(id, cx),
             Act::Favourite(id) => self.toggle_favourite(id, cx),
             Act::Pin(id) => self.toggle_pin(id, cx),
             Act::Edit(id) => self.start_edit(id, cx),
@@ -215,7 +215,7 @@ impl Panel {
             Act::Run(id, a) => self.run_action(id, a, cx),
             Act::SetType(t) => self.set_type(Some(t), window, cx),
             Act::SetDate(d) => self.set_date(Some(d), window, cx),
-            Act::Pair => self.later("Pairing", cx),
+            Act::Pair => self.open_pair(window, cx),
             Act::Sheet => self.open_sheet(cx),
         }
     }

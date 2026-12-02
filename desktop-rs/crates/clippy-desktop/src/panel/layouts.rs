@@ -630,12 +630,15 @@ impl Panel {
     fn spotlight_info(&mut self, c: &ClipDto, cx: &mut Context<Self>) -> AnyElement {
         let t = theme(cx).clone();
         let source = c.source_device_name.clone().or_else(|| app_mark(c.source_app.as_deref()).map(|m| m.name));
-        let mut rows: Vec<(&str, String)> = Vec::new();
+        let mut rows: Vec<(&str, String, bool)> = Vec::new();
         if let Some(s) = source {
-            rows.push(("Source", s));
+            rows.push(("Source", s, false));
         }
-        rows.push(("Type", format!("{} · {}", type_name(c.content_type), self.clip_size(c))));
-        rows.push(("Copied", relative_time(c.created_at, self.now)));
+        rows.push(("Type", format!("{} · {}", type_name(c.content_type), self.clip_size(c)), false));
+        rows.push(("Copied", relative_time(c.created_at, self.now), false));
+        if let Some((text, warn)) = self.phone_row(c) {
+            rows.push(("Phone", text, warn));
+        }
         let secret = self.is_secret(c);
         let (label, keys) = if secret {
             (if self.revealed.contains(&c.id) { "Hide" } else { "Reveal" }, "Ctrl U")
@@ -649,13 +652,13 @@ impl Panel {
             .flex()
             .flex_col()
             .gap(px(6.0))
-            .children(rows.into_iter().map(|(k, v)| {
+            .children(rows.into_iter().map(|(k, v, warn)| {
                 div()
                     .h(px(20.0))
                     .flex()
                     .items_baseline()
                     .child(sans(12.0, W4, t.ink(t.t3)).w(px(96.0)).flex_none().child(k))
-                    .child(sans(13.0, W4, t.ink(t.t2)).flex_1().min_w_0().truncate().child(v))
+                    .child(sans(13.0, W4, if warn { t.warnt } else { t.ink(t.t2) }).flex_1().min_w_0().truncate().child(v))
             }))
             .child(div().flex_1())
             .child(
