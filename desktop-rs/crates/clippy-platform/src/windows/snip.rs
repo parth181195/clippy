@@ -6,8 +6,8 @@ use anyhow::{Context, Result};
 use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
 
-/// The overlay's process on Windows 10 and 11.
-const OVERLAY: &[&str] = &["screenclippinghost.exe"];
+/// The overlay's process: Windows 10 and early 11, then Windows 11 since the Snipping Tool took it over.
+const OVERLAY: &[&str] = &["screenclippinghost.exe", "snippingtool.exe"];
 
 /// Opens the snip overlay.
 pub fn start_snip() -> Result<()> {
