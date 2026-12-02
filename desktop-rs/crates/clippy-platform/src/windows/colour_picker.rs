@@ -134,7 +134,10 @@ unsafe fn draw_loupe(dc: HDC, p: &Picker) {
         let mut label = RECT { left: gx, top, right: r.right - 1, bottom: r.bottom - 1 };
         fill(dc, label, rgb(0x16, 0x16, 0x18));
         let pad = l.label / 4;
-        fill(dc, RECT { left: gx + pad, top: top + pad, right: gx + l.label - pad, bottom: top + l.label - pad }, rgb(cr, cg, cb));
+        // Outlined, so a dark colour's swatch shows too.
+        let swatch = |d: i32| RECT { left: gx + pad - d, top: top + pad - d, right: gx + l.label - pad + d, bottom: top + l.label - pad + d };
+        fill(dc, swatch(1), rgb(0x6A, 0x6A, 0x72));
+        fill(dc, swatch(0), rgb(cr, cg, cb));
         let font = CreateFontW(
             -(l.label * 13 / 32), 0, 0, 0, 500, 0, 0, 0,
             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, w!("Consolas"),
