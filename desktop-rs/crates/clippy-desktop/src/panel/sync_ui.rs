@@ -20,6 +20,29 @@ fn key_fingerprint(pubkey: &[u8]) -> String {
     format!("{} {}", &h[..4], &h[4..])
 }
 
+/// What went and what waits are told apart.
+fn sent_text(sent: usize, queued: usize, of: usize, phone: Option<&str>) -> (String, bool) {
+    match phone {
+        None => ("Nothing chosen can go to your phone".into(), true),
+        Some(p) if sent == 0 => (format!("{queued} of {of} will go when {p} connects"), false),
+        Some(p) if queued == 0 => (format!("Sent {sent} of {of} to {p}"), false),
+        Some(p) => (format!("Sent {sent} of {of} to {p} · {queued} will go when it connects"), false),
+    }
+}
+
+#[cfg(test)]
+mod send_tests {
+    use super::sent_text;
+
+    #[test]
+    fn what_went_and_what_waits() {
+        assert_eq!(sent_text(0, 0, 2, None), ("Nothing chosen can go to your phone".into(), true));
+        assert_eq!(sent_text(0, 2, 3, Some("Pixel 8")).0, "2 of 3 will go when Pixel 8 connects");
+        assert_eq!(sent_text(3, 0, 4, Some("Pixel 8")).0, "Sent 3 of 4 to Pixel 8");
+        assert_eq!(sent_text(1, 2, 4, Some("Pixel 8")).0, "Sent 1 of 4 to Pixel 8 · 2 will go when it connects");
+    }
+}
+
 /// A phone's sub-line: "Android 15 · Clippy 0.4.0 · paired 12 Oct 2026 · key 3F2A 9C1B".
 fn phone_details(d: &PairedDevice) -> String {
     let at = chrono::DateTime::from_timestamp_millis(d.paired_at).map(|t| t.with_timezone(&chrono::Local));
@@ -118,14 +141,56 @@ impl Panel {
     }
 
     /// Sends one clip and says what happened.
-    pub(super) fn send_to_phone(&mut self, id: i64, cx: &mut Context<Self>) {
+    pub(super) fn send_to_phone(&mut self, id: i64, device: Option<&str>, cx: &mut Context<Self>) {
         let Some(sync) = self.sync.as_mut() else { return self.show_toast("No phone paired", true, cx) };
-        match sync.send(id, None, now_ms()) {
+        match sync.send(id, device, now_ms()) {
             SendResult::Sent(phone) => self.show_toast(&format!("Sent to {phone}"), false, cx),
             SendResult::Queued(phone) => self.show_toast(&format!("Queued for {phone} · it’s offline"), false, cx),
             SendResult::Transferring(phone) => self.show_toast(&format!("Sending to {phone}…"), false, cx),
-            SendResult::Refused(m) => self.show_toast(&m, true, cx),
+            SendResult::Refused(m) => {
+                self.show_toast(&m, true, cx);
+                if let Some(ts) = self.toast.as_mut() {
+                    ts.pair = m == "No phone paired";
+                }
+            }
         }
+    }
+
+    /// "Send to Pixel 8" with one phone paired, else "Send to phone"; images and files add their
+    /// limit.
+    pub(super) fn send_label(&self, c: &ClipDto) -> String {
+        let phones = self.sync.as_ref().map(|s| s.phones()).unwrap_or_default();
+        let base = match phones.as_slice() {
+            [one] => format!("Send to {}", one.device.label()),
+            _ => "Send to phone".into(),
+        };
+        if matches!(c.content_type, ContentType::Image | ContentType::File) { format!("{base} · up to 10 MB") } else { base }
+    }
+
+    /// Multi-select's Send: the chosen clips that may sync, then "Sent 3 of 4 to Pixel 8".
+    pub(super) fn send_chosen(&mut self, cx: &mut Context<Self>) {
+        let ids = self.chosen();
+        let (mut sent, mut queued, mut phone) = (0, 0, None);
+        for &id in &ids {
+            let clip = self.db.lock().unwrap().summary_of(id).ok().flatten();
+            if !clip.is_some_and(|c| !is_masked_clip(&c)) {
+                continue;
+            }
+            let Some(sync) = self.sync.as_mut() else { break };
+            match sync.send(id, None, now_ms()) {
+                SendResult::Sent(p) | SendResult::Transferring(p) => {
+                    sent += 1;
+                    phone = Some(p);
+                }
+                SendResult::Queued(p) => {
+                    queued += 1;
+                    phone = Some(p);
+                }
+                SendResult::Refused(_) => {}
+            }
+        }
+        let (text, warn) = sent_text(sent, queued, ids.len(), phone.as_deref());
+        self.show_toast(&text, warn, cx);
     }
 
     /// Spotlight's Phone row: what's known about this clip and the phone, or None to hide it.

@@ -72,6 +72,8 @@ struct Toast {
     id: u64,
     text: String,
     warn: bool,
+    /// Offers Pair.
+    pair: bool,
 }
 
 /// A type's name in a token and the type menu.
@@ -597,7 +599,7 @@ impl Panel {
     fn show_toast(&mut self, text: &str, warn: bool, cx: &mut Context<Self>) {
         self.next_toast += 1;
         let id = self.next_toast;
-        self.toast = Some(Toast { id, text: text.into(), warn });
+        self.toast = Some(Toast { id, text: text.into(), warn, pair: false });
         cx.notify();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(2400)).await;
@@ -1050,8 +1052,10 @@ impl Panel {
                 }
             }
             "s" if ctrl && shift => {
-                if let Some(c) = target {
-                    self.send_to_phone(c.id, cx);
+                if self.multi() {
+                    self.send_chosen(cx);
+                } else if let Some(c) = target {
+                    self.send_to_phone(c.id, None, cx);
                 }
             }
             "s" if ctrl => {
@@ -1355,7 +1359,7 @@ impl Panel {
         if !secret {
             items.push(btn("phone", "send", false, Box::new(cx.listener(move |p, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
-                p.send_to_phone(id, cx)
+                p.send_to_phone(id, None, cx)
             })), cx));
         }
         items.push(btn("star", "fav", c.is_favorite, Box::new(cx.listener(move |p, _: &ClickEvent, _, cx| {
@@ -1556,7 +1560,7 @@ impl Panel {
                 }
             }))
             .child(stage_btn(label, keys, &t));
-        let big = matches!(c.content_type, ContentType::Image | ContentType::File);
+        let send_label = self.send_label(c);
         let send = (!secret).then(|| {
             div()
                 .id(("stage-send", id as usize))
@@ -1565,9 +1569,9 @@ impl Panel {
                 .hover(move |s| s.bg(hover))
                 .on_click(cx.listener(move |p, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
-                    p.send_to_phone(id, cx)
+                    p.send_to_phone(id, None, cx)
                 }))
-                .child(stage_btn(if big { "Send to phone · up to 10 MB" } else { "Send to phone" }, "Ctrl Shift S", &t))
+                .child(stage_btn(&send_label, "Ctrl Shift S", &t))
         });
         // Paste keeps its width; the secondary and Send share what's left (2:3) and truncate.
         div()
@@ -1721,6 +1725,7 @@ impl Panel {
     fn render_multi_footer(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let t = theme(cx).clone();
         let n = self.chosen().len();
+        let vertical = self.layout() == layouts::Layout::Vertical;
         let action = |id: &'static str, label: &'static str, keys: &str, f: Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>| {
             let (fg, t2, t3) = (t.fg, t.ink(t.t2), t.ink(t.t3));
             div()
@@ -1734,6 +1739,34 @@ impl Panel {
                 .child(sans(12.0, W4, t2).group_hover(id, move |s| s.text_color(fg)).child(label))
                 .child(sans(12.0, W4, t3).child(keys.to_string()))
         };
+        let send = action("multi-send", "Send to phone", "Ctrl Shift S", Box::new(cx.listener(|p, _: &ClickEvent, _, cx| p.send_chosen(cx))));
+        let merge_label = if vertical { "Merge" } else { "Merge into a new clip" };
+        let merge = action("multi-merge", merge_label, "Ctrl M", Box::new(cx.listener(|p, _: &ClickEvent, _, cx| p.merge_chosen(cx))));
+        let delete = action("multi-delete", "Delete", "Del · keeps pinned and favourites", Box::new(cx.listener(|p, _: &ClickEvent, _, cx| p.delete_chosen(cx))));
+        let clear = action("multi-clear", "Clear", "Esc", Box::new(cx.listener(|p, _: &ClickEvent, _, cx| {
+            p.chosen.clear();
+            cx.notify();
+        })));
+        let paste = primary_btn("multi-paste", "Paste all in order", "↵", 26.0, None, cx.listener(|p, _: &ClickEvent, _, cx| p.paste_all(cx)), cx);
+        let count = sans(13.0, W5, t.fg).flex_none().child(format!("{n} selected"));
+        let order = sans(12.0, W4, t.ink(t.t3)).min_w_0().truncate().child("Pasted in the order shown");
+        if vertical {
+            return div()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .pl(px(16.0))
+                .pt(px(10.0))
+                .pr(px(12.0))
+                .pb(px(12.0))
+                .gap(px(8.0))
+                .bg(t.ink(0.04))
+                .border_t_1()
+                .border_color(t.ink(t.hl))
+                .child(div().flex().items_center().gap(px(10.0)).child(count).child(order.flex_1()).child(paste))
+                .child(div().flex().flex_wrap().gap_x(px(16.0)).gap_y(px(6.0)).child(send).child(merge).child(delete).child(clear))
+                .into_any_element();
+        }
         div()
             .h(px(36.0))
             .flex_none()
@@ -1744,20 +1777,19 @@ impl Panel {
             .bg(t.ink(0.04))
             .border_t_1()
             .border_color(t.ink(t.hl))
-            .child(sans(13.0, W5, t.fg).child(format!("{n} selected")))
+            .child(count)
             .child(div().w(px(16.0)))
-            .child(sans(12.0, W4, t.ink(t.t3)).truncate().child("Pasted in the order shown"))
+            .child(order)
             .child(div().flex_1())
-            .child(action("multi-merge", "Merge into a new clip", "Ctrl M", Box::new(cx.listener(|p, _: &ClickEvent, _, cx| p.merge_chosen(cx)))))
+            .child(send)
             .child(div().w(px(16.0)))
-            .child(action("multi-delete", "Delete", "Del · keeps pinned and favourites", Box::new(cx.listener(|p, _: &ClickEvent, _, cx| p.delete_chosen(cx)))))
+            .child(merge)
             .child(div().w(px(16.0)))
-            .child(action("multi-clear", "Clear", "Esc", Box::new(cx.listener(|p, _: &ClickEvent, _, cx| {
-                p.chosen.clear();
-                cx.notify();
-            }))))
+            .child(delete)
             .child(div().w(px(16.0)))
-            .child(primary_btn("multi-paste", "Paste all in order", "↵", 26.0, None, cx.listener(|p, _: &ClickEvent, _, cx| p.paste_all(cx)), cx))
+            .child(clear)
+            .child(div().w(px(16.0)))
+            .child(paste)
             .into_any_element()
     }
 
@@ -1840,7 +1872,25 @@ impl Render for Panel {
             None => main,
         };
         let overlay = self.render_overlay(window, cx);
-        let toast = self.toast.as_ref().map(|ts| div().absolute().right(px(16.0)).bottom(px(46.0)).child(toast_view(&ts.text, ts.warn, None, cx)));
+        // Docked, the column is narrower than a toast can be: above the footer and the transfers.
+        let rows = if vertical { self.sync.as_ref().map(|s| s.transfer_rows().len()).unwrap_or(0).min(4) } else { 0 };
+        let toast = self.toast.as_ref().map(|ts| {
+            let action = ts.pair.then(|| {
+                let press = cx.listener(|p, _: &ClickEvent, w, cx| {
+                    cx.stop_propagation();
+                    p.toast = None;
+                    p.open_pair(w, cx);
+                });
+                text_btn("toast-pair", "Pair", "", 26.0, Some(Box::new(press)), cx).into_any_element()
+            });
+            let view = div().min_w_0().occlude().child(toast_view(&ts.text, ts.warn, action, cx));
+            let at = div().absolute();
+            if vertical {
+                at.left(px(16.0)).right(px(16.0)).bottom(px(76.0 + 46.0 * rows as f32)).flex().justify_center().child(view)
+            } else {
+                at.right(px(16.0)).bottom(px(46.0)).child(view)
+            }
+        });
         root.child(header)
             .children(banner)
             .child(div().flex_1().min_h_0().relative().child(main))

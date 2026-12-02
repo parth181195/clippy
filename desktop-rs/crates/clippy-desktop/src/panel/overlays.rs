@@ -140,17 +140,27 @@ impl Panel {
         ]
     }
 
-    fn send_item(&mut self, c: &ClipDto) -> Option<MenuItem> {
-        if self.is_masked(c) {
-            return None;
+    /// With several phones, one item for each, with what happens.
+    fn send_items(&mut self, c: &ClipDto) -> Vec<MenuItem> {
+        if self.is_secret(c) {
+            return Vec::new();
         }
-        let big = matches!(c.content_type, ContentType::Image | ContentType::File);
-        Some(MenuItem::new(if big { "Send to phone · up to 10 MB" } else { "Send to phone" }, Act::Send(c.id)).keys("Ctrl Shift S"))
+        let phones = self.sync.as_ref().map(|s| s.phones()).unwrap_or_default();
+        if phones.len() < 2 {
+            return vec![MenuItem::new(self.send_label(c), Act::Send(c.id)).keys("Ctrl Shift S")];
+        }
+        phones
+            .into_iter()
+            .map(|p| {
+                let note = if p.connected { "connected" } else { "offline · queue" };
+                MenuItem::new(format!("Send to {}", p.device.label()), Act::SendTo(c.id, p.device.device_id.clone())).note(Some(note.into()))
+            })
+            .collect()
     }
 
     fn context_groups(&mut self, id: i64) -> Vec<Vec<MenuItem>> {
         let Some(c) = self.clips.iter().find(|c| c.id == id).cloned() else { return Vec::new() };
-        let mut mid: Vec<MenuItem> = self.send_item(&c).into_iter().collect();
+        let mut mid = self.send_items(&c);
         mid.extend(Self::clip_state_items(&c, "Edit"));
         [self.type_action_items(&c), mid, vec![MenuItem::new("Delete", Act::Delete(c.id)).keys("Del")]]
             .into_iter()
@@ -171,7 +181,7 @@ impl Panel {
                 MenuItem::new("Copy only", Act::CopyOnly(c.id)).keys("Ctrl ↵"),
                 MenuItem::new("Paste with Ctrl+Shift+V", Act::PasteShifted(c.id)),
             ];
-            items.extend(self.send_item(&c));
+            items.extend(self.send_items(&c));
             items.extend(Self::clip_state_items(&c, "Edit before pasting"));
             items.push(MenuItem::new("Delete", Act::Delete(c.id)).keys("Del"));
             groups.push(("Clip".into(), items));
@@ -220,7 +230,8 @@ impl Panel {
             Act::Paste(id) | Act::PastePlain(id) => self.paste(id, cx),
             Act::PasteShifted(id) => self.paste_with(id, true, cx),
             Act::CopyOnly(id) => self.copy_only(id, cx),
-            Act::Send(id) => self.send_to_phone(id, cx),
+            Act::Send(id) => self.send_to_phone(id, None, cx),
+            Act::SendTo(id, device) => self.send_to_phone(id, Some(&device), cx),
             Act::Favourite(id) => self.toggle_favourite(id, cx),
             Act::Pin(id) => self.toggle_pin(id, cx),
             Act::Edit(id) => self.start_edit(id, cx),

@@ -20,6 +20,8 @@ pub enum Act {
     PasteShifted(i64),
     CopyOnly(i64),
     Send(i64),
+    /// To one of several phones, by its device id.
+    SendTo(i64, String),
     Favourite(i64),
     Pin(i64),
     Edit(i64),
