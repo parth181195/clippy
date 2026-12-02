@@ -216,12 +216,14 @@ pub fn stage_btn(label: &str, keys: &str, t: &Theme) -> Div {
         .items_center()
         .rounded(px(4.0))
         .min_w_0()
+        .overflow_hidden()
         .child(
             div()
                 .flex()
                 .items_baseline()
                 .gap(px(6.0))
                 .min_w_0()
+                .overflow_hidden()
                 .child(sans(13.0, W4, ink).truncate().child(label.to_string()))
                 .child(sans(12.0, W4, alpha(ink, 0.6)).flex_none().child(keys.to_string())),
         )

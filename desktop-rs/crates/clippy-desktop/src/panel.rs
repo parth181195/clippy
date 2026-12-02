@@ -4,13 +4,16 @@
 //! `panel_model.dart`, `panel_view.dart`, `header.dart`, `footer.dart`, `strip.dart`,
 //! `empty_state.dart`, `incognito_banner.dart` and `keymap.dart`.
 
+mod overlays;
+mod views;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use clippy_core::db::Db;
 use clippy_core::incognito::Incognito;
-use clippy_core::model::{ClipCounts, ClipDto, ContentType, DateToken, ListClipsArgs, now_ms};
+use clippy_core::model::{ActionKind, ClipActionDto, ClipCounts, ClipDto, ContentType, DateToken, ListClipsArgs, now_ms};
 use clippy_core::pipeline::{self, ClipboardEvent};
 use clippy_core::secret::is_masked_clip;
 use clippy_core::settings::Settings;
@@ -18,14 +21,15 @@ use clippy_platform::WatchControl;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Context, Entity, FocusHandle, Focusable, Image, ImageFormat, KeyDownEvent,
-    ModifiersChangedEvent, ScrollHandle, ScrollWheelEvent, Window, div, point, px,
+    AnyElement, App, ClickEvent, Context, Div, Entity, FocusHandle, Focusable, Image, ImageFormat, KeyDownEvent,
+    ModifiersChangedEvent, ScrollHandle, ScrollWheelEvent, Stateful, Window, div, point, px, relative,
 };
 
 use crate::card::{
     self, BodyInput, CARD_HEIGHT, BAND_HEIGHT, Density, LoadedImage, band, body, card_shell, chosen_ring, hover_bar_shell,
     order_badge,
 };
+use crate::menu::DashGuard;
 use crate::stage::{StageInput, secondary_for, stage, stage_btn, stage_width};
 use crate::strip::{CARD_GAP, STRIP_PAD, StripLayout};
 use crate::theme::{Theme, alpha};
@@ -131,12 +135,20 @@ pub struct Panel {
     favicons: HashMap<i64, Option<LoadedImage>>,
     /// Alt pressed with nothing after it toggles Favourites.
     alt_alone: bool,
+    /// The modifiers last seen held. On show they're read from the keyboard: the hotkey that
+    /// opened the panel may still be down.
+    held: gpui_kit::Modifiers,
     /// The panel had focus since it was last shown.
     was_active: bool,
     pub hwnd: isize,
     pub previous_window: isize,
     control: WatchControl,
     now: i64,
+    overlay: Option<overlays::Overlay>,
+    dash: DashGuard,
+    tips_checked: bool,
+    edit: Option<views::EditState>,
+    colour: Option<(i64, usize)>,
 }
 
 impl Panel {
@@ -179,11 +191,17 @@ impl Panel {
             thumbnails: HashMap::new(),
             favicons: HashMap::new(),
             alt_alone: false,
+            held: gpui_kit::Modifiers::default(),
             was_active: false,
             hwnd: 0,
             previous_window: 0,
             control,
             now: now_ms(),
+            overlay: None,
+            dash: DashGuard::default(),
+            tips_checked: false,
+            edit: None,
+            colour: None,
         };
         panel.refresh(cx);
         panel.sync_placeholder(window, cx);
@@ -533,14 +551,51 @@ impl Panel {
             clippy_platform::show_panel(self.hwnd, &self.settings.panel_position);
         }
         self.now = now_ms();
+        self.alt_alone = false;
+        #[cfg(windows)]
+        {
+            let (alt, control, shift, platform) = clippy_platform::modifiers_held();
+            self.held = gpui_kit::Modifiers { alt, control, shift, platform, ..Default::default() };
+        }
         self.refresh(cx);
         self.sync_placeholder(window, cx);
         self.search.update(cx, |s, cx| s.focus(window, cx));
+        if !self.tips_checked {
+            self.tips_checked = true;
+            self.show_tip_if_due(cx);
+        }
+        // Screenshots without sending keys to the desktop: CLIPPY_DEV_OVERLAY opens one overlay.
+        match std::env::var("CLIPPY_DEV_OVERLAY").as_deref() {
+            Ok("type") => self.open_type_menu(cx),
+            Ok("palette") => self.open_palette(window, cx),
+            Ok("context") => {
+                if let Some(id) = self.selected {
+                    self.open_context(id, (700.0, 120.0), cx);
+                }
+            }
+            Ok("query") => self.set_query("capture", window, cx),
+            Ok("edit") => {
+                if let Some(c) = self.clips.iter().find(|c| c.content_type == ContentType::Text).cloned() {
+                    self.open_edit(c.id, cx);
+                }
+            }
+            Ok("colour") => {
+                if !self.clips.iter().any(|c| c.content_type == ContentType::Color) {
+                    let _ = self.db.lock().unwrap().insert_clip(ContentType::Color, b"#E95678", "text/plain", "#E95678", Some("Figma"), now_ms(), None, None);
+                    self.refresh(cx);
+                }
+                if let Some(c) = self.clips.iter().find(|c| c.content_type == ContentType::Color).cloned() {
+                    self.open_colour(c.id, cx);
+                }
+            }
+            _ => {}
+        }
     }
 
     /// Hides; overlays close and secrets mask again. `restore_focus` hands focus back.
     pub fn hide(&mut self, restore_focus: bool, cx: &mut Context<Self>) {
         self.revealed.clear();
+        self.overlay = None;
         #[cfg(windows)]
         clippy_platform::hide_panel(self.hwnd, restore_focus.then_some(self.previous_window));
         #[cfg(not(windows))]
@@ -558,26 +613,31 @@ impl Panel {
 
     // ── Paste ──
 
-    fn paste_text(&mut self, text: String, cx: &mut Context<Self>) {
+    fn paste_text(&mut self, text: String, force_shift: bool, cx: &mut Context<Self>) {
         self.hide(true, cx);
         let control = self.control.clone();
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(80));
             #[cfg(windows)]
             {
-                let shift = clippy_platform::should_force_shifted_paste(clippy_platform::focused_app().as_deref());
+                let shift = force_shift || clippy_platform::should_force_shifted_paste(clippy_platform::focused_app().as_deref());
                 let _ = clippy_platform::paste_text(&text, shift, &control);
             }
             #[cfg(not(windows))]
-            let _ = (text, control);
+            let _ = (text, control, force_shift);
         });
     }
 
     fn paste(&mut self, id: i64, cx: &mut Context<Self>) {
+        self.paste_with(id, false, cx)
+    }
+
+    /// Pastes a clip; `force_shift` sends Ctrl+Shift+V whatever app has focus.
+    fn paste_with(&mut self, id: i64, force_shift: bool, cx: &mut Context<Self>) {
         let payload = self.db.lock().unwrap().clip_payload(id).ok().flatten();
         let Some((content, mime)) = payload else { return };
         if mime.starts_with("text/") {
-            self.paste_text(String::from_utf8_lossy(&content).into_owned(), cx);
+            self.paste_text(String::from_utf8_lossy(&content).into_owned(), force_shift, cx);
         } else {
             // Images and files paste once the Windows clipboard writes them (a later step).
             self.later("Pasting images and files", cx);
@@ -613,7 +673,7 @@ impl Panel {
             return;
         }
         self.chosen.clear();
-        self.paste_text(parts.join("\n"), cx);
+        self.paste_text(parts.join("\n"), false, cx);
     }
 
     /// Ctrl Enter: copy only.
@@ -649,7 +709,7 @@ impl Panel {
     fn start_edit(&mut self, id: i64, cx: &mut Context<Self>) {
         let Some(c) = self.clips.iter().find(|c| c.id == id).cloned() else { return };
         if c.content_type == ContentType::Color {
-            return self.later("Colour detail", cx);
+            return self.open_colour(id, cx);
         }
         if self.is_masked(&c) {
             return self.show_toast("Reveal it first with Ctrl U", true, cx);
@@ -658,7 +718,7 @@ impl Panel {
             let name = if c.content_type == ContentType::Image { "image" } else { "file" };
             return self.show_toast(&format!("Edit isn't available for {name} clips"), true, cx);
         }
-        self.later("The editor", cx);
+        self.open_edit(id, cx);
     }
 
     // ── Keys (keymap.dart): typing always searches; these act on the list ──
@@ -666,8 +726,12 @@ impl Panel {
     fn on_modifiers(&mut self, ev: &ModifiersChangedEvent, window: &mut Window, cx: &mut Context<Self>) {
         let m = ev.modifiers;
         let only_alt = m.alt && !m.control && !m.shift && !m.platform;
+        let was_none = !self.held.alt && !self.held.control && !self.held.shift && !self.held.platform;
+        self.held = m;
         if only_alt {
-            self.alt_alone = true;
+            // A tap counts only when Alt went down with nothing else held. Releasing an open
+            // hotkey like Ctrl+Alt+V leaves Alt alone for a moment; that mustn't switch tabs.
+            self.alt_alone = was_none;
         } else if !m.alt && self.alt_alone {
             self.alt_alone = false;
             let next = match self.tab {
@@ -683,15 +747,26 @@ impl Panel {
 
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.alt_alone = false;
+        if let Some(handled) = self.overlay_key(ev, window, cx) {
+            if handled {
+                cx.stop_propagation();
+                window.prevent_default();
+            }
+            return;
+        }
         let ks = &ev.keystroke;
         let m = ks.modifiers;
         let key = ks.key.as_str();
         let (ctrl, shift) = (m.control, m.shift);
-        let target = self.selected_clip().cloned();
+        let target = self.key_target(cx);
         let mut handled = true;
         match key {
             "escape" => {
-                if self.view != View::List {
+                if self.view == View::Edit {
+                    self.end_edit(window, cx);
+                } else if self.view == View::Colour {
+                    self.close_colour(cx);
+                } else if self.view != View::List {
                     self.view = View::List;
                     cx.notify();
                 } else if self.multi() {
@@ -709,6 +784,8 @@ impl Panel {
                     self.hide(true, cx);
                 }
             }
+            _ if self.view == View::Edit => handled = self.edit_key(key, ctrl, ev.is_held, window, cx),
+            _ if self.view == View::Colour => handled = self.colour_key(ev, window, cx),
             _ if self.view != View::List => handled = false,
             "left" | "up" if shift && !ctrl => self.extend(-1, cx),
             "right" | "down" if shift && !ctrl => self.extend(1, cx),
@@ -746,7 +823,7 @@ impl Panel {
                     self.toggle_pin(c.id, cx);
                 }
             }
-            "p" if ctrl => self.later("The type menu", cx),
+            "p" if ctrl => self.open_type_menu(cx),
             "e" if ctrl && !shift => {
                 if let Some(c) = target {
                     self.start_edit(c.id, cx);
@@ -758,7 +835,7 @@ impl Panel {
                 }
             }
             "m" if ctrl && self.multi() => self.merge_chosen(cx),
-            "k" if ctrl => self.later("The action palette", cx),
+            "k" if ctrl => self.open_palette(window, cx),
             "," if ctrl => {
                 self.view = View::Settings;
                 cx.notify();
@@ -786,11 +863,17 @@ impl Panel {
                 }
             }
             "space" if !ctrl && self.query.is_empty() && self.type_token.is_none() && target.as_ref().is_some_and(|c| c.content_type == ContentType::Color) => {
-                self.later("Colour detail", cx)
+                if let Some(c) = target {
+                    self.open_colour(c.id, cx)
+                }
             }
-            "space" if ctrl && target.as_ref().is_some_and(|c| c.content_type == ContentType::Color) => self.later("Colour detail", cx),
+            "space" if ctrl && target.as_ref().is_some_and(|c| c.content_type == ContentType::Color) => {
+                if let Some(c) = target {
+                    self.open_colour(c.id, cx)
+                }
+            }
             _ if ks.key_char.as_deref() == Some("?") && self.query.is_empty() && self.type_token.is_none() => {
-                self.later("The shortcuts sheet", cx)
+                self.open_sheet(cx)
             }
             _ => handled = false,
         }
@@ -1089,6 +1172,13 @@ impl Panel {
                         let m = ev.modifiers();
                         p.click_clip(id, m.control || m.platform, m.shift, cx);
                     }))
+                    .on_mouse_down(
+                        gpui_kit::MouseButton::Right,
+                        cx.listener(move |p, ev: &gpui_kit::MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            p.open_context(id, (f32::from(ev.position.x), f32::from(ev.position.y)), cx);
+                        }),
+                    )
                     .child(item)
                     .into_any_element(),
             );
@@ -1192,7 +1282,7 @@ impl Panel {
                 match ctype {
                     ContentType::Link | ContentType::Image | ContentType::File => p.open(id, cx),
                     ContentType::Text | ContentType::Code => p.start_edit(id, cx),
-                    ContentType::Color => p.later("Colour detail", cx),
+                    ContentType::Color => p.open_colour(id, cx),
                     ContentType::Emoji => p.copy_only(id, cx),
                 }
             }))
@@ -1219,8 +1309,18 @@ impl Panel {
             .min_w_0()
             .overflow_hidden()
             .child(paste)
-            .child(secondary.flex_shrink(2.0).min_w_0())
-            .children(send.map(|s| s.flex_shrink(3.0).min_w_0()))
+            .child(
+                // Flutter's Flexible 2 and 3: each takes at most its share of what Paste leaves
+                // and ellipsizes its label, keeping its keys.
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.0))
+                    .child(secondary.flex().min_w_0().max_w(relative(0.4)))
+                    .children(send.map(|s| s.flex().min_w_0().max_w(relative(0.6)))),
+            )
             .into_any_element()
     }
 
@@ -1402,11 +1502,12 @@ impl Render for Panel {
             View::List if self.clips.is_empty() => self.render_empty(cx),
             View::List => self.render_strip(window, cx),
             View::Settings => self.render_placeholder("Settings", cx),
-            View::Edit => self.render_placeholder("Edit", cx),
-            View::Colour => self.render_placeholder("Colour", cx),
+            View::Edit => self.render_edit(window, cx),
+            View::Colour => self.render_colour(cx),
             View::Pair => self.render_placeholder("Pair a phone", cx),
         };
         let footer = if self.multi() && self.view == View::List { self.render_multi_footer(cx) } else { self.render_footer(cx) };
+        let overlay = self.render_overlay(window, cx);
         let toast = self.toast.as_ref().map(|ts| div().absolute().right(px(16.0)).bottom(px(46.0)).child(toast_view(&ts.text, ts.warn, None, cx)));
         div()
             .key_context("Panel")
@@ -1425,6 +1526,7 @@ impl Render for Panel {
             .children(banner)
             .child(div().flex_1().min_h_0().relative().child(main))
             .child(footer)
+            .children(overlay)
             .children(toast)
     }
 }

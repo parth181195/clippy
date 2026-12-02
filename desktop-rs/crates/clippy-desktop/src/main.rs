@@ -8,6 +8,8 @@
 
 mod assets;
 mod card;
+mod colour;
+mod menu;
 mod meta;
 mod oklch;
 mod panel;
@@ -131,6 +133,12 @@ fn run(hidden: bool) -> Result<()> {
             c.tokens.foreground = gpui_kit::Hsla::from(theme.fg).into();
             c.tokens.muted_foreground = gpui_kit::Hsla::from(theme.ink(theme.t3)).into();
             c.tokens.selection = gpui_kit::Hsla::from(theme.ink(0.22)).into();
+            // Inputs read the component colours, not the tokens: typed text was drawn in the
+            // library's default ink, black on the OLED panel.
+            c.colors.foreground = theme.fg.into();
+            c.colors.muted_foreground = theme.ink(theme.t3).into();
+            c.colors.caret = theme.ring.into();
+            c.colors.selection = theme.ink(0.22).into();
         }
         cx.set_global(theme);
 

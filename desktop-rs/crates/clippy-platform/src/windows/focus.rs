@@ -34,3 +34,11 @@ pub fn focused_app() -> Option<String> {
         Path::new(&path).file_stem().map(|s| s.to_string_lossy().to_lowercase())
     }
 }
+
+/// Which modifiers are down right now: (alt, ctrl, shift, win). The panel asks when it shows, as
+/// the hotkey that opened it may still be held.
+pub fn modifiers_held() -> (bool, bool, bool, bool) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT};
+    let down = |vk: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY| unsafe { GetAsyncKeyState(vk.0 as i32) } < 0;
+    (down(VK_MENU), down(VK_CONTROL), down(VK_SHIFT), down(VK_LWIN) || down(VK_RWIN))
+}

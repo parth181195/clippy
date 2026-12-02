@@ -10,7 +10,7 @@ mod window;
 
 pub use autostart::{install_autostart, uninstall_autostart};
 pub use clipboard::{ClipboardWatcher, read_text, start_clipboard_watcher, write_text};
-pub use focus::focused_app;
+pub use focus::{focused_app, modifiers_held};
 pub use paste::{paste_text, should_force_shifted_paste};
 pub use sound::play_copy_sound;
 pub use window::{
