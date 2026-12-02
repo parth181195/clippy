@@ -1,0 +1,25 @@
+[package]
+name = "clippy-gpui-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Spike: can GPUI do Clippy's bottom panel (borderless, transparent, topmost, no taskbar, hotkey, focus return)?"
+
+[dependencies]
+# gpui-kit pins the matching GPUI (Zed's `gpui-pre` 0.3.15 snapshot), its platform
+# backends, and gpui-component. Pinned exactly: GPUI's API moves between releases.
+gpui-kit = "=0.12.0"
+anyhow = "1"
+raw-window-handle = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+global-hotkey = "0.10"
+tray-icon = "0.27"
+arboard = "3"
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
