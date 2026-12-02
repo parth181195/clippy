@@ -8,7 +8,11 @@ use clippy_core::settings::{ACCENT_PRESETS, Settings};
 use gpui_kit::ElementId;
 
 use super::*;
+use std::rc::Rc;
+
+use crate::stops::{self, Press, Ring, Stop};
 use crate::controls::{
+    around,
     HISTORY_STEPS, LAYOUTS, OnClick, SHIFT_ONLY_HINT, accelerator_key, chord_of, group, group_digits, groups, keycap,
     layout_thumb, neighbours, row, segmented, stepper, swatch, text_input, toggle,
 };
@@ -120,12 +124,14 @@ pub(super) struct SettingsUi {
     action_name: Option<Entity<InputState>>,
     action_command: Option<Entity<InputState>>,
     detected: Option<Vec<(&'static str, &'static str)>>,
+    scroll: gpui_kit::ScrollHandle,
 }
 
 impl Panel {
     pub(super) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.overlay = None;
         self.view = View::Settings;
+        stops::clear();
         self.settings_ui = SettingsUi::default();
         window.focus(&self.focus, cx);
         cx.notify();
@@ -186,6 +192,13 @@ impl Panel {
     fn select_section(&mut self, id: &'static str, cx: &mut Context<Self>) {
         self.settings_ui.asking_clear = None;
         self.settings_ui.capturing = None;
+        if id != self.current_section() {
+            // From the section list the focus stays where it is.
+            if !stops::focused().is_some_and(|s| s.id.starts_with("settings-nav-")) {
+                stops::clear();
+            }
+            self.settings_ui.scroll = gpui_kit::ScrollHandle::new();
+        }
         self.update_settings(|s| s.ui_settings_section = id.to_string(), cx);
     }
 
@@ -219,6 +232,9 @@ impl Panel {
             cx.notify();
             return true;
         }
+        if self.stop_key(ev, window, cx) {
+            return true;
+        }
         // Devices' own keys first: Esc leaves a rename or an Unpair question before Settings.
         if self.current_section() == "devices" && !m.control && self.devices_key(key, window, cx) {
             return true;
@@ -248,6 +264,53 @@ impl Panel {
                 }
             }
             _ => {}
+        }
+        true
+    }
+
+    /// Tab and Shift+Tab, before GPUI's own binding takes them (see `Panel::new`). False: not ours.
+    pub(super) fn settings_tab(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.view != View::Settings || self.overlay.is_some() {
+            return false;
+        }
+        if self.settings_ui.capturing.is_some() {
+            return true;
+        }
+        let field = stops::stops().into_iter().find(|s| s.input.as_ref().is_some_and(|i| i.read(cx).focus_handle(cx).is_focused(window)));
+        // A field that isn't a stop (a phone's new name) keeps its keys.
+        if field.is_none() && !self.focus.is_focused(window) {
+            return false;
+        }
+        let from = field.map(|f| f.id).or_else(|| stops::focused().map(|s| s.id));
+        match stops::advance(from.as_deref(), back) {
+            Some(Stop { input: Some(i), .. }) => {
+                let h = i.read(cx).focus_handle(cx);
+                window.focus(&h, cx);
+            }
+            _ => window.focus(&self.focus, cx),
+        }
+        cx.notify();
+        true
+    }
+
+    /// The focused control's own keys.
+    fn stop_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let ks = &ev.keystroke;
+        let m = ks.modifiers;
+        if m.control || m.alt || m.platform {
+            return false;
+        }
+        // A text field has its own keys.
+        if !self.focus.is_focused(window) {
+            return false;
+        }
+        let Some(press) = stops::focused().and_then(|s| stops::key_press(&s, &ks.key)) else { return false };
+        // One press, one action: a held Enter or Space doesn't keep pressing.
+        if let Some(f) = press
+            && !(ev.is_held && matches!(ks.key.as_str(), "enter" | "space"))
+        {
+            // After this handler: it updates the panel, which is being updated now.
+            window.defer(cx, move |w, cx| f(&ClickEvent::default(), w, cx));
         }
         true
     }
@@ -299,7 +362,13 @@ impl Panel {
     pub(super) fn render_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let t = theme(cx).clone();
         let current = self.current_section();
+        let in_field = !self.focus.is_focused(window);
+        stops::begin(in_field, self.settings_ui.scroll.clone());
+        let press = |f: Press, id: String| stops::register(Stop { id, press: Some(f), ..Default::default() });
+        let vertical = matches!(self.settings.panel_position.as_str(), "left" | "right");
         let (_, title, description) = *SECTIONS.iter().find(|(id, ..)| *id == current).unwrap();
+        let back: Press = Rc::new(cx.listener(|p, _: &ClickEvent, w, cx| p.close_settings(w, cx)));
+        let back_ring = press(back.clone(), "settings-back".into());
         let header = div()
             .h(px(52.0))
             .flex_none()
@@ -309,7 +378,7 @@ impl Panel {
             .items_center()
             .border_b_1()
             .border_color(t.ink(t.hl))
-            .child(
+            .child(stops::ringed(
                 div()
                     .id("settings-back")
                     .h(px(32.0))
@@ -319,16 +388,26 @@ impl Panel {
                     .rounded(px(4.0))
                     .cursor_pointer()
                     .hover(|s| s.bg(t.ink(0.06)))
-                    .on_click(cx.listener(|p, _: &ClickEvent, w, cx| p.close_settings(w, cx)))
+                    .on_click(move |e, w, cx| back(e, w, cx))
                     .child(sans(16.0, W4, t.fg).child("←")),
-            )
+                back_ring,
+                Ring::Button(4.0),
+                &t,
+            ))
             .child(div().w(px(8.0)))
             .child(sans(14.0, W6, t.fg).child("Settings"))
             .child(sans(12.0, W4, t.ink(t.t3)).flex_1().min_w_0().truncate().text_right().child("Esc to go back to clips"));
-        let nav = div().w(px(200.0)).flex_none().px(px(10.0)).py(px(12.0)).flex().flex_col().gap(px(2.0)).children(SECTIONS.iter().map(|&(id, title, _)| {
+        let nav = div()
+            .flex_none()
+            .flex()
+            // Docked left or right the list wraps along the top.
+            .map(|d| if vertical { d.flex_wrap().gap(px(4.0)).px(px(12.0)).py(px(10.0)) } else { d.w(px(200.0)).flex_col().gap(px(2.0)).px(px(10.0)).py(px(12.0)) })
+            .children(SECTIONS.iter().map(|&(id, title, _)| {
             let sel = id == current;
             let hover = t.ink(0.06);
-            div()
+            let go: Press = Rc::new(cx.listener(move |p, _: &ClickEvent, _, cx| p.select_section(id, cx)));
+            let ring = press(go.clone(), format!("settings-nav-{id}"));
+            let el = div()
                 .id(ElementId::Name(format!("settings-nav-{id}").into()))
                 .h(px(32.0))
                 .px(px(12.0))
@@ -338,8 +417,9 @@ impl Panel {
                 .when(sel, |d| d.bg(t.stage))
                 .when(!sel, |d| d.hover(move |s| s.bg(hover)))
                 .cursor_pointer()
-                .on_click(cx.listener(move |p, _: &ClickEvent, _, cx| p.select_section(id, cx)))
-                .child(sans(13.0, if sel { W5 } else { W4 }, if sel { t.stagefg } else { t.ink(t.t2) }).child(title))
+                .on_click(move |e, w, cx| go(e, w, cx))
+                .child(sans(13.0, if sel { W5 } else { W4 }, if sel { t.stagefg } else { t.ink(t.t2) }).child(title));
+            stops::ringed(el, ring, Ring::Button(6.0), &t)
         }));
         let body = match current {
             "general" => self.render_general(&t, cx),
@@ -351,11 +431,14 @@ impl Panel {
             "devices" => self.render_devices_settings(&t, window, cx),
             _ => self.render_about(&t, cx),
         };
+        stops::end();
         let section = div()
             .id(ElementId::Name(format!("section-{current}").into()))
             .flex_1()
             .min_w_0()
+            .min_h_0()
             .overflow_y_scroll()
+            .track_scroll(&self.settings_ui.scroll)
             .pt(px(14.0))
             .px(px(24.0))
             .pb(px(16.0))
@@ -369,7 +452,7 @@ impl Panel {
             .flex()
             .flex_col()
             .child(header)
-            .child(div().flex_1().min_h_0().flex().child(nav).child(div().w(px(1.0)).bg(t.ink(t.hl))).child(section))
+            .child(div().flex_1().min_h_0().flex().when(vertical, |d| d.flex_col()).child(nav).child(div().map(|d| if vertical { d.h(px(1.0)).w_full().flex_none() } else { d.w(px(1.0)) }).bg(t.ink(t.hl))).child(section))
             .into_any_element()
     }
 
@@ -575,17 +658,18 @@ impl Panel {
                     ))
                 });
             rows.push(row(label, control, note, !capturing && note.is_some(), t));
+            if cfg!(windows) && rows.len() == 3 {
+                let on = s.win_v_opens;
+                rows.push(row(
+                    "Open with Win V",
+                    toggle("toggle-win-v", on, true, self.set(move |x| x.win_v_opens = !on, cx), t),
+                    Some("In place of Windows’ clipboard history, while Clippy runs"),
+                    false,
+                    t,
+                ));
+            }
         }
-        let optional = rows.split_off(3);
-        if cfg!(windows) {
-            rows.push(row(
-                "Open with Win V",
-                toggle("toggle-win-v", s.win_v_opens, true, self.set(move |x| x.win_v_opens = !s.win_v_opens, cx), t),
-                Some("In place of Windows’ clipboard history, while Clippy runs"),
-                false,
-                t,
-            ));
-        }
+        let optional = rows.split_off(if cfg!(windows) { 4 } else { 3 });
         groups(vec![group("Clippy", 460.0, rows, t), group("Optional", 460.0, optional, t)]).into_any_element()
     }
 
@@ -708,13 +792,22 @@ impl Panel {
         let docked = matches!(s.panel_position.as_str(), "left" | "right");
         let oled = s.theme == "oled";
         let accent = accent_hex(&s);
+        let thumb_acts: Vec<(bool, Press)> =
+            LAYOUTS.iter().map(|&(id, _)| (s.layout == id, Rc::from(self.set(move |x| x.layout = id.into(), cx)))).collect();
         let thumbs = div()
+            .id("layouts")
             .py(px(4.0))
             .flex()
             .flex_wrap()
             .gap_x(px(10.0))
             .gap_y(px(8.0))
             .children(LAYOUTS.iter().map(|&(id, label)| layout_thumb(id, label, s.layout == id, !docked, self.set(move |x| x.layout = id.into(), cx), t)));
+        let thumbs = if docked {
+            thumbs
+        } else {
+            let (prev, next) = around(&thumb_acts);
+            stops::choices(thumbs, "layouts", prev, next, false, t)
+        };
         let seg = |p: &Panel, id: &str, opts: &[(&'static str, &'static str)], value: &str, f: fn(&mut Settings, &str), cx: &mut Context<Self>| {
             let options = opts
                 .iter()
@@ -746,14 +839,18 @@ impl Panel {
         );
         let input = self.field(|ui| &mut ui.accent, &accent, "", |p, _, cx| p.submit_accent(cx), window, cx);
         let focused = input.read(cx).focus_handle(cx).is_focused(window);
-        let swatches = div().flex().items_center().gap(px(8.0)).children(ACCENT_PRESETS.iter().map(|&(name, hex)| {
+        let theme_row = row(
+            "Theme",
+            seg(self, "theme", &[("auto", "Auto"), ("dark", "Dark"), ("light", "Light"), ("oled", "OLED")], &s.theme, |s, v| s.theme = v.into(), cx),
+            None,
+            false,
+            t,
+        );
+        let mut accents: Vec<(bool, Press)> = Vec::new();
+        let swatches = div().id("accents").p(px(2.0)).flex().items_center().gap(px(8.0)).children(ACCENT_PRESETS.iter().map(|&(name, hex)| {
             let colour = crate::meta::parse_css_color(hex).unwrap_or(gpui_kit::rgb(0xECECF1));
             let h = hex.to_string();
-            swatch(
-                name,
-                colour,
-                hex == accent,
-                Box::new(cx.listener(move |p, _: &ClickEvent, w, cx| {
+            let choose: Press = Rc::new(cx.listener(move |p, _: &ClickEvent, w, cx| {
                     p.settings_ui.bad_hex = false;
                     let h = h.clone();
                     if let Some(e) = p.settings_ui.accent.clone() {
@@ -761,21 +858,21 @@ impl Panel {
                         e.update(cx, |s, cx| s.set_value(v, w, cx));
                     }
                     p.update_settings(move |s| s.ui_accent = Some(h.clone()), cx);
-                })),
-                t,
-            )
+            }));
+            accents.push((hex == accent, choose.clone()));
+            swatch(name, colour, hex == accent, Box::new(move |e, w, cx| choose(e, w, cx)), t)
         }));
+        // A custom accent counts as the first preset, as in 0.5.
+        if !accents.iter().any(|a| a.0) {
+            accents[0].0 = true;
+        }
+        let (prev, next) = around(&accents);
+        let swatches = stops::choices(swatches, "accents", prev, next, false, t);
         let look = group(
             "Look",
             340.0,
             vec![
-                row(
-                    "Theme",
-                    seg(self, "theme", &[("auto", "Auto"), ("dark", "Dark"), ("light", "Light"), ("oled", "OLED")], &s.theme, |s, v| s.theme = v.into(), cx),
-                    None,
-                    false,
-                    t,
-                ),
+                theme_row,
                 row("Accent", swatches, None, false, t),
                 row(
                     "Custom accent",

@@ -297,6 +297,19 @@ impl Panel {
         panel.sync_placeholder(window, cx);
         // Clicking another app hides the panel; only once it has had focus, so a show that
         // Windows didn't let take the foreground doesn't hide again at once.
+        // GPUI's root binds Tab to its own focus order, ahead of key listeners.
+        let (weak, own) = (cx.weak_entity(), window.window_handle());
+        cx.intercept_keystrokes(move |ev, w, cx| {
+            let k = &ev.keystroke;
+            if k.key != "tab" || k.modifiers.control || k.modifiers.alt || k.modifiers.platform || w.window_handle() != own {
+                return;
+            }
+            let back = k.modifiers.shift;
+            if weak.update(cx, |p, cx| p.settings_tab(back, w, cx)).unwrap_or(false) {
+                cx.stop_propagation();
+            }
+        })
+        .detach();
         cx.observe_window_activation(window, |this: &mut Panel, window, cx| {
             if window.is_window_active() {
                 this.was_active = true;

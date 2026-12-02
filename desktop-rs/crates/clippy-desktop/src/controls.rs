@@ -5,6 +5,9 @@ use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, ClickEvent, Div, ElementId, Entity, Stateful, Window, div, px, rgba};
 use gpui_kit::component::input::{Input, InputState};
 
+use std::rc::Rc;
+
+use crate::stops::{self, Press, Ring, Stop};
 use crate::theme::Theme;
 use crate::ui::{MONO, SANS, W4, W5, sans};
 
@@ -63,11 +66,22 @@ pub fn row(label: &str, control: impl IntoElement, note: Option<&str>, warn: boo
 
 /// On or off: a 28 × 16 track, `ink(.16)` off and `pri` on, a 12 px knob.
 pub fn toggle(id: impl Into<ElementId>, value: bool, enabled: bool, on_click: OnClick, t: &Theme) -> Stateful<Div> {
-    div()
+    let id: ElementId = id.into();
+    let name = id.to_string();
+    let on_click: Press = Rc::from(on_click);
+    let focused = enabled.then(|| stops::register(Stop { id: name.clone(), press: Some(on_click.clone()), ..Default::default() })).flatten();
+    let el = div()
         .id(id)
         .p(px(2.0))
         .when(!enabled, |d| d.opacity(0.4))
-        .when(enabled, |d| d.cursor_pointer().on_click(on_click))
+        .when(enabled, |d| {
+            d.cursor_pointer().on_click(move |e, w, cx| {
+                if focused.is_some() {
+                    stops::focus(&name);
+                }
+                on_click(e, w, cx)
+            })
+        })
         .child(
             div()
                 .w(px(28.0))
@@ -78,12 +92,24 @@ pub fn toggle(id: impl Into<ElementId>, value: bool, enabled: bool, on_click: On
                 .flex()
                 .when(value, |d| d.justify_end())
                 .child(div().size(px(12.0)).rounded_full().bg(if value { t.prifg } else { t.fg })),
-        )
+        );
+    stops::ringed(el, focused, Ring::Control(10.0), t)
+}
+
+/// The choices before and after the one that's on.
+pub fn around(options: &[(bool, Press)]) -> (Option<Press>, Option<Press>) {
+    match options.iter().position(|o| o.0) {
+        Some(i) => (i.checked_sub(1).map(|p| options[p].1.clone()), options.get(i + 1).map(|o| o.1.clone())),
+        None => (None, options.first().map(|o| o.1.clone())),
+    }
 }
 
 /// One of a few: the header's tabs at 13 px with the 2 px `ring` underline.
-pub fn segmented(id: &str, options: Vec<(String, bool, OnClick)>, enabled: bool, t: &Theme) -> Div {
-    div()
+pub fn segmented(id: &str, options: Vec<(String, bool, OnClick)>, enabled: bool, t: &Theme) -> Stateful<Div> {
+    let options: Vec<(String, bool, Press)> = options.into_iter().map(|(l, on, f)| (l, on, Rc::from(f))).collect();
+    let (prev, next) = around(&options.iter().map(|(_, on, f)| (*on, f.clone())).collect::<Vec<_>>());
+    let el = div()
+        .id(ElementId::Name(id.to_string().into()))
         .h(px(28.0))
         .px(px(4.0))
         .flex()
@@ -97,15 +123,17 @@ pub fn segmented(id: &str, options: Vec<(String, bool, OnClick)>, enabled: bool,
                 .relative()
                 .flex()
                 .items_center()
-                .when(enabled, |d| d.cursor_pointer().on_click(click))
+                .when(enabled, |d| d.cursor_pointer().on_click(move |e, w, cx| click(e, w, cx)))
                 .child(sans(13.0, if on { W5 } else { W4 }, if on { t.fg } else { t.ink(t.t2) }).whitespace_nowrap().child(label))
                 .when(on, |d| d.child(div().absolute().left_0().right_0().bottom_0().h(px(2.0)).bg(t.ring)))
-        }))
+        }));
+    if enabled { stops::choices(el, id, prev, next, false, t) } else { el }
 }
 
 /// − and + around a tabular number.
-pub fn stepper(id: &str, value: i64, lower: Option<OnClick>, higher: Option<OnClick>, t: &Theme) -> Div {
-    let btn = |key: &str, glyph: &str, click: Option<OnClick>| {
+pub fn stepper(id: &str, value: i64, lower: Option<OnClick>, higher: Option<OnClick>, t: &Theme) -> Stateful<Div> {
+    let (lower, higher): (Option<Press>, Option<Press>) = (lower.map(Rc::from), higher.map(Rc::from));
+    let btn = |key: &str, glyph: &str, click: Option<Press>| {
         let enabled = click.is_some();
         div()
             .id(ElementId::Name(format!("{id}-{key}").into()))
@@ -115,15 +143,17 @@ pub fn stepper(id: &str, value: i64, lower: Option<OnClick>, higher: Option<OnCl
             .justify_center()
             .rounded(px(4.0))
             .bg(t.ink(0.06))
-            .when_some(click, |d, f| d.cursor_pointer().on_click(f))
+            .when_some(click, |d, f| d.cursor_pointer().on_click(move |e, w, cx| f(e, w, cx)))
             .child(sans(15.0, W4, if enabled { t.fg } else { t.ink(t.t3 * 0.6) }).child(glyph.to_string()))
     };
-    div()
+    let el = div()
+        .id(ElementId::Name(id.to_string().into()))
         .flex()
         .items_center()
-        .child(btn("down", "−", lower))
+        .child(btn("down", "−", lower.clone()))
         .child(div().w(px(64.0)).flex().justify_center().child(sans(13.0, W4, t.fg).child(group_digits(value))))
-        .child(btn("up", "+", higher))
+        .child(btn("up", "+", higher.clone()));
+    stops::choices(el, id, lower, higher, true, t)
 }
 
 /// The steps below and above `value`.
@@ -145,6 +175,7 @@ pub fn keycap(label: &str, t: &Theme) -> Div {
 
 /// A line of text: `ink(.06)` fill, the `sel` outline when focused.
 pub fn text_input(state: &Entity<InputState>, width: f32, mono: bool, focused: bool, error: Option<&str>, t: &Theme) -> Div {
+    stops::register(Stop { id: format!("input-{}", state.entity_id()), input: Some(state.clone()), ..Default::default() });
     div()
         .flex()
         .items_center()

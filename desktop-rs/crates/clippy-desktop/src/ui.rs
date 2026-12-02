@@ -7,6 +7,9 @@ use gpui_kit::{
     Window, div, point, px, svg,
 };
 
+use std::rc::Rc;
+
+use crate::stops::{self, Press, Ring, Stop};
 use crate::theme::{Theme, alpha, black};
 
 pub const SANS: &str = "Ubuntu Sans";
@@ -67,7 +70,10 @@ pub fn text_btn(
     let t = theme(cx);
     let hover = t.ink(0.06);
     let enabled = on_click.is_some();
-    div()
+    let id: ElementId = id.into();
+    let on_click: Option<Press> = on_click.map(Rc::from);
+    let focused = on_click.clone().and_then(|f| stops::register(Stop { id: id.to_string(), press: Some(f), ..Default::default() }));
+    let el = div()
         .id(id)
         .flex()
         .flex_none()
@@ -76,7 +82,7 @@ pub fn text_btn(
         .px(px(10.0))
         .rounded(px(4.0))
         .when(!enabled, |d| d.opacity(0.5))
-        .when_some(on_click, |d, f| d.cursor_pointer().hover(move |s| s.bg(hover)).on_click(f))
+        .when_some(on_click, |d, f| d.cursor_pointer().hover(move |s| s.bg(hover)).on_click(move |e, w, cx| f(e, w, cx)))
         .child(
             div()
                 .flex()
@@ -84,7 +90,8 @@ pub fn text_btn(
                 .gap(px(6.0))
                 .child(sans(13.0, W4, t.ink(t.t2)).whitespace_nowrap().child(label.to_string()))
                 .when(!keys.is_empty(), |d| d.child(sans(12.0, W4, t.ink(t.t3)).whitespace_nowrap().child(keys.to_string()))),
-        )
+        );
+    stops::ringed(el, focused, Ring::Button(4.0), t)
 }
 
 /// The one filled button on a surface; the stage passes its own colours.
@@ -99,7 +106,10 @@ pub fn primary_btn(
 ) -> Stateful<Div> {
     let t = theme(cx);
     let (bg, fg) = colors.unwrap_or((t.pri, t.prifg));
-    div()
+    let id: ElementId = id.into();
+    let on_click: Press = Rc::new(on_click);
+    let focused = stops::register(Stop { id: id.to_string(), press: Some(on_click.clone()), ..Default::default() });
+    let el = div()
         .id(id)
         .flex()
         .flex_none()
@@ -110,7 +120,7 @@ pub fn primary_btn(
         .bg(bg)
         .cursor_pointer()
         .hover(|s| s.opacity(0.88))
-        .on_click(on_click)
+        .on_click(move |e, w, cx| on_click(e, w, cx))
         .child(
             div()
                 .flex()
@@ -118,7 +128,8 @@ pub fn primary_btn(
                 .gap(px(6.0))
                 .child(sans(13.0, W5, fg).whitespace_nowrap().child(label.to_string()))
                 .when(!keys.is_empty(), |d| d.child(sans(13.0, W4, alpha(fg, 0.6)).child(keys.to_string()))),
-        )
+        );
+    stops::ringed(el, focused, Ring::Button(4.0), t)
 }
 
 /// A 32 × 32 icon button: the glyph in t2, ink on hover or when active (filled for the star).

@@ -19,6 +19,7 @@ mod shot_view;
 mod oklch;
 mod panel;
 mod stage;
+mod stops;
 mod strip;
 mod theme;
 mod ui;
