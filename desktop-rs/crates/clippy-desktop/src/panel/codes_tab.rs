@@ -12,6 +12,7 @@ use clippy_core::otpauth::parse_otpauth;
 use gpui_kit::{ElementId, Rgba, rgb};
 
 use super::*;
+use super::layouts::Layout;
 use crate::controls::{OnClick, segmented, text_input};
 use crate::ui::{MONO, glyph_filled, mono};
 
@@ -60,6 +61,22 @@ struct AddForm {
     period: u32,
     algorithm: Option<OtpAlgorithm>,
     error: Option<String>,
+}
+
+/// A code's row in the docked column: full width, this high.
+const ROW_H: f32 = 104.0;
+
+/// Where to scroll so item `i` shows: 0.5's sums, for cards across and rows down.
+fn reveal_offset(i: usize, extent: f32, offset: f32, view: f32) -> f32 {
+    let start = i as f32 * (extent + 12.0);
+    let end = start + extent + 32.0;
+    if start < offset {
+        start
+    } else if end > offset + view {
+        end - view
+    } else {
+        offset
+    }
 }
 
 impl Panel {
@@ -251,7 +268,9 @@ impl Panel {
 
     // ── Rendering ──
 
-    fn code_card(&self, e: &CodeEntry, now: Option<&CodeNow>, selected: bool, masked: bool, status: Option<&str>, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    /// `wide`: docked, a full-width row with the code on the right and the bar along the bottom.
+    #[allow(clippy::too_many_arguments)]
+    fn code_card(&self, e: &CodeEntry, now: Option<&CodeNow>, selected: bool, masked: bool, status: Option<&str>, wide: bool, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let ink = if selected { t.stagefg } else { t.fg };
         let soft = if selected { alpha(t.stagefg, 0.62) } else { t.ink(t.t3) };
         let left = now.map_or(0, |n| n.remaining);
@@ -259,8 +278,8 @@ impl Panel {
         let hide = masked && !selected;
         let broken_text = if self.codes_available() { "Needs re-import" } else { "Can’t unlock" };
         let code: AnyElement = match now {
-            Some(n) if !n.broken => mono(34.0, W6, ink)
-                .line_height(px(40.0))
+            Some(n) if !n.broken => mono(if wide { 28.0 } else { 34.0 }, W6, ink)
+                .line_height(px(if wide { 34.0 } else { 40.0 }))
                 .whitespace_nowrap()
                 .child(if hide { group_code(&"•".repeat(e.digits as usize)) } else { group_code(n.code.as_deref().unwrap_or("")) })
                 .into_any_element(),
@@ -295,6 +314,79 @@ impl Panel {
                     .bg(if urgent { t.warnt } else if selected { t.stagefg } else { t.ink(t.t2) }),
             );
         let id = e.id;
+        let next_btn = |height: f32, cx: &mut Context<Self>| {
+            text_btn(
+                ("hotp-next", id as usize),
+                "Next",
+                "Ctrl N",
+                height,
+                Some(Box::new(cx.listener(move |p, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    let _ = codes::hotp_next(&p.db.lock().unwrap(), id);
+                    cx.notify();
+                }))),
+                cx,
+            )
+        };
+        if wide {
+            let next = now.and_then(|n| n.next.clone());
+            // The line under the names: seconds or the counter, then a hint, the status, the next
+            // code or the tags.
+            let aside = if hide {
+                Some("Select to reveal".to_string())
+            } else if let Some(s) = status {
+                Some(s.to_string())
+            } else if next.is_some() || e.tags.is_empty() {
+                None
+            } else {
+                Some(e.tags.iter().take(2).cloned().collect::<Vec<_>>().join(" · "))
+            };
+            let right: Option<AnyElement> = match (aside, next) {
+                (Some(a), _) => Some(sans(12.0, W4, if status.is_some() && !hide { ink } else { soft }).min_w_0().truncate().child(a).into_any_element()),
+                (None, Some(n)) => Some(mono(13.0, W4, soft).whitespace_nowrap().child(format!("next {}", group_code(&n))).into_any_element()),
+                _ => None,
+            };
+            return div()
+                .id(("code", id as usize))
+                .w_full()
+                .h(px(ROW_H))
+                .flex_none()
+                .px(px(14.0))
+                .py(px(12.0))
+                .rounded(px(8.0))
+                .bg(if selected { t.stage } else { t.card })
+                .border_1()
+                .border_color(if selected { t.stage } else { t.ink(0.06) })
+                .cursor_pointer()
+                .flex()
+                .flex_col()
+                .on_click(cx.listener(move |p, _: &ClickEvent, _, cx| p.paste_code(id, cx)))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(10.0))
+                        .child(monogram)
+                        .child(names)
+                        .when(e.pinned, |d| d.child(glyph_filled("pin", 12.0, soft)))
+                        .child(div().flex_none().child(code)),
+                )
+                .child(div().flex_1())
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .when(e.kind == OtpKind::Hotp, |d| d.child(sans(12.0, W4, soft).flex_none().child(format!("counter #{}", e.counter))))
+                        .when(totp, |d| d.child(sans(12.0, W4, if urgent { t.warnt } else { soft }).flex_none().child(format!("{left}s"))))
+                        .when(e.kind == OtpKind::Steam, |d| d.child(sans(11.0, W4, soft).flex_none().child("Steam")))
+                        .child(div().flex_1())
+                        .children(right)
+                        .when(e.kind == OtpKind::Hotp && selected, |d| d.child(next_btn(22.0, cx))),
+                )
+                .when(totp, |d| d.child(div().h(px(8.0)).flex_none()).child(bar))
+                .into_any_element();
+        }
         let mut body = div()
             .id(("code", id as usize))
             .w(px(CARD_W))
@@ -329,20 +421,7 @@ impl Panel {
                     .flex()
                     .items_center()
                     .child(sans(12.0, W4, soft).flex_1().child(format!("counter #{}", e.counter)))
-                    .when(selected, |d| {
-                        d.child(text_btn(
-                            ("hotp-next", id as usize),
-                            "Next",
-                            "Ctrl N",
-                            28.0,
-                            Some(Box::new(cx.listener(move |p, _: &ClickEvent, _, cx| {
-                                cx.stop_propagation();
-                                let _ = codes::hotp_next(&p.db.lock().unwrap(), id);
-                                cx.notify();
-                            }))),
-                            cx,
-                        ))
-                    }),
+                    .when(selected, |d| d.child(next_btn(28.0, cx))),
             );
         } else if totp {
             let next = now.and_then(|n| n.next.clone()).filter(|_| !hide);
@@ -363,7 +442,7 @@ impl Panel {
 
     pub(super) fn render_codes(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let t = theme(cx).clone();
-        let _ = window;
+        let vertical = self.layout() == Layout::Vertical;
         let now = now_ms();
         self.codes_ui.status.retain(|_, (_, until)| *until > now);
         // One lock at a time: a guard held across visible_codes() would wait on itself.
@@ -393,16 +472,27 @@ impl Panel {
                     cx,
                 ))
             });
-        let note = div()
-            .h(px(32.0))
-            .flex_none()
-            .px(px(16.0))
-            .flex()
-            .items_center()
-            .border_b_1()
-            .border_color(t.ink(t.hl))
-            .child(sans(12.0, W4, t.ink(t.t3)).flex_1().min_w_0().truncate().child("Generated on this computer · never saved to history or sent to your phone"))
-            .child(buttons);
+        const ABOUT: &str = "Generated on this computer · never saved to history or sent to your phone";
+        let note = div().flex_none().border_b_1().border_color(t.ink(t.hl));
+        // Docked, the note takes its own lines and the buttons go under it.
+        let note = if vertical {
+            note.pl(px(16.0))
+                .pr(px(10.0))
+                .pt(px(8.0))
+                .pb(px(6.0))
+                .flex()
+                .flex_col()
+                .child(sans(12.0, W4, t.ink(t.t3)).child(ABOUT))
+                .child(div().h(px(4.0)))
+                .child(div().flex().justify_end().child(buttons))
+        } else {
+            note.h(px(32.0))
+                .px(px(16.0))
+                .flex()
+                .items_center()
+                .child(sans(12.0, W4, t.ink(t.t3)).flex_1().min_w_0().truncate().child(ABOUT))
+                .child(buttons)
+        };
         let body: AnyElement = if total == 0 {
             let (title, text) = if available {
                 ("No two-factor codes yet".to_string(), "Import them from Ente Auth, or add one with its secret or an otpauth:// link.".to_string())
@@ -461,15 +551,28 @@ impl Panel {
                 .map(|n| (n.id, n))
                 .collect();
             let sel = self.selected_code(&visible).map(|c| c.id);
+            // Docked since it was last drawn, or not any more: the other way's offset goes.
+            let o = self.codes_ui.scroll.offset();
+            if f32::from(if vertical { o.x } else { o.y }) != 0.0 {
+                self.codes_ui.scroll.set_offset(point(px(0.0), px(0.0)));
+                self.codes_ui.revealed_for = None;
+            }
             // Moves only when the selection does, like the clips strip.
             if sel != self.codes_ui.revealed_for
                 && let Some(i) = visible.iter().position(|c| Some(c.id) == sel)
             {
-                let width = f32::from(window.viewport_size().width);
-                let offset = -f32::from(self.codes_ui.scroll.offset().x);
-                let (l, r) = (i as f32 * (CARD_W + 12.0), i as f32 * (CARD_W + 12.0) + CARD_W + 32.0);
-                let to = if l < offset { l } else if r > offset + width { r - width } else { offset };
-                self.codes_ui.scroll.set_offset(point(px(-to), px(0.0)));
+                let o = self.codes_ui.scroll.offset();
+                let at = if vertical {
+                    // As drawn last; before that, the panel less its header, note and footer.
+                    let drawn = f32::from(self.codes_ui.scroll.bounds().size.height);
+                    let view = if drawn > 0.0 { drawn } else { f32::from(window.viewport_size().height) - 150.0 };
+                    let to = reveal_offset(i, ROW_H, -f32::from(o.y), view);
+                    point(px(0.0), px(-to))
+                } else {
+                    let to = reveal_offset(i, CARD_W, -f32::from(o.x), f32::from(window.viewport_size().width));
+                    point(px(-to), px(0.0))
+                };
+                self.codes_ui.scroll.set_offset(at);
                 self.codes_ui.revealed_for = sel;
             }
             let masked = self.masking();
@@ -477,13 +580,26 @@ impl Panel {
                 .iter()
                 .map(|e| {
                     let status = self.codes_ui.status.get(&e.id).map(|(s, _)| s.clone());
-                    self.code_card(e, nows.get(&e.id), Some(e.id) == sel, masked, status.as_deref(), &t, cx)
+                    self.code_card(e, nows.get(&e.id), Some(e.id) == sel, masked, status.as_deref(), vertical, &t, cx)
                 })
                 .collect();
             let extent = visible.len() as f32 * (CARD_W + 12.0) + 20.0;
             let max = (extent - f32::from(window.viewport_size().width)).max(0.0);
             let scroll = self.codes_ui.scroll.clone();
-            div()
+            if vertical {
+                div()
+                    .id("codes-column")
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .gap(px(12.0))
+                    .px(px(12.0))
+                    .py(px(10.0))
+                    .overflow_y_scroll()
+                    .track_scroll(&self.codes_ui.scroll)
+                    .children(cards)
+                    .into_any_element()
+            } else { div()
                 .id("codes-strip")
                 .size_full()
                 .flex()
@@ -503,6 +619,7 @@ impl Panel {
                 }))
                 .children(cards)
                 .into_any_element()
+            }
         };
         div().size_full().flex().flex_col().child(note).child(div().flex_1().min_h_0().child(body)).into_any_element()
     }
@@ -760,5 +877,19 @@ impl Panel {
 
     pub(super) fn codes_header_tab_id() -> ElementId {
         ElementId::Name("tab-codes".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rows_scroll_only_when_cut_off() {
+        // A column 600 high: five rows of 116.
+        assert_eq!(reveal_offset(0, ROW_H, 0.0, 600.0), 0.0);
+        assert_eq!(reveal_offset(3, ROW_H, 0.0, 600.0), 0.0);
+        assert_eq!(reveal_offset(7, ROW_H, 0.0, 600.0), 7.0 * 116.0 + 136.0 - 600.0);
+        assert_eq!(reveal_offset(1, ROW_H, 400.0, 600.0), 116.0);
     }
 }

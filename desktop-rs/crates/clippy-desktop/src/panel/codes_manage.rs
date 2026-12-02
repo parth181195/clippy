@@ -6,6 +6,7 @@ use clippy_core::otp::OtpKind;
 use gpui_kit::{ElementId, rgb};
 
 use super::*;
+use super::layouts::Layout;
 use crate::ui::glyph_filled;
 
 const ROW_H: f32 = 36.0;
@@ -199,6 +200,7 @@ impl Panel {
         };
         let (renaming, rename_input, scroll) = (m.renaming, m.rename_input.clone(), m.scroll.clone());
         let from_settings = self.codes_ui.from_settings;
+        let vertical = self.layout() == Layout::Vertical;
         let command = |p: &Panel, id: &'static str, label: &'static str, keys: &'static str, view: Option<View>, cx: &mut Context<Self>| {
             let _ = p;
             let hover = t.ink(0.06);
@@ -214,31 +216,41 @@ impl Panel {
                         .hover(move |s| s.bg(hover))
                         .on_click(cx.listener(move |p, _: &ClickEvent, w, cx| p.open_codes_screen(v, from_settings, w, cx)))
                 })
-                .child(sans(12.0, if view.is_some() { W5 } else { W4 }, if view.is_some() { t.fg } else { t.ink(t.t2) }).flex_1().truncate().child(label))
+                .when(vertical, |d| d.h(px(22.0)).gap(px(6.0)))
+                .child(sans(12.0, if view.is_some() { W5 } else { W4 }, if view.is_some() { t.fg } else { t.ink(t.t2) }).when(!vertical, |d| d.flex_1()).truncate().child(label))
                 .child(sans(11.0, W4, t.ink(t.t3)).child(keys))
         };
-        let side = div()
-            .w(px(220.0))
-            .flex_none()
-            .pt(px(14.0))
-            .pl(px(16.0))
-            .pr(px(12.0))
-            .pb(px(12.0))
-            .border_r_1()
-            .border_color(t.ink(t.hl))
-            .flex()
-            .flex_col()
-            .child(sans(14.0, W6, t.fg).truncate().child("Manage codes"))
-            .child(div().h(px(4.0)))
-            .child(sans(12.0, W4, t.ink(t.t3)).child(format!("{} {}", l.len(), if l.len() == 1 { "code" } else { "codes" })))
-            .child(div().h(px(12.0)))
-            .child(command(self, "manage-add", "Add", "Ctrl Shift A", Some(View::CodesAdd), cx))
-            .child(command(self, "manage-import", "Import", "Ctrl Shift O", Some(View::CodesImport), cx))
-            .child(command(self, "manage-rename", "Rename", "F2", None, cx))
-            .child(command(self, "manage-pin", "Pin", "Ctrl Shift P", None, cx))
-            .child(command(self, "manage-move", "Move", "Alt ↑↓", None, cx))
-            .child(command(self, "manage-delete", "Delete", "Del", None, cx))
-            .child(command(self, "manage-back", "Back", "Esc", None, cx));
+        let commands = vec![
+            command(self, "manage-add", "Add", "Ctrl Shift A", Some(View::CodesAdd), cx),
+            command(self, "manage-import", "Import", "Ctrl Shift O", Some(View::CodesImport), cx),
+            command(self, "manage-rename", "Rename", "F2", None, cx),
+            command(self, "manage-pin", "Pin", "Ctrl Shift P", None, cx),
+            command(self, "manage-move", "Move", "Alt ↑↓", None, cx),
+            command(self, "manage-delete", "Delete", "Del", None, cx),
+            command(self, "manage-back", "Back", "Esc", None, cx),
+        ];
+        let title = sans(14.0, W6, t.fg).truncate().child("Manage codes");
+        let count = sans(12.0, W4, t.ink(t.t3)).child(format!("{} {}", l.len(), if l.len() == 1 { "code" } else { "codes" }));
+        let side = div().flex_none().border_color(t.ink(t.hl)).flex().flex_col().pl(px(16.0)).pr(px(12.0));
+        // Docked, the commands wrap along the top instead.
+        let side = if vertical {
+            side.pt(px(12.0))
+                .pb(px(10.0))
+                .border_b_1()
+                .child(div().flex().items_baseline().gap(px(10.0)).child(title).child(count))
+                .child(div().h(px(8.0)))
+                .child(div().flex().flex_wrap().gap_x(px(6.0)).gap_y(px(2.0)).children(commands))
+        } else {
+            side.w(px(220.0))
+                .pt(px(14.0))
+                .pb(px(12.0))
+                .border_r_1()
+                .child(title)
+                .child(div().h(px(4.0)))
+                .child(count)
+                .child(div().h(px(12.0)))
+                .children(commands)
+        };
         let soft = t.ink(t.t3);
         let rows: Vec<AnyElement> = l
             .iter()
@@ -318,6 +330,7 @@ impl Panel {
         let list = div()
             .flex_1()
             .min_w_0()
+            .min_h_0()
             .flex()
             .flex_col()
             .when_some(banner, |d, b| {
@@ -328,6 +341,6 @@ impl Panel {
             } else {
                 div().id("manage-list").flex_1().min_h_0().overflow_y_scroll().track_scroll(&scroll).py(px(6.0)).flex().flex_col().children(rows).into_any_element()
             });
-        div().size_full().flex().child(side).child(list).into_any_element()
+        div().size_full().flex().when(vertical, |d| d.flex_col()).child(side).child(list).into_any_element()
     }
 }
