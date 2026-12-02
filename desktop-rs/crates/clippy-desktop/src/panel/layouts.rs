@@ -67,7 +67,7 @@ impl Panel {
     /// when the panel next opens.
     pub(super) fn layout(&self) -> Layout {
         // Screenshots of each layout without changing the saved setting.
-        let dev = std::env::var("CLIPPY_DEV_LAYOUT").ok();
+        let dev = crate::profile::dev_var("CLIPPY_DEV_LAYOUT");
         let at = self.docked.as_deref().unwrap_or(&self.settings.panel_position);
         if let Some(l) = dev.as_deref() {
             return match l {

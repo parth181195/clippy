@@ -1,5 +1,6 @@
 //! Windows implementations.
 
+mod app;
 mod autostart;
 mod clipboard;
 mod colour_picker;
@@ -13,6 +14,7 @@ mod sound;
 mod win_v;
 mod window;
 
+pub use app::{alert, set_app_id};
 pub use autostart::{install_autostart, uninstall_autostart};
 pub use clipboard::{ClipboardWatcher, read_text, start_clipboard_watcher, to_png, write_files, write_image, write_text};
 pub use colour_picker::pick_colour;

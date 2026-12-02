@@ -166,7 +166,7 @@ impl Panel {
         }
         #[cfg(windows)]
         if s.autostart != prev.autostart {
-            let r = if s.autostart { clippy_platform::install_autostart() } else { clippy_platform::uninstall_autostart() };
+            let r = if s.autostart { clippy_platform::install_autostart(crate::profile::CHANNEL.run_value()) } else { clippy_platform::uninstall_autostart(crate::profile::CHANNEL.run_value()) };
             if let Err(e) = r {
                 self.show_toast(&format!("Couldn't change launch at login: {e}"), true, cx);
             }

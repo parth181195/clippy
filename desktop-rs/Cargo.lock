@@ -1061,6 +1061,7 @@ dependencies = [
  "clippy-core",
  "clippy-platform",
  "clippy-sync",
+ "embed-resource",
  "global-hotkey",
  "gpui-kit",
  "hex",

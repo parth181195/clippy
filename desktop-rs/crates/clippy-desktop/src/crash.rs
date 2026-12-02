@@ -1,7 +1,7 @@
 //! Crash reports to Sentry: panics only, as an envelope over one POST each, on by default and the
 //! switch read live. Port of 0.5's `app/crash_reports.dart`. The message is its first line, cut
 //! and redacted: never clip content, a code or a token. At most one report per place and 20 a
-//! launch. Only a packaged build (built with `CLIPPY_RELEASE` set) sends to Sentry; any other
+//! launch. Only a stable build (see `profile`) sends to Sentry; any other
 //! sends nothing unless `CLIPPY_SENTRY_URL` says where.
 
 use std::backtrace::Backtrace;
@@ -35,7 +35,7 @@ fn target(packaged: bool, custom: Option<String>) -> Option<String> {
 /// Reports panics from here on; they still print as before.
 pub fn install(on: bool) {
     set_enabled(on);
-    let Some(url) = target(option_env!("CLIPPY_RELEASE").is_some(), std::env::var("CLIPPY_SENTRY_URL").ok()) else { return };
+    let Some(url) = target(crate::profile::CHANNEL == crate::profile::Channel::Stable, std::env::var("CLIPPY_SENTRY_URL").ok()) else { return };
     let seen = Mutex::new(HashSet::new());
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {

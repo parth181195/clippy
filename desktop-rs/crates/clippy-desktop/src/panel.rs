@@ -317,7 +317,7 @@ impl Panel {
         cx.observe_window_activation(window, |this: &mut Panel, window, cx| {
             if window.is_window_active() {
                 this.was_active = true;
-            } else if this.was_active && std::env::var_os("CLIPPY_DEV_KEEP_OPEN").is_none() {
+            } else if this.was_active && crate::profile::dev_var("CLIPPY_DEV_KEEP_OPEN").is_none() {
                 this.was_active = false;
                 this.hide(false, cx);
             }
@@ -654,7 +654,7 @@ impl Panel {
             if fg != self.hwnd {
                 self.previous_window = fg;
             }
-            let position = std::env::var("CLIPPY_DEV_POSITION").unwrap_or_else(|_| self.settings.panel_position.clone());
+            let position = crate::profile::dev_var("CLIPPY_DEV_POSITION").unwrap_or_else(|| self.settings.panel_position.clone());
             clippy_platform::show_panel(self.hwnd, &position);
         }
         self.now = now_ms();
@@ -678,7 +678,7 @@ impl Panel {
         static SHOWN: std::sync::Once = std::sync::Once::new();
         let mut first = false;
         SHOWN.call_once(|| first = true);
-        let v = if first { std::env::var("CLIPPY_DEV_OVERLAY") } else { Err(std::env::VarError::NotPresent) };
+        let v = if first { crate::profile::dev_var("CLIPPY_DEV_OVERLAY").ok_or(std::env::VarError::NotPresent) } else { Err(std::env::VarError::NotPresent) };
         match v.as_deref() {
             Ok("type") => self.open_type_menu(cx),
             Ok("palette") => self.open_palette(window, cx),

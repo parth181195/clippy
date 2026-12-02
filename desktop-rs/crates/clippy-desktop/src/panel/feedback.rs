@@ -30,12 +30,12 @@ fn capture_body(t: ContentType, preview: &str) -> String {
 #[cfg(windows)]
 fn notify(title: &'static str, body: String) {
     let shown = std::thread::Builder::new().name("notify".into()).spawn(move || {
-        // The icon beside the development profile; Windows reads it from a file.
-        let icon = crate::dev_db_path().and_then(|db| {
+        // The icon goes beside the database; Windows reads it from a file.
+        let icon = crate::profile::db_path().and_then(|db| {
             let p = db.parent()?.join("notification.png");
             (p.exists() || std::fs::write(&p, crate::assets::TRAY_PNG).is_ok()).then_some(p)
         });
-        if let Err(e) = clippy_platform::notify("io.clippy.app.dev", "Clippy", icon.as_deref(), title, &body) {
+        if let Err(e) = clippy_platform::notify(crate::profile::CHANNEL.app_id(), crate::profile::CHANNEL.name(), icon.as_deref(), title, &body) {
             eprintln!("clippy: notification: {e:#}");
         }
     });

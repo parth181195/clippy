@@ -96,8 +96,16 @@ Additions beyond Electron (asked for during the port):
 |---|---|
 | Win+V opens Clippy (Windows, opt-in) | Win+V is the shell's own; a low-level keyboard hook takes it while Clippy runs (no system change). Registry `DisabledHotkeys` only as a fallback, never without asking. |
 
-Not ported: Sentry error reporting (the setting stays and is honoured once a Rust reporter is
-chosen), the macOS adapter (no Mac to test on yet; the structure leaves room).
+Crash reports go to Sentry from a stable build only (`crash.rs`). Not ported: the macOS adapter (no Mac to test on yet; the structure leaves room).
+
+## Windows packaging
+
+`packaging/windows/package.ps1` builds the installer. `CLIPPY_RELEASE`, compiled in, picks the
+channel (`profile.rs`): none is development (`clippy-dev`), `preview` installs beside the real
+Clippy with its own everything (`clippy-preview`), `stable` is the real one (`clippy`). Stable
+won't start while Electron's Clippy runs, and copies the history to `clippyefore-rust` before it
+first opens it. `.github/workflows/release.yml` still builds Electron for Windows: changing it is
+part of cutover.
 
 ## Phases
 

@@ -1,6 +1,6 @@
 //! Clippy's desktop app.
 //!
-//!   clippy                 run (development profile: %APPDATA%\clippy-dev)
+//!   clippy                 run (its channel's profile: see `profile`)
 //!   clippy --hidden        run without opening the panel (login start)
 //!   clippy --report [DB]   print what a database holds and exit
 
@@ -19,6 +19,7 @@ mod shot;
 mod shot_view;
 mod oklch;
 mod panel;
+mod profile;
 mod stage;
 mod stops;
 mod strip;
@@ -46,15 +47,10 @@ enum Msg {
     Show,
 }
 
-/// Development profile: a copy of the real one, so the real history is never touched.
-fn dev_db_path() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("clippy-dev").join("clippy").join("clippy.db"))
-}
-
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|a| a == "--report") {
-        let path = args.get(1).map(PathBuf::from).or_else(dev_db_path).context("no database path")?;
+        let path = args.get(1).map(PathBuf::from).or_else(profile::db_path).context("no database path")?;
         let db = Db::open(&path)?;
         let counts = db.counts()?;
         println!("{}: {} clips ({} favorites)", path.display(), counts.all, counts.favorites);
@@ -85,7 +81,7 @@ fn run(hidden: bool) -> Result<()> {
     let _instance = {
         use clippy_platform::single_instance::{Instance, acquire};
         let show_tx = tx.clone();
-        match acquire("ClippyDev", !hidden, move || {
+        match acquire(profile::CHANNEL.instance(), !hidden, move || {
             let _ = show_tx.send(Msg::Show);
         })? {
             Instance::First(guard) => guard,
@@ -93,14 +89,34 @@ fn run(hidden: bool) -> Result<()> {
         }
     };
 
-    let path = dev_db_path().context("no APPDATA")?;
+    let path = profile::db_path().context("no APPDATA")?;
+    #[cfg(windows)]
+    if profile::CHANNEL != profile::Channel::Dev {
+        clippy_platform::set_app_id(profile::CHANNEL.app_id());
+    }
+    if profile::CHANNEL == profile::Channel::Stable
+        && let Some(dir) = profile::user_data()
+        && let Err(e) = profile::prepare(&dir)
+    {
+        #[cfg(windows)]
+        clippy_platform::alert(profile::CHANNEL.name(), &format!("Clippy can’t start: {e:#}."));
+        return Err(e);
+    }
     let db = Db::open(&path)?;
     let settings = Settings::load(db.conn())?;
     crash::install(settings.error_reporting);
     // Dev switch: one panic, off the UI thread, then exit.
-    if cfg!(debug_assertions) && std::env::var_os("CLIPPY_DEV_PANIC").is_some() {
+    if profile::dev_var("CLIPPY_DEV_PANIC").is_some() {
         let _ = std::thread::spawn(|| panic!("a test panic, code 492817")).join();
         return Ok(());
+    }
+    // On by default, so a first run has it before anyone opens Settings.
+    #[cfg(windows)]
+    if profile::CHANNEL == profile::Channel::Stable
+        && settings.autostart
+        && let Err(e) = clippy_platform::install_autostart(profile::CHANNEL.run_value())
+    {
+        eprintln!("clippy: launch at login: {e:#}");
     }
     db.learn_thumbnail_sizes()?;
     // 0.5's start-up backfill: thumbnails for phone images, and ≤ 320 px ones in place of
@@ -146,7 +162,7 @@ fn run(hidden: bool) -> Result<()> {
             is_minimizable: false,
             focus: true,
             show: false,
-            app_id: Some("io.clippy.app".into()),
+            app_id: Some(profile::CHANNEL.app_id().into()),
             ..Default::default()
         };
         let db_for_panel = db.clone();
@@ -339,7 +355,7 @@ mod platform_shell {
         let _ = menu.append(&quit);
         let tray = tray_icon().and_then(|icon| {
             TrayIconBuilder::new()
-                .with_tooltip("Clippy")
+                .with_tooltip(crate::profile::CHANNEL.name())
                 .with_icon(icon)
                 .with_menu(Box::new(menu))
                 .with_menu_on_left_click(false)
