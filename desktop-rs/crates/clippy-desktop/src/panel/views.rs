@@ -1,5 +1,5 @@
 //! The panel's own screens: edit before paste and colour detail. Port of 0.5's `edit_view.dart`
-//! and `colour_detail.dart` (Cards layout; the docked column comes with the other layouts).
+//! and `colour_detail.dart`.
 
 use gpui_kit::{Rgba, SharedString};
 use gpui_kit::component::input::{Position, Textarea, TextareaState};
@@ -65,6 +65,7 @@ impl Panel {
 
     pub(super) fn render_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let t = theme(cx).clone();
+        let vertical = self.layout() == super::layouts::Layout::Vertical;
         let Some(edit) = self.edit.as_mut() else { return div().into_any_element() };
         let input = match &edit.input {
             Some(i) => i.clone(),
@@ -149,7 +150,12 @@ impl Panel {
             .child(div().h(px(12.0)))
             .child(editor)
             .child(div().h(px(12.0)))
-            .child(div().max_w(px(960.0)).w_full().flex().items_center().child(counts).child(buttons.flex_1()))
+            .child(if vertical {
+                // Docked: the counts on their own line, above the buttons.
+                div().flex_none().w_full().flex().flex_col().gap(px(8.0)).child(counts).child(buttons)
+            } else {
+                div().max_w(px(960.0)).w_full().flex().items_center().child(counts).child(buttons.flex_1())
+            })
             .into_any_element()
     }
 
@@ -215,6 +221,8 @@ impl Panel {
         let t = theme(cx).clone();
         let Some((id, row, colour)) = self.colour_of() else { return div().into_any_element() };
         let clip = self.clips.iter().find(|c| c.id == id).cloned().unwrap();
+        // Docked: the four parts stack and scroll down the column, the swatch across it.
+        let vertical = self.layout() == super::layouts::Layout::Vertical;
         let fmts = formats(colour);
         let label = |s: &str, h: f32| div().h(px(h)).flex().items_center().child(sans(12.0, W4, t.ink(t.t3)).child(s.to_string()));
         let white = gpui_kit::rgb(0xFFFFFF);
@@ -227,8 +235,7 @@ impl Panel {
 
         // 1. The swatch, with the HEX and where it came from.
         let swatch = div()
-            .w(px(220.0))
-            .h(px(256.0))
+            .map(|d| if vertical { d.w_full().h(px(140.0)) } else { d.w(px(220.0)).h(px(256.0)) })
             .flex_none()
             .p(px(14.0))
             .rounded(px(4.0))
@@ -269,7 +276,7 @@ impl Panel {
                     .into_any_element(),
             );
         }
-        let format_list = div().w(px(320.0)).flex_none().flex().flex_col().children(format_rows);
+        let format_list = div().map(|d| if vertical { d.w_full() } else { d.w(px(320.0)) }).flex_none().flex().flex_col().children(format_rows);
 
         // 3. Shades and contrast.
         let shade_row = div().flex().gap(px(4.0)).children(shades(colour).into_iter().enumerate().map(|(i, (s, me))| {
@@ -333,7 +340,7 @@ impl Panel {
                 .child(mono(13.0, W4, t2).flex_1().min_w_0().truncate().group_hover(group, move |s| s.text_color(fg)).child(value.clone()))
                 .on_click(cx.listener(move |p, _: &ClickEvent, _, cx| p.copy_value(name, &value, cx)))
         });
-        let copy_list = div().w(px(360.0)).flex_none().flex().flex_col().child(label("Copy as", 18.0)).children(copy_rows).child(
+        let copy_list = div().map(|d| if vertical { d.w_full() } else { d.w(px(360.0)) }).flex_none().flex().flex_col().child(label("Copy as", 18.0)).children(copy_rows).child(
             // As wide as its label.
             div().mt(px(8.0)).flex().child(text_btn(
                 "pick-another",
@@ -345,22 +352,27 @@ impl Panel {
             )),
         );
 
+        let parts = [swatch, format_list, shades_contrast, copy_list];
+        // Its own id each way, so docking starts at the top.
+        if vertical {
+            return div()
+                .id("colour-detail-column")
+                .size_full()
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .gap(px(16.0))
+                .px(px(16.0))
+                .pt(px(12.0))
+                .pb(px(16.0))
+                .children(parts)
+                .into_any_element();
+        }
         div()
             .id("colour-detail")
             .size_full()
             .overflow_x_scroll()
-            .child(
-                div()
-                    .px(px(20.0))
-                    .py(px(16.0))
-                    .flex()
-                    .items_start()
-                    .gap(px(32.0))
-                    .child(swatch)
-                    .child(format_list)
-                    .child(shades_contrast)
-                    .child(copy_list),
-            )
+            .child(div().px(px(20.0)).py(px(16.0)).flex().items_start().gap(px(32.0)).children(parts))
             .into_any_element()
     }
 }
