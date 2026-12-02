@@ -139,6 +139,7 @@ fn run(hidden: bool) -> Result<()> {
             ..Default::default()
         };
         let db_for_panel = db.clone();
+        let codes_profile = path.parent().and_then(|p| p.parent()).map(|p| p.to_path_buf());
         let settings_for_panel = settings.clone();
         let control_for_panel = control.clone();
         let (window_handle, panel) = gpui_kit::open_window(options, cx, move |window, cx| {
@@ -148,6 +149,12 @@ fn run(hidden: bool) -> Result<()> {
             cx.new(|cx| {
                 let mut p = Panel::new(db_for_panel, settings_for_panel, control_for_panel, window, cx);
                 p.hwnd = hwnd;
+                // Electron keeps safeStorage's key in its profile's Local State, beside the
+                // folder that holds clippy.db.
+                #[cfg(windows)]
+                if let Some(user_data) = codes_profile.as_deref() {
+                    p.cipher = Some(std::rc::Rc::new(clippy_platform::SafeStorage::open(user_data)));
+                }
                 p
             })
         })
@@ -188,6 +195,9 @@ fn run(hidden: bool) -> Result<()> {
                             platform_shell::Action::HidePanel => panel.update(cx, |p, cx| p.hide(true, cx)),
                             platform_shell::Action::PasteLast => panel.update(cx, |p, cx| p.paste_last(cx)),
                             platform_shell::Action::ToggleIncognito => panel.update(cx, |p, cx| p.toggle_incognito(cx)),
+                            platform_shell::Action::OpenCodes => {
+                                let _ = window_handle.update(cx, |_, window, cx| panel.update(cx, |p, cx| p.show_codes(window, cx)));
+                            }
                             platform_shell::Action::Quit => return true,
                         }
                     }
@@ -222,6 +232,7 @@ mod platform_shell {
         HidePanel,
         PasteLast,
         ToggleIncognito,
+        OpenCodes,
         Quit,
     }
 
@@ -230,7 +241,7 @@ mod platform_shell {
         _tray: Option<TrayIcon>,
         bindings: Vec<(HotKey, Action)>,
         /// The chords last registered, to tell when Settings changed one.
-        chords: [String; 3],
+        chords: [String; 4],
         menu: Vec<(MenuId, Action)>,
     }
 
@@ -266,14 +277,14 @@ mod platform_shell {
         Icon::from_rgba(img.into_raw(), w, h).ok()
     }
 
-    fn chords(s: &Settings) -> [String; 3] {
-        [s.hotkey_panel.clone(), s.hotkey_paste_last.clone(), s.hotkey_incognito.clone()]
+    fn chords(s: &Settings) -> [String; 4] {
+        [s.hotkey_panel.clone(), s.hotkey_paste_last.clone(), s.hotkey_incognito.clone(), s.hotkey_codes.clone()]
     }
 
     /// Registers the three chords. Windows refuses one another app holds; that one stays unbound.
-    fn register(manager: &GlobalHotKeyManager, chords: &[String; 3]) -> Vec<(HotKey, Action)> {
+    fn register(manager: &GlobalHotKeyManager, chords: &[String; 4]) -> Vec<(HotKey, Action)> {
         let mut bindings = Vec::new();
-        for (accel, action) in chords.iter().zip([Action::TogglePanel, Action::PasteLast, Action::ToggleIncognito]) {
+        for (accel, action) in chords.iter().zip([Action::TogglePanel, Action::PasteLast, Action::ToggleIncognito, Action::OpenCodes]) {
             if accel.is_empty() {
                 continue;
             }
@@ -343,6 +354,7 @@ mod platform_shell {
                     Action::HidePanel => Action::HidePanel,
                     Action::PasteLast => Action::PasteLast,
                     Action::ToggleIncognito => Action::ToggleIncognito,
+                    Action::OpenCodes => Action::OpenCodes,
                     Action::Quit => Action::Quit,
                 }
             };

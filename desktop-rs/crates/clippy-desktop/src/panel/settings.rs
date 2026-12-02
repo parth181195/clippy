@@ -16,10 +16,15 @@ use crate::meta::bytes_text;
 use crate::ui::{MONO, mono};
 
 /// (id, title, description). The id is stored in `ui_settings_section`.
-const SECTIONS: [(&str, &str, &str); 6] = [
+const SECTIONS: [(&str, &str, &str); 7] = [
     ("general", "General", "History and what Clippy keeps."),
     ("shortcuts", "Shortcuts", "Global shortcuts. Changes apply at once."),
     ("exclusions", "Exclusions", "Copies made while one of these apps is focused are never kept or sent to your phone."),
+    (
+        "codes",
+        "Two-factor codes",
+        "Generated on this computer from secrets only your Windows account can unlock. Never kept in history or sent to your phone.",
+    ),
     ("layout", "Layout", "How the panel looks and where it sits."),
     ("actions", "Actions", "Your own commands in the right-click menu, by type."),
     ("about", "About", "Version, updates, and where your data lives."),
@@ -333,6 +338,7 @@ impl Panel {
             "exclusions" => self.render_exclusions(&t, window, cx),
             "layout" => self.render_layout(&t, window, cx),
             "actions" => self.render_actions(&t, window, cx),
+            "codes" => self.render_codes_settings(&t, cx),
             _ => self.render_about(&t, cx),
         };
         let section = div()
@@ -991,6 +997,73 @@ impl Panel {
     }
 }
 
+impl Panel {
+    /// Two-factor codes: the counts, Manage / Import / Add (each comes back here on Esc), and the
+    /// three switches.
+    fn render_codes_settings(&mut self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let list = clippy_core::codes::list(&self.db.lock().unwrap()).unwrap_or_default();
+        let pinned = list.iter().filter(|c| c.pinned).count();
+        let available = self.cipher.as_ref().is_some_and(|c| c.available());
+        let problem = self.cipher.as_ref().map_or("Codes aren’t available on this computer.".to_string(), |c| c.problem());
+        let s = self.settings.clone();
+        let mut summary = format!("{} {}", list.len(), if list.len() == 1 { "code" } else { "codes" });
+        if pinned > 0 {
+            summary.push_str(&format!(" · {pinned} pinned"));
+        }
+        let open = |p: &Panel, view: View, enabled: bool, cx: &mut Context<Self>| -> Option<OnClick> {
+            let _ = p;
+            enabled.then(|| -> OnClick { Box::new(cx.listener(move |p, _: &ClickEvent, w, cx| p.open_codes_screen(view, true, w, cx))) })
+        };
+        let mut yours = vec![
+            sans(13.0, W4, t.fg).child(summary).into_any_element(),
+            div().h(px(8.0)).into_any_element(),
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(px(6.0))
+                .child(text_btn("codes-manage-list", "Manage list →", "", 28.0, open(self, View::CodesManage, !list.is_empty(), cx), cx))
+                .child(text_btn("codes-import-file", "Import file…", "", 28.0, open(self, View::CodesImport, available, cx), cx))
+                .child(text_btn("codes-add-code", "Add code…", "", 28.0, open(self, View::CodesAdd, available, cx), cx))
+                .into_any_element(),
+        ];
+        if !available {
+            yours.push(div().h(px(6.0)).into_any_element());
+            yours.push(sans(12.0, W4, t.warnt).child(problem).into_any_element());
+        }
+        let chord = if s.hotkey_codes.is_empty() { "not set".to_string() } else { s.hotkey_codes.replace('+', " ") };
+        let copying = group(
+            "Copying a code",
+            420.0,
+            vec![
+                row(
+                    "Clear the clipboard 30 s after copying a code",
+                    toggle("toggle-clear-clipboard", s.codes_clear_clipboard, true, self.set(move |x| x.codes_clear_clipboard = !s.codes_clear_clipboard, cx), t),
+                    None,
+                    false,
+                    t,
+                ),
+                row(
+                    "Hide codes until selected",
+                    toggle("toggle-mask-codes", s.codes_mask, true, self.set(move |x| x.codes_mask = !s.codes_mask, cx), t),
+                    None,
+                    false,
+                    t,
+                ),
+                row("Open codes shortcut", sans(13.0, W4, t.ink(t.t2)).child(chord), Some("Set in Shortcuts."), false, t),
+                row(
+                    "Show the next code in the last 5 s",
+                    toggle("toggle-next-code", s.codes_show_next, true, self.set(move |x| x.codes_show_next = !s.codes_show_next, cx), t),
+                    None,
+                    false,
+                    t,
+                ),
+            ],
+            t,
+        );
+        groups(vec![group("Your codes", 420.0, yours, t), copying]).into_any_element()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1005,6 +1078,7 @@ mod tests {
     fn sections_by_id() {
         assert_eq!(section_id("Hotkeys"), "shortcuts");
         assert_eq!(section_id("layout"), "layout");
-        assert_eq!(section_id("codes"), "general", "a section not shown yet falls back");
+        assert_eq!(section_id("codes"), "codes");
+        assert_eq!(section_id("devices"), "general", "a section not shown yet falls back");
     }
 }

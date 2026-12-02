@@ -4,6 +4,7 @@
 //! `panel_model.dart`, `panel_view.dart`, `header.dart`, `footer.dart`, `strip.dart`,
 //! `empty_state.dart`, `incognito_banner.dart` and `keymap.dart`.
 
+mod codes_tab;
 mod overlays;
 mod settings;
 mod views;
@@ -52,6 +53,9 @@ pub enum View {
     Edit,
     Colour,
     Pair,
+    CodesAdd,
+    CodesImport,
+    CodesManage,
 }
 
 struct Toast {
@@ -150,6 +154,9 @@ pub struct Panel {
     tips_checked: bool,
     edit: Option<views::EditState>,
     settings_ui: settings::SettingsUi,
+    codes_ui: codes_tab::CodesUi,
+    /// Electron's safeStorage: two-factor secrets. None where codes aren't available.
+    pub cipher: Option<std::rc::Rc<dyn clippy_core::codes::Cipher>>,
     colour: Option<(i64, usize)>,
 }
 
@@ -204,6 +211,8 @@ impl Panel {
             tips_checked: false,
             edit: None,
             settings_ui: settings::SettingsUi::default(),
+            codes_ui: codes_tab::CodesUi::default(),
+            cipher: None,
             colour: None,
         };
         panel.refresh(cx);
@@ -234,7 +243,9 @@ impl Panel {
         let resumed = self.incognito.tick(now);
         let minute = now / 60_000 != self.now / 60_000;
         self.now = now;
-        if resumed || self.incognito.is_active() || minute {
+        // Codes turn over with the clock.
+        let codes = self.tab == Tab::Codes && self.view == View::List;
+        if resumed || self.incognito.is_active() || minute || codes {
             cx.notify();
         }
     }
@@ -568,7 +579,8 @@ impl Panel {
             self.show_tip_if_due(cx);
         }
         // Screenshots without sending keys to the desktop: CLIPPY_DEV_OVERLAY opens one overlay.
-        match std::env::var("CLIPPY_DEV_OVERLAY").as_deref() {
+        let v = std::env::var("CLIPPY_DEV_OVERLAY");
+        match v.as_deref() {
             Ok("type") => self.open_type_menu(cx),
             Ok("palette") => self.open_palette(window, cx),
             Ok("context") => {
@@ -577,6 +589,25 @@ impl Panel {
                 }
             }
             Ok("query") => self.set_query("capture", window, cx),
+            Ok("codes") | Ok("codes-add") => {
+                // Test codes for the dev profile: RFC 6238's published secret.
+                if let Some(c) = self.cipher.clone() {
+                    let db = self.db.lock().unwrap();
+                    if clippy_core::codes::count(&db).unwrap_or(0) == 0 {
+                        for uri in [
+                            "otpauth://totp/GitHub:dev@example.com?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=GitHub",
+                            "otpauth://totp/Example:test?secret=JBSWY3DPEHPK3PXP&issuer=Example&digits=8",
+                            "otpauth://hotp/Bank:me?secret=JBSWY3DPEHPK3PXQ&issuer=Bank&counter=3",
+                        ] {
+                            let _ = clippy_core::codes::add_uri(&db, c.as_ref(), uri, now_ms());
+                        }
+                    }
+                }
+                self.tab = Tab::Codes;
+                if v.as_deref() == Ok("codes-add") {
+                    self.open_codes_screen(View::CodesAdd, false, window, cx);
+                }
+            }
             Ok(v) if v.starts_with("settings") => {
                 self.open_settings(window, cx);
                 if let Some(section) = v.strip_prefix("settings:") {
@@ -776,6 +807,27 @@ impl Panel {
                 window.prevent_default();
             }
             return;
+        }
+        if matches!(self.view, View::CodesAdd | View::CodesImport | View::CodesManage) {
+            if self.codes_screen_key(ev, window, cx) {
+                cx.stop_propagation();
+                window.prevent_default();
+            }
+            return;
+        }
+        if self.tab == Tab::Codes && self.view == View::List {
+            match self.codes_key(ev, window, cx) {
+                Some(handled) => {
+                    if handled {
+                        cx.stop_propagation();
+                        window.prevent_default();
+                    }
+                    return;
+                }
+                // Esc and Backspace act as on clips; the rest type into the search field.
+                None if !matches!(ev.keystroke.key.as_str(), "escape") => return,
+                None => {}
+            }
         }
         let ks = &ev.keystroke;
         let m = ks.modifiers;
@@ -1021,6 +1073,7 @@ impl Panel {
             .child(tab("All", Tab::All, self, cx))
             .child(div().w(px(22.0)))
             .child(tab("Favourites", Tab::Favourites, self, cx))
+            .when(self.cipher.is_some(), |d| d.child(div().w(px(22.0))).child(tab("Codes", Tab::Codes, self, cx)))
             .child(div().w(px(1.0)).h(px(20.0)).mx(px(18.0)).bg(t.ink(t.hl)))
             .child(incognito_el)
             .child(settings_el)
@@ -1542,13 +1595,23 @@ impl Render for Panel {
         let banner = self.render_banner(cx);
         let main = match self.view {
             View::List if self.clips.is_empty() => self.render_empty(cx),
+            View::List if self.tab == Tab::Codes => self.render_codes(window, cx),
             View::List => self.render_strip(window, cx),
             View::Settings => div().into_any_element(),
+            View::CodesAdd => self.render_add_code(window, cx),
+            View::CodesImport => self.render_placeholder("Import codes", cx),
+            View::CodesManage => self.render_placeholder("Manage codes", cx),
             View::Edit => self.render_edit(window, cx),
             View::Colour => self.render_colour(cx),
             View::Pair => self.render_placeholder("Pair a phone", cx),
         };
-        let footer = if self.multi() && self.view == View::List { self.render_multi_footer(cx) } else { self.render_footer(cx) };
+        let footer = if self.tab == Tab::Codes && self.view == View::List {
+            self.render_codes_footer(cx)
+        } else if self.multi() && self.view == View::List {
+            self.render_multi_footer(cx)
+        } else {
+            self.render_footer(cx)
+        };
         let overlay = self.render_overlay(window, cx);
         let toast = self.toast.as_ref().map(|ts| div().absolute().right(px(16.0)).bottom(px(46.0)).child(toast_view(&ts.text, ts.warn, None, cx)));
         root.child(header)

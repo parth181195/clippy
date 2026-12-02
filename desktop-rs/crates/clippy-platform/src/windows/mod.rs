@@ -4,6 +4,7 @@ mod autostart;
 mod clipboard;
 mod focus;
 mod paste;
+mod safe_storage;
 pub mod single_instance;
 mod sound;
 mod window;
@@ -12,6 +13,7 @@ pub use autostart::{install_autostart, uninstall_autostart};
 pub use clipboard::{ClipboardWatcher, read_text, start_clipboard_watcher, write_text};
 pub use focus::{focused_app, modifiers_held};
 pub use paste::{paste_text, should_force_shifted_paste};
+pub use safe_storage::SafeStorage;
 pub use sound::play_copy_sound;
 pub use window::{
     PANEL_COLUMN_WIDTH, PANEL_STRIP_HEIGHT, foreground_window, hide_panel, is_window_visible, show_panel, style_panel,

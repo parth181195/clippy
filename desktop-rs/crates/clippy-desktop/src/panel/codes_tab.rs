@@ -1,0 +1,760 @@
+//! The Codes tab: a note bar, then a row of code cards refreshed every second, or the empty
+//! state; its footer; its keys; and the Add a code screen. Port of 0.5's `codes/codes_view.dart`,
+//! `code_card.dart`, `codes_controller.dart` and `add_code_view.dart`. A pasted or copied code is
+//! Clippy's own clipboard write, never a clip, and the clipboard clears 30 s later if it still
+//! holds it.
+
+use std::rc::Rc;
+
+use clippy_core::codes::{self, Cipher, CodeEntry, CodeInput, CodeNow};
+use clippy_core::otp::{OtpAlgorithm, OtpKind, OtpParams, generate, group_code, is_valid_base32, norm_secret};
+use clippy_core::otpauth::parse_otpauth;
+use gpui_kit::{ElementId, Rgba, rgb};
+
+use super::*;
+use crate::controls::{OnClick, segmented, text_input};
+use crate::ui::{MONO, glyph_filled, mono};
+
+pub const CARD_W: f32 = 248.0;
+pub const CARD_H: f32 = 232.0;
+
+const TILES: [u32; 8] = [0x3B6FD8, 0x7A3B7E, 0x55557A, 0x8A4FD8, 0x2E9C82, 0x4F7EB0, 0xB0644F, 0x4F9EB0];
+
+/// An issuer's monogram colour, from its name.
+fn issuer_colour(issuer: &str) -> Rgba {
+    let mut h: u32 = 0;
+    for ch in issuer.to_lowercase().chars() {
+        // Dart's runes are code points; its & 0x7fffffff keeps h positive.
+        h = (h.wrapping_mul(31).wrapping_add(ch as u32)) & 0x7fff_ffff;
+    }
+    rgb(TILES[h as usize % TILES.len()])
+}
+
+/// The Codes tab's own state.
+#[derive(Default)]
+pub(super) struct CodesUi {
+    selected: Option<i64>,
+    /// Ctrl M flips Mask codes for the session.
+    flip_mask: bool,
+    /// A card's "Pasted" or "Copied" line, for 8 s: (text, until ms).
+    status: HashMap<i64, (String, i64)>,
+    /// When the copied code leaves the clipboard (ms), while it's armed.
+    clear_at: Option<i64>,
+    revealed_for: Option<i64>,
+    pub(super) scroll: ScrollHandle,
+    add: Option<AddForm>,
+    /// Esc from Add, Import or Manage goes back to Settings (opened there).
+    pub(super) from_settings: bool,
+}
+
+#[derive(Default)]
+struct AddForm {
+    link: Option<Entity<InputState>>,
+    issuer: Option<Entity<InputState>>,
+    account: Option<Entity<InputState>>,
+    secret: Option<Entity<InputState>>,
+    kind: Option<OtpKind>,
+    digits: u32,
+    period: u32,
+    algorithm: Option<OtpAlgorithm>,
+    error: Option<String>,
+}
+
+impl Panel {
+    pub(super) fn cipher(&self) -> Option<Rc<dyn Cipher>> {
+        self.cipher.clone()
+    }
+
+    fn codes_available(&self) -> bool {
+        self.cipher.as_ref().is_some_and(|c| c.available())
+    }
+
+    fn codes_problem(&self) -> String {
+        self.cipher.as_ref().map_or("Codes aren’t available on this computer.".into(), |c| c.problem())
+    }
+
+    /// The codes the search matches: issuer, account and tags.
+    fn visible_codes(&self) -> Vec<CodeEntry> {
+        let all = codes::list(&self.db.lock().unwrap()).unwrap_or_default();
+        let q = self.query.trim().to_lowercase();
+        if q.is_empty() {
+            return all;
+        }
+        all.into_iter()
+            .filter(|c| c.issuer.to_lowercase().contains(&q) || c.account.to_lowercase().contains(&q) || c.tags.iter().any(|t| t.to_lowercase().contains(&q)))
+            .collect()
+    }
+
+    fn selected_code(&self, visible: &[CodeEntry]) -> Option<CodeEntry> {
+        visible.iter().find(|c| Some(c.id) == self.codes_ui.selected).or(visible.first()).cloned()
+    }
+
+    fn masking(&self) -> bool {
+        self.settings.codes_mask != self.codes_ui.flip_mask
+    }
+
+    fn say(&mut self, id: i64, text: String) {
+        self.codes_ui.status.insert(id, (text, now_ms() + 8000));
+    }
+
+    /// Enter, or a click on a card: the code into the app below.
+    fn paste_code(&mut self, id: i64, cx: &mut Context<Self>) {
+        let Some(cipher) = self.cipher() else { return };
+        let code = codes::code_for(&self.db.lock().unwrap(), cipher.as_ref(), id, now_ms());
+        let Some(code) = code else { return };
+        self.codes_ui.selected = Some(id);
+        self.say(id, "Pasted · not saved to history".into());
+        // Never a clip: the watcher skips this write.
+        self.control.ignore_text(&code);
+        self.paste_text(code.clone(), false, cx);
+        self.arm_clear(code, cx);
+    }
+
+    /// Ctrl C.
+    fn copy_code(&mut self, id: i64, cx: &mut Context<Self>) {
+        let Some(cipher) = self.cipher() else { return };
+        let code = codes::code_for(&self.db.lock().unwrap(), cipher.as_ref(), id, now_ms());
+        let Some(code) = code else { return };
+        self.control.ignore_text(&code);
+        #[cfg(windows)]
+        let _ = clippy_platform::write_text(&code);
+        self.say(id, "Copied · not saved to history".into());
+        self.arm_clear(code, cx);
+        cx.notify();
+    }
+
+    /// 30 s later the clipboard is wiped, only if it still holds the code.
+    fn arm_clear(&mut self, code: String, cx: &mut Context<Self>) {
+        if !self.settings.codes_clear_clipboard {
+            self.codes_ui.clear_at = None;
+            return;
+        }
+        let at = now_ms() + 30_000;
+        self.codes_ui.clear_at = Some(at);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(30)).await;
+            let _ = this.update(cx, |p, cx| {
+                if p.codes_ui.clear_at != Some(at) {
+                    return; // a newer code took over
+                }
+                p.codes_ui.clear_at = None;
+                #[cfg(windows)]
+                if clippy_platform::read_text().as_deref() == Some(code.as_str()) {
+                    p.control.ignore_text("");
+                    let _ = clippy_platform::write_text("");
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn move_code(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let v = self.visible_codes();
+        if v.is_empty() {
+            return;
+        }
+        let i = self.selected_code(&v).and_then(|s| v.iter().position(|c| c.id == s.id)).unwrap_or(0) as isize;
+        self.codes_ui.selected = Some(v[(i + delta).rem_euclid(v.len() as isize) as usize].id);
+        cx.notify();
+    }
+
+    /// The open-codes hotkey: the panel, straight into Codes.
+    pub fn show_codes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.cipher.is_none() {
+            return;
+        }
+        self.view = View::List;
+        self.tab = Tab::Codes;
+        self.show(window, cx);
+    }
+
+    pub(super) fn open_codes_screen(&mut self, view: View, from_settings: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if view != View::CodesManage && !self.codes_available() {
+            return self.show_toast(&self.codes_problem(), true, cx);
+        }
+        self.overlay = None;
+        self.codes_ui.from_settings = from_settings;
+        self.codes_ui.add = None;
+        self.view = view;
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    pub(super) fn close_codes_screen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.codes_ui.add = None;
+        if self.codes_ui.from_settings {
+            self.codes_ui.from_settings = false;
+            self.open_settings(window, cx);
+        } else {
+            self.view = View::List;
+            self.search.update(cx, |s, cx| s.focus(window, cx));
+            cx.notify();
+        }
+    }
+
+    /// Keys while the Codes tab is open: the arrows, Enter, Ctrl C, Ctrl Shift P, Ctrl N and
+    /// Ctrl M act on codes; Ctrl Shift A / O / E open Add, Import and Manage. `None` lets the
+    /// rest through (typing searches, Esc, Alt).
+    pub(super) fn codes_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> Option<bool> {
+        let ks = &ev.keystroke;
+        let (ctrl, shift, alt) = (ks.modifiers.control, ks.modifiers.shift, ks.modifiers.alt);
+        let v = self.visible_codes();
+        let sel = self.selected_code(&v);
+        match ks.key.as_str() {
+            "left" | "up" if !ctrl && !alt => self.move_code(-1, cx),
+            "right" | "down" if !ctrl && !alt => self.move_code(1, cx),
+            "enter" if !ev.is_held => {
+                if let Some(c) = sel {
+                    self.paste_code(c.id, cx);
+                }
+            }
+            "c" if ctrl && !shift && self.query.is_empty() => {
+                if let Some(c) = sel {
+                    self.copy_code(c.id, cx);
+                }
+            }
+            "p" if ctrl && shift => {
+                if let Some(c) = sel {
+                    let _ = codes::set_pinned(&self.db.lock().unwrap(), c.id, !c.pinned);
+                    cx.notify();
+                }
+            }
+            "n" if ctrl && !shift => {
+                if let Some(c) = sel.filter(|c| c.kind == OtpKind::Hotp) {
+                    let _ = codes::hotp_next(&self.db.lock().unwrap(), c.id);
+                    cx.notify();
+                }
+            }
+            "m" if ctrl && !shift => {
+                self.codes_ui.flip_mask = !self.codes_ui.flip_mask;
+                cx.notify();
+            }
+            "a" if ctrl && shift => self.open_codes_screen(View::CodesAdd, false, window, cx),
+            "o" if ctrl && shift => self.open_codes_screen(View::CodesImport, false, window, cx),
+            "e" if ctrl && shift => {
+                if !v.is_empty() || codes::count(&self.db.lock().unwrap()).unwrap_or(0) > 0 {
+                    self.open_codes_screen(View::CodesManage, false, window, cx)
+                }
+            }
+            // Clip keys don't act on codes.
+            "s" | "e" | "o" | "k" | "u" | "p" if ctrl => {}
+            "delete" | "space" => return None,
+            _ => return None,
+        }
+        Some(true)
+    }
+
+    // ── Rendering ──
+
+    fn code_card(&self, e: &CodeEntry, now: Option<&CodeNow>, selected: bool, masked: bool, status: Option<&str>, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let ink = if selected { t.stagefg } else { t.fg };
+        let soft = if selected { alpha(t.stagefg, 0.62) } else { t.ink(t.t3) };
+        let left = now.map_or(0, |n| n.remaining);
+        let urgent = e.kind != OtpKind::Hotp && left > 0 && left <= 5;
+        let hide = masked && !selected;
+        let broken_text = if self.codes_available() { "Needs re-import" } else { "Can’t unlock" };
+        let code: AnyElement = match now {
+            Some(n) if !n.broken => mono(34.0, W6, ink)
+                .line_height(px(40.0))
+                .whitespace_nowrap()
+                .child(if hide { group_code(&"•".repeat(e.digits as usize)) } else { group_code(n.code.as_deref().unwrap_or("")) })
+                .into_any_element(),
+            _ => sans(15.0, W5, t.warnt).child(broken_text).into_any_element(),
+        };
+        let monogram = div()
+            .size(px(28.0))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(6.0))
+            .bg(issuer_colour(&e.issuer))
+            .child(sans(15.0, W6, rgb(0xFFFFFF)).child(e.issuer.chars().next().map_or("?".into(), |c| c.to_uppercase().to_string())));
+        let names = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .child(sans(15.0, W6, ink).truncate().child(e.issuer.clone()))
+            .when(!e.account.is_empty(), |d| d.child(sans(12.0, W4, soft).truncate().child(e.account.clone())));
+        let totp = e.kind != OtpKind::Hotp && now.is_some_and(|n| !n.broken);
+        let bar = div()
+            .h(px(2.0))
+            .w_full()
+            .rounded(px(1.0))
+            .bg(if selected { alpha(t.stagefg, 0.12) } else { t.ink(0.12) })
+            .child(
+                div()
+                    .h_full()
+                    .w(relative(left as f32 / e.period.max(1) as f32))
+                    .bg(if urgent { t.warnt } else if selected { t.stagefg } else { t.ink(t.t2) }),
+            );
+        let id = e.id;
+        let mut body = div()
+            .id(("code", id as usize))
+            .w(px(CARD_W))
+            .h(px(CARD_H))
+            .flex_none()
+            .p(px(16.0))
+            .rounded(px(8.0))
+            .bg(if selected { t.stage } else { t.card })
+            .border_1()
+            .border_color(if selected { t.stage } else { t.ink(0.06) })
+            .cursor_pointer()
+            .flex()
+            .flex_col()
+            .on_click(cx.listener(move |p, _: &ClickEvent, _, cx| p.paste_code(id, cx)))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .child(monogram)
+                    .child(div().w(px(10.0)))
+                    .child(names)
+                    .when(e.kind != OtpKind::Totp, |d| d.child(div().w(px(6.0))).child(sans(11.0, W4, soft).child(e.kind.label())))
+                    .when(e.pinned, |d| d.child(div().w(px(6.0))).child(glyph_filled("pin", 12.0, soft))),
+            )
+            .child(div().h(px(18.0)))
+            .child(code)
+            .when(hide, |d| d.child(sans(12.0, W4, soft).child("Select to reveal")))
+            .child(div().h(px(10.0)));
+        if e.kind == OtpKind::Hotp {
+            body = body.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .child(sans(12.0, W4, soft).flex_1().child(format!("counter #{}", e.counter)))
+                    .when(selected, |d| {
+                        d.child(text_btn(
+                            ("hotp-next", id as usize),
+                            "Next",
+                            "Ctrl N",
+                            28.0,
+                            Some(Box::new(cx.listener(move |p, _: &ClickEvent, _, cx| {
+                                cx.stop_propagation();
+                                let _ = codes::hotp_next(&p.db.lock().unwrap(), id);
+                                cx.notify();
+                            }))),
+                            cx,
+                        ))
+                    }),
+            );
+        } else if totp {
+            let next = now.and_then(|n| n.next.clone()).filter(|_| !hide);
+            body = body.child(bar).child(div().h(px(6.0))).child(
+                div()
+                    .flex()
+                    .items_center()
+                    .child(sans(12.0, W4, if urgent { t.warnt } else { soft }).child(format!("{left}s")))
+                    .child(div().flex_1())
+                    .when_some(next, |d, n| d.child(mono(13.0, W4, soft).truncate().child(format!("next {}", group_code(&n))))),
+            );
+        }
+        let foot = status.map(str::to_string).unwrap_or_else(|| e.tags.iter().take(2).cloned().collect::<Vec<_>>().join(" · "));
+        body.child(div().flex_1())
+            .child(sans(12.0, W4, if status.is_some() { ink } else { soft }).truncate().child(foot))
+            .into_any_element()
+    }
+
+    pub(super) fn render_codes(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let t = theme(cx).clone();
+        let _ = window;
+        let now = now_ms();
+        self.codes_ui.status.retain(|_, (_, until)| *until > now);
+        // One lock at a time: a guard held across visible_codes() would wait on itself.
+        let total = codes::count(&self.db.lock().unwrap()).unwrap_or(0);
+        let visible = self.visible_codes();
+        let available = self.codes_available();
+        let buttons = div()
+            .flex()
+            .items_center()
+            .when(total > 0, |d| {
+                d.child(text_btn(
+                    "codes-manage",
+                    "Manage",
+                    "Ctrl Shift E",
+                    24.0,
+                    Some(Box::new(cx.listener(|p, _: &ClickEvent, w, cx| p.open_codes_screen(View::CodesManage, false, w, cx)))),
+                    cx,
+                ))
+            })
+            .when(available, |d| {
+                d.child(text_btn(
+                    "codes-import",
+                    "Import",
+                    "Ctrl Shift O",
+                    24.0,
+                    Some(Box::new(cx.listener(|p, _: &ClickEvent, w, cx| p.open_codes_screen(View::CodesImport, false, w, cx)))),
+                    cx,
+                ))
+            });
+        let note = div()
+            .h(px(32.0))
+            .flex_none()
+            .px(px(16.0))
+            .flex()
+            .items_center()
+            .border_b_1()
+            .border_color(t.ink(t.hl))
+            .child(sans(12.0, W4, t.ink(t.t3)).flex_1().min_w_0().truncate().child("Generated on this computer · never saved to history or sent to your phone"))
+            .child(buttons);
+        let body: AnyElement = if total == 0 {
+            let (title, text) = if available {
+                ("No two-factor codes yet".to_string(), "Import them from Ente Auth, or add one with its secret or an otpauth:// link.".to_string())
+            } else {
+                (self.codes_problem(), "Clippy keeps two-factor secrets encrypted with a key only your Windows account can unlock.".to_string())
+            };
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .px(px(24.0))
+                .child(sans(18.0, W6, t.fg).child(title))
+                .child(div().h(px(8.0)))
+                .child(sans(14.0, W4, t.ink(t.t2)).max_w(px(520.0)).text_center().line_height(px(21.0)).child(text))
+                .when(available, |d| {
+                    d.child(div().h(px(12.0))).child(
+                        div()
+                            .flex()
+                            .gap(px(6.0))
+                            .child(primary_btn(
+                                "codes-empty-import",
+                                "Import from Ente Auth",
+                                "Ctrl Shift O",
+                                30.0,
+                                None,
+                                cx.listener(|p, _: &ClickEvent, w, cx| p.open_codes_screen(View::CodesImport, false, w, cx)),
+                                cx,
+                            ))
+                            .child(text_btn(
+                                "codes-empty-add",
+                                "Add manually",
+                                "Ctrl Shift A",
+                                30.0,
+                                Some(Box::new(cx.listener(|p, _: &ClickEvent, w, cx| p.open_codes_screen(View::CodesAdd, false, w, cx)))),
+                                cx,
+                            )),
+                    )
+                })
+                .into_any_element()
+        } else if visible.is_empty() {
+            div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(sans(14.0, W4, t.ink(t.t2)).child(format!("No codes match “{}”", self.query)))
+                .into_any_element()
+        } else {
+            let cipher = self.cipher();
+            let nows: HashMap<i64, CodeNow> = cipher
+                .map(|c| codes::now(&self.db.lock().unwrap(), c.as_ref(), now, self.settings.codes_show_next).unwrap_or_default())
+                .unwrap_or_default()
+                .into_iter()
+                .map(|n| (n.id, n))
+                .collect();
+            let sel = self.selected_code(&visible).map(|c| c.id);
+            // Moves only when the selection does, like the clips strip.
+            if sel != self.codes_ui.revealed_for
+                && let Some(i) = visible.iter().position(|c| Some(c.id) == sel)
+            {
+                let width = f32::from(window.viewport_size().width);
+                let offset = -f32::from(self.codes_ui.scroll.offset().x);
+                let (l, r) = (i as f32 * (CARD_W + 12.0), i as f32 * (CARD_W + 12.0) + CARD_W + 32.0);
+                let to = if l < offset { l } else if r > offset + width { r - width } else { offset };
+                self.codes_ui.scroll.set_offset(point(px(-to), px(0.0)));
+                self.codes_ui.revealed_for = sel;
+            }
+            let masked = self.masking();
+            let cards: Vec<AnyElement> = visible
+                .iter()
+                .map(|e| {
+                    let status = self.codes_ui.status.get(&e.id).map(|(s, _)| s.clone());
+                    self.code_card(e, nows.get(&e.id), Some(e.id) == sel, masked, status.as_deref(), &t, cx)
+                })
+                .collect();
+            let extent = visible.len() as f32 * (CARD_W + 12.0) + 20.0;
+            let max = (extent - f32::from(window.viewport_size().width)).max(0.0);
+            let scroll = self.codes_ui.scroll.clone();
+            div()
+                .id("codes-strip")
+                .size_full()
+                .flex()
+                .items_start()
+                .gap(px(12.0))
+                .px(px(16.0))
+                .py(px(12.0))
+                .overflow_x_scroll()
+                .track_scroll(&self.codes_ui.scroll)
+                .on_scroll_wheel(cx.listener(move |_p, ev: &ScrollWheelEvent, window, cx| {
+                    let d = ev.delta.pixel_delta(window.line_height());
+                    if f32::from(d.x) == 0.0 && f32::from(d.y) != 0.0 {
+                        let cur = scroll.offset();
+                        scroll.set_offset(point(px((f32::from(cur.x) + f32::from(d.y) * 2.0).clamp(-max, 0.0)), cur.y));
+                        cx.notify();
+                    }
+                }))
+                .children(cards)
+                .into_any_element()
+        };
+        div().size_full().flex().flex_col().child(note).child(div().flex_1().min_h_0().child(body)).into_any_element()
+    }
+
+    /// The footer while Codes is open: "x of y codes", the auto-clear countdown, the keys.
+    pub(super) fn render_codes_footer(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let t = theme(cx).clone();
+        let total = codes::count(&self.db.lock().unwrap()).unwrap_or(0);
+        let visible = self.visible_codes();
+        let mut text = format!("{} of {} codes", visible.len(), total);
+        if let Some(at) = self.codes_ui.clear_at {
+            text.push_str(&format!(" · Clipboard clears in {}s", ((at - now_ms()).max(0) as f64 / 1000.0).ceil() as i64));
+        }
+        div()
+            .h(px(36.0))
+            .flex_none()
+            .flex()
+            .items_center()
+            .px(px(16.0))
+            .border_t_1()
+            .border_color(t.ink(t.hl))
+            .child(sans(12.0, W4, t.ink(t.t3)).child(text))
+            .child(div().flex_1())
+            .when(!visible.is_empty(), |d| d.child(key_hint("Paste", "↵", true, cx)).child(div().w(px(20.0))).child(key_hint("Copy", "Ctrl C", false, cx)))
+            .into_any_element()
+    }
+
+    // ── Add a code ──
+
+    fn add_field(&mut self, which: fn(&mut AddForm) -> &mut Option<Entity<InputState>>, placeholder: &str, window: &mut Window, cx: &mut Context<Self>) -> Entity<InputState> {
+        let form = self.codes_ui.add.get_or_insert_with(|| AddForm { digits: 6, period: 30, ..Default::default() });
+        if let Some(e) = which(form) {
+            return e.clone();
+        }
+        let placeholder = placeholder.to_string();
+        let e = cx.new(|cx| {
+            let mut s = InputState::new(window, cx);
+            s.set_placeholder(placeholder, window, cx);
+            s
+        });
+        cx.subscribe_in(&e, window, |p: &mut Panel, _, ev: &InputEvent, w, cx| match ev {
+            InputEvent::PressEnter { .. } => p.add_code(w, cx),
+            InputEvent::Change => {
+                if let Some(f) = p.codes_ui.add.as_mut() {
+                    f.error = None;
+                }
+                cx.notify();
+            }
+            _ => {}
+        })
+        .detach();
+        *which(self.codes_ui.add.as_mut().unwrap()) = Some(e.clone());
+        e
+    }
+
+    fn add_value(&self, which: fn(&AddForm) -> &Option<Entity<InputState>>, cx: &App) -> String {
+        self.codes_ui.add.as_ref().and_then(|f| which(f).as_ref()).map_or(String::new(), |e| e.read(cx).value().to_string())
+    }
+
+    /// What the form would add: (params, issuer, account), or why not.
+    fn add_draft(&self, cx: &App) -> Result<Option<(OtpParams, String, String)>, String> {
+        let Some(f) = self.codes_ui.add.as_ref() else { return Ok(None) };
+        let link = self.add_value(|f| &f.link, cx);
+        if !link.trim().is_empty() {
+            let p = parse_otpauth(&link)?;
+            return Ok(Some((p.params, p.issuer, p.account)));
+        }
+        let secret = self.add_value(|f| &f.secret, cx);
+        if secret.trim().is_empty() {
+            return Ok(None);
+        }
+        if !is_valid_base32(&secret) {
+            return Err("The secret isn’t valid base32.".into());
+        }
+        let kind = f.kind.unwrap_or(OtpKind::Totp);
+        let steam = kind == OtpKind::Steam;
+        let params = OtpParams {
+            kind,
+            secret: norm_secret(&secret),
+            algorithm: f.algorithm.unwrap_or(OtpAlgorithm::Sha1),
+            digits: if steam { 5 } else { f.digits },
+            period: if steam { 30 } else { f.period },
+            counter: 0,
+        };
+        Ok(Some((params, self.add_value(|f| &f.issuer, cx), self.add_value(|f| &f.account, cx))))
+    }
+
+    fn add_code(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(cipher) = self.cipher().filter(|c| c.available()) else { return };
+        let draft = self.add_draft(cx);
+        let (params, issuer, account) = match draft {
+            Ok(Some(d)) => d,
+            Ok(None) => return self.set_add_error("Paste an otpauth:// link, or type in the secret.".into(), cx),
+            Err(e) => return self.set_add_error(e, cx),
+        };
+        let link = self.add_value(|f| &f.link, cx);
+        let added = {
+            let db = self.db.lock().unwrap();
+            if link.trim().is_empty() {
+                codes::add(&db, cipher.as_ref(), &CodeInput { issuer, account, params }, now_ms())
+            } else {
+                codes::add_uri(&db, cipher.as_ref(), &link, now_ms())
+            }
+        };
+        match added {
+            Ok(id) => {
+                self.codes_ui.selected = Some(id);
+                let issuer = codes::list(&self.db.lock().unwrap()).unwrap_or_default().into_iter().find(|c| c.id == id).map(|c| c.issuer).unwrap_or_default();
+                if !self.codes_ui.from_settings {
+                    self.tab = Tab::Codes;
+                }
+                self.close_codes_screen(window, cx);
+                self.show_toast(&format!("Added {issuer}"), false, cx);
+            }
+            Err(e) => self.set_add_error(e, cx),
+        }
+    }
+
+    fn set_add_error(&mut self, e: String, cx: &mut Context<Self>) {
+        if let Some(f) = self.codes_ui.add.as_mut() {
+            f.error = Some(e);
+        }
+        cx.notify();
+    }
+
+    fn set_add<F: Fn(&mut AddForm) + 'static>(&self, f: F, cx: &mut Context<Self>) -> OnClick {
+        Box::new(cx.listener(move |p, _: &ClickEvent, _, cx| {
+            if let Some(form) = p.codes_ui.add.as_mut() {
+                f(form);
+                form.error = None;
+            }
+            cx.notify();
+        }))
+    }
+
+    pub(super) fn render_add_code(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let t = theme(cx).clone();
+        let fresh = self.codes_ui.add.is_none();
+        let link = self.add_field(|f| &mut f.link, "otpauth://totp/…", window, cx);
+        let issuer = self.add_field(|f| &mut f.issuer, "Issuer", window, cx);
+        let account = self.add_field(|f| &mut f.account, "Account", window, cx);
+        let secret = self.add_field(|f| &mut f.secret, "Secret (base32)", window, cx);
+        if fresh {
+            link.update(cx, |s, cx| s.focus(window, cx));
+        }
+        let focused = |e: &Entity<InputState>, cx: &App| e.read(cx).focus_handle(cx).is_focused(window);
+        let available = self.codes_available();
+        let draft = self.add_draft(cx);
+        let f = self.codes_ui.add.as_ref().unwrap();
+        let (kind, digits, period, algorithm) = (f.kind.unwrap_or(OtpKind::Totp), f.digits, f.period, f.algorithm.unwrap_or(OtpAlgorithm::Sha1));
+        let error = if !available { Some(self.codes_problem()) } else { f.error.clone().or_else(|| draft.clone().err()) };
+        let label = |s: &str| div().h(px(22.0)).child(sans(12.0, W4, t.ink(t.t3)).child(s.to_string()));
+        let kinds = [(OtpKind::Totp, "TOTP"), (OtpKind::Hotp, "HOTP"), (OtpKind::Steam, "Steam")]
+            .into_iter()
+            .map(|(k, l)| (l.to_string(), kind == k, self.set_add(move |f| f.kind = Some(k), cx)))
+            .collect();
+        let digit_opts = [6u32, 7, 8].into_iter().map(|d| (d.to_string(), digits == d, self.set_add(move |f| f.digits = d, cx))).collect();
+        let periods = [30u32, 60].into_iter().map(|s| (format!("{s} s"), period == s, self.set_add(move |f| f.period = s, cx))).collect();
+        let algos = [OtpAlgorithm::Sha1, OtpAlgorithm::Sha256, OtpAlgorithm::Sha512]
+            .into_iter()
+            .map(|a| (a.as_str().to_string(), algorithm == a, self.set_add(move |f| f.algorithm = Some(a), cx)))
+            .collect();
+        let form = div()
+            .w(px(520.0))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .child(sans(14.0, W6, t.fg).child("Add a code"))
+            .child(div().h(px(10.0)))
+            .child(label("Paste an otpauth:// link"))
+            .child(text_input(&link, 500.0, true, focused(&link, cx), None, &t))
+            .child(div().h(px(12.0)))
+            .child(label("Or type it in"))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(8.0))
+                    .child(text_input(&issuer, 160.0, false, focused(&issuer, cx), None, &t))
+                    .child(text_input(&account, 160.0, false, focused(&account, cx), None, &t))
+                    .child(text_input(&secret, 160.0, true, focused(&secret, cx), None, &t)),
+            )
+            .child(div().h(px(8.0)))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_x(px(18.0))
+                    .gap_y(px(4.0))
+                    .child(segmented("add-kind", kinds, true, &t))
+                    .child(segmented("add-digits", digit_opts, kind != OtpKind::Steam, &t))
+                    .child(segmented("add-period", periods, kind == OtpKind::Totp, &t))
+                    .child(segmented("add-algorithm", algos, kind != OtpKind::Steam, &t)),
+            );
+        let preview_code = draft.as_ref().ok().and_then(|d| d.as_ref()).and_then(|(p, ..)| generate(p, now_ms()).ok());
+        let preview = div()
+            .w(px(300.0))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .child(label("Preview"))
+            .child(div().h(px(4.0)))
+            .child(match draft.as_ref().ok().and_then(|d| d.clone()) {
+                Some((p, issuer, account)) => {
+                    let facts: Vec<String> = [
+                        Some(p.kind.label().to_string()),
+                        (p.kind != OtpKind::Steam).then(|| format!("{} digits", p.digits)),
+                        (p.kind != OtpKind::Hotp).then(|| format!("{} s", p.period)),
+                        (p.kind != OtpKind::Steam).then(|| p.algorithm.as_str().to_string()),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .collect();
+                    div()
+                        .flex()
+                        .flex_col()
+                        .child(sans(15.0, W6, t.fg).truncate().child(if issuer.is_empty() { "Unnamed".to_string() } else { issuer }))
+                        .when(!account.is_empty(), |d| d.child(sans(12.0, W4, t.ink(t.t3)).truncate().child(account)))
+                        .child(div().h(px(10.0)))
+                        .when_some(preview_code, |d, c| d.child(mono(30.0, W6, t.fg).child(group_code(&c))))
+                        .child(div().h(px(6.0)))
+                        .child(sans(12.0, W4, t.ink(t.t3)).child(facts.join(" · ")))
+                        .into_any_element()
+                }
+                None => sans(13.0, W4, t.ink(t.t3)).child("The code shows here as you type.").into_any_element(),
+            })
+            .child(div().h(px(12.0)))
+            .when_some(error, |d, e| d.child(sans(12.0, W4, t.warnt).child(e)).child(div().h(px(8.0))))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .child(primary_btn("add-code", "Add", "↵", 30.0, None, cx.listener(|p, _: &ClickEvent, w, cx| p.add_code(w, cx)), cx))
+                    .child(text_btn("add-cancel", "Cancel", "Esc", 30.0, Some(Box::new(cx.listener(|p, _: &ClickEvent, w, cx| p.close_codes_screen(w, cx)))), cx)),
+            );
+        let _ = MONO;
+        div()
+            .id("add-code-view")
+            .size_full()
+            .overflow_x_scroll()
+            .child(div().pt(px(14.0)).px(px(20.0)).pb(px(12.0)).flex().items_start().gap(px(32.0)).child(form).child(preview))
+            .into_any_element()
+    }
+
+    /// Keys on Add, Import and Manage: Esc goes back; the rest are the fields'.
+    pub(super) fn codes_screen_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if ev.keystroke.key == "escape" {
+            self.close_codes_screen(window, cx);
+            return true;
+        }
+        false
+    }
+
+    pub(super) fn codes_header_tab_id() -> ElementId {
+        ElementId::Name("tab-codes".into())
+    }
+}
