@@ -7,6 +7,7 @@
 mod codes_import;
 mod codes_manage;
 mod codes_tab;
+mod layouts;
 mod overlays;
 mod settings;
 mod views;
@@ -157,6 +158,9 @@ pub struct Panel {
     edit: Option<views::EditState>,
     settings_ui: settings::SettingsUi,
     codes_ui: codes_tab::CodesUi,
+    /// Where the window was placed when last shown: a new position applies when it next opens.
+    docked: Option<String>,
+    list_scrolls: HashMap<String, ScrollHandle>,
     /// Electron's safeStorage: two-factor secrets. None where codes aren't available.
     pub cipher: Option<std::rc::Rc<dyn clippy_core::codes::Cipher>>,
     colour: Option<(i64, usize)>,
@@ -214,6 +218,8 @@ impl Panel {
             edit: None,
             settings_ui: settings::SettingsUi::default(),
             codes_ui: codes_tab::CodesUi::default(),
+            docked: None,
+            list_scrolls: HashMap::new(),
             cipher: None,
             colour: None,
         };
@@ -564,9 +570,12 @@ impl Panel {
             if fg != self.hwnd {
                 self.previous_window = fg;
             }
-            clippy_platform::show_panel(self.hwnd, &self.settings.panel_position);
+            let position = std::env::var("CLIPPY_DEV_POSITION").unwrap_or_else(|_| self.settings.panel_position.clone());
+            clippy_platform::show_panel(self.hwnd, &position);
         }
         self.now = now_ms();
+        self.docked = Some(self.settings.panel_position.clone());
+        self.revealed_for = None;
         self.alt_alone = false;
         #[cfg(windows)]
         {
@@ -1019,12 +1028,14 @@ impl Panel {
                 .into_any_element(),
         );
 
+        let vertical = self.layout() == layouts::Layout::Vertical;
+        let tab_h = if vertical { 44.0 } else { 56.0 };
         let tab = |label: &'static str, which: Tab, p: &Panel, cx: &mut Context<Self>| {
             let sel = p.tab == which;
             let (fg, t2, ring) = (t.fg, t.ink(t.t2), t.ring);
             div()
                 .id(label)
-                .h(px(56.0))
+                .h(px(tab_h))
                 .relative()
                 .flex()
                 .items_center()
@@ -1071,6 +1082,31 @@ impl Panel {
             }),
             cx,
         );
+        if vertical {
+            // Docked: the search on one 44 h row, the tabs and icons on the next.
+            return div()
+                .flex_none()
+                .pt(px(10.0))
+                .pl(px(16.0))
+                .pr(px(12.0))
+                .flex()
+                .flex_col()
+                .child(div().h(px(44.0)).flex().items_center().children(search_row))
+                .child(
+                    div()
+                        .h(px(44.0))
+                        .flex()
+                        .items_center()
+                        .child(tab("All", Tab::All, self, cx))
+                        .child(div().w(px(22.0)))
+                        .child(tab("Favourites", Tab::Favourites, self, cx))
+                        .when(self.cipher.is_some(), |d| d.child(div().w(px(22.0))).child(tab("Codes", Tab::Codes, self, cx)))
+                        .child(div().flex_1())
+                        .child(incognito_el)
+                        .child(settings_el),
+                )
+                .into_any_element();
+        }
         div()
             .h(px(56.0))
             .flex_none()
@@ -1484,7 +1520,10 @@ impl Panel {
 
     fn render_footer(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let t = theme(cx).clone();
-        let stage_showing = !self.multi() && self.selected_clip().is_some();
+        // Only Cards has the stage; elsewhere the footer carries the selected clip's actions.
+        let vertical = self.layout() == layouts::Layout::Vertical;
+        let stage_showing = self.layout() == layouts::Layout::Cards && !self.multi() && self.selected_clip().is_some();
+        let selected = if self.multi() || self.view != View::List { None } else { self.selected_clip().cloned() };
         let caption: AnyElement = if self.incognito.is_active() {
             div().flex().items_center().child(state_dot(Dot::Warn, cx)).child(div().w(px(8.0))).child(sans(12.0, W4, t.warnt).child("Capture paused")).into_any_element()
         } else {
@@ -1498,7 +1537,36 @@ impl Panel {
                 .child(text_btn("caption-pair", "Pair", "", 22.0, Some(Box::new(cx.listener(|p, _: &ClickEvent, _, cx| p.later("Pairing", cx)))), cx))
                 .into_any_element()
         };
-        let actions: Vec<(&str, &str)> = if stage_showing { vec![("Actions", "Ctrl K"), ("Shortcuts", "?")] } else { vec![] };
+        let actions: Vec<(&str, &str)> = if stage_showing {
+            vec![("Actions", "Ctrl K"), ("Shortcuts", "?")]
+        } else if let Some(c) = selected {
+            let second = if self.is_secret(&c) {
+                (if self.revealed.contains(&c.id) { "Hide" } else { "Reveal" }, "Ctrl U")
+            } else {
+                secondary_for(c.content_type)
+            };
+            vec![("Paste", "↵"), second, ("Actions", "Ctrl K")]
+        } else {
+            vec![]
+        };
+        if vertical {
+            // The column's footer: 64 h, the caption over the actions.
+            return div()
+                .h(px(64.0))
+                .flex_none()
+                .flex()
+                .flex_col()
+                .justify_center()
+                .px(px(16.0))
+                .border_t_1()
+                .border_color(t.ink(t.hl))
+                .child(caption)
+                .child(div().h(px(8.0)))
+                .child(div().flex().children(actions.into_iter().enumerate().map(|(i, (l, k))| {
+                    div().when(i > 0, |d| d.ml(px(18.0))).child(key_hint(l, k, !stage_showing && i == 0, cx))
+                })))
+                .into_any_element();
+        }
         div()
             .h(px(36.0))
             .flex_none()
@@ -1606,7 +1674,13 @@ impl Render for Panel {
         let main = match self.view {
             View::List if self.clips.is_empty() => self.render_empty(cx),
             View::List if self.tab == Tab::Codes => self.render_codes(window, cx),
-            View::List => self.render_strip(window, cx),
+            View::List => match self.layout() {
+                layouts::Layout::Cards => self.render_strip(window, cx),
+                layouts::Layout::Mosaic => self.render_mosaic(window, cx),
+                layouts::Layout::Sectioned => self.render_sectioned(window, cx),
+                layouts::Layout::Spotlight => self.render_spotlight(cx),
+                layouts::Layout::Vertical => self.render_vertical(cx),
+            },
             View::Settings => div().into_any_element(),
             View::CodesAdd => self.render_add_code(window, cx),
             View::CodesImport => self.render_import(window, cx),

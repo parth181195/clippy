@@ -12,6 +12,7 @@ mod colour;
 mod controls;
 mod menu;
 mod meta;
+mod mosaic;
 mod oklch;
 mod panel;
 mod stage;
