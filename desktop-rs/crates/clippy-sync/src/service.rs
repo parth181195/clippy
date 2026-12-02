@@ -14,6 +14,7 @@ use clippy_core::db::Db;
 use clippy_core::model::ClipDto;
 use serde_json::json;
 
+use crate::advertiser::Advertiser;
 use crate::server::{Candidate, Event, KeySource, Limits, Outgoing, Server, SessionId};
 use crate::store::{self, PairedDevice};
 use crate::transfers::{Effect, Row, Transfers};
@@ -145,6 +146,9 @@ pub struct SyncService {
     pub changed: bool,
     /// Files and images on their way.
     transfers: Transfers,
+    /// mDNS, while the server listens. Tests turn it off.
+    pub advertise: bool,
+    advertiser: Advertiser,
 }
 
 impl SyncService {
@@ -175,6 +179,8 @@ impl SyncService {
             last_port_try: 0,
             changed: false,
             transfers: Transfers::default(),
+            advertise: true,
+            advertiser: Advertiser::default(),
         }
     }
 
@@ -232,11 +238,23 @@ impl SyncService {
         let server = Server::start(self.bind, self.port, self.candidates.clone(), self.events_tx.clone(), Limits::default())?;
         self.port = server.port;
         self.server = Some(server);
+        // Named after the first paired phone, as v0.4.2 and 0.5 do.
+        if self.advertise {
+            let primary = self.devices().into_iter().next();
+            let (name, id) = primary.map_or(("clippy-desktop".to_string(), "clippy-desktop".to_string()), |d| (d.name, d.device_id));
+            self.advertiser.start(&name, &id, self.port, &self.version.clone());
+        }
         self.changed = true;
         Ok(())
     }
 
+    /// Phones can find this computer by mDNS.
+    pub fn discoverable(&self) -> bool {
+        self.advertiser.active()
+    }
+
     fn stop_server(&mut self) {
+        self.advertiser.stop();
         self.server = None;
         for s in self.sessions.values() {
             s.close(1001);

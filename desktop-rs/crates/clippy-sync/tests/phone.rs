@@ -90,6 +90,7 @@ fn a_phone_pairs_syncs_and_unpairs() {
     let mut svc = SyncService::new(db.clone(), "0.5.0-test");
     svc.bind_to(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
     svc.host_override = Some("127.0.0.1".into());
+    svc.advertise = false;
 
     // Pairing: the QR carries the key.
     svc.begin_pairing(now_ms());
@@ -171,6 +172,7 @@ fn files_go_both_ways() {
     let mut svc = SyncService::new(db.clone(), "0.5.0-test");
     svc.bind_to(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
     svc.host_override = Some("127.0.0.1".into());
+    svc.advertise = false;
     svc.begin_pairing(now_ms());
     let Some(PairingState::Waiting { qr_json, .. }) = svc.pairing().cloned() else { panic!() };
     let qr: Value = serde_json::from_str(&qr_json).unwrap();

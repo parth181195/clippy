@@ -551,6 +551,7 @@ impl Panel {
         let Some(sync) = self.sync.as_ref() else { return div().into_any_element() };
         let phones = sync.phones();
         let (port, port_in_use, address) = (sync.port, sync.port_in_use, sync.lan_address());
+        let undiscoverable = sync.listening() && !sync.discoverable();
         let now = now_ms();
         let mut rows: Vec<AnyElement> = Vec::new();
         if phones.is_empty() {
@@ -681,6 +682,13 @@ impl Panel {
         }
         if port_in_use {
             pair.push(sans(12.0, W4, t.warnt).child(format!("Port {port} is in use by another program: phones can’t connect")).into_any_element());
+        }
+        if undiscoverable {
+            pair.push(
+                sans(12.0, W4, t.ink(t.t3))
+                    .child("Network discovery is off. If this computer’s address changes, pair again.")
+                    .into_any_element(),
+            );
         }
         groups(vec![group("Phones", 640.0, rows, t), group("Pair", 300.0, pair, t)]).into_any_element()
     }
