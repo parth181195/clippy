@@ -10,6 +10,7 @@ mod assets;
 mod card;
 mod colour;
 mod controls;
+mod crash;
 mod links;
 mod menu;
 mod meta;
@@ -96,6 +97,12 @@ fn run(hidden: bool) -> Result<()> {
     let path = dev_db_path().context("no APPDATA")?;
     let db = Db::open(&path)?;
     let settings = Settings::load(db.conn())?;
+    crash::install(settings.error_reporting);
+    // Dev switch: one panic, off the UI thread, then exit.
+    if cfg!(debug_assertions) && std::env::var_os("CLIPPY_DEV_PANIC").is_some() {
+        let _ = std::thread::spawn(|| panic!("a test panic, code 492817")).join();
+        return Ok(());
+    }
     db.learn_thumbnail_sizes()?;
     // 0.5's start-up backfill: thumbnails for phone images, and ≤ 320 px ones in place of
     // v0.4.2's full-size copies. On its own connection, off the UI thread.
@@ -195,6 +202,7 @@ fn run(hidden: bool) -> Result<()> {
                         }
                     }
                     panel.update(cx, |p, cx| p.poll_sync(cx));
+                    crash::set_enabled(panel.read(cx).settings.error_reporting);
                     #[cfg(windows)]
                     shell.rebind(&panel.read(cx).settings);
                     for action in shell.poll() {
