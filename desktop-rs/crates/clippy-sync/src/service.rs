@@ -16,6 +16,7 @@ use serde_json::json;
 
 use crate::server::{Candidate, Event, KeySource, Limits, Outgoing, Server, SessionId};
 use crate::store::{self, PairedDevice};
+use crate::transfers::{Effect, Row, Transfers};
 use crate::wire::{Envelope, HELLO_SKEW_MS, INLINE_LIMIT, PAIRING_TTL_MS, PairingPayload, SYNC_PORT, random_bytes, short_code};
 
 /// How long an explicit send waits before it counts as sent: two ping rounds.
@@ -59,6 +60,8 @@ pub struct PhoneStatus {
 pub enum SendResult {
     Sent(String),
     Queued(String),
+    /// An image or file on its way.
+    Transferring(String),
     Refused(String),
 }
 
@@ -140,6 +143,8 @@ pub struct SyncService {
     last_port_try: i64,
     /// Something the UI shows changed since it last asked.
     pub changed: bool,
+    /// Files and images on their way.
+    transfers: Transfers,
 }
 
 impl SyncService {
@@ -169,6 +174,7 @@ impl SyncService {
             port_in_use: false,
             last_port_try: 0,
             changed: false,
+            transfers: Transfers::default(),
         }
     }
 
@@ -374,6 +380,14 @@ impl SyncService {
                 Event::Closed { session, peer_closed } => self.session_closed(session, peer_closed, now),
             }
         }
+        // Files: offers, chunks, silent phones.
+        {
+            let db = self.db.clone();
+            let db = db.lock().unwrap();
+            let current = &self.current;
+            self.transfers.poll(&db, &|d| current.get(d).copied(), now);
+        }
+        self.apply_transfers(now, &mut notices);
         // Sends past their window count as sent.
         for list in self.in_flight.values_mut() {
             list.retain(|p| {
@@ -428,8 +442,60 @@ impl SyncService {
                 self.backfill(sid, policy, now);
             }
             ("clipboard", "CLIP_NEW") => self.incoming(sid, &id, &e, now, policy, notices),
-            _ => {} // files come with the transfers
+            ("file_transfer", _) => {
+                // Received whatever auto-sync and incognito say: a sent file is deliberate.
+                let name = self.sessions.get(&sid).and_then(|s| s.name.clone()).unwrap_or_else(|| "Your phone".into());
+                let db = self.db.clone();
+                self.transfers.handle(&db.lock().unwrap(), sid, &id, &name, &e, now);
+                self.apply_transfers(now, notices);
+            }
+            _ => {}
         }
+    }
+
+    /// Carries out what the transfers asked for.
+    fn apply_transfers(&mut self, now: i64, notices: &mut Vec<Notice>) {
+        if std::mem::take(&mut self.transfers.changed) {
+            self.changed = true;
+        }
+        for fx in self.transfers.take_effects() {
+            match fx {
+                Effect::Send(sid, e) => {
+                    if let Some(s) = self.sessions.get(&sid) {
+                        s.send(e);
+                    }
+                }
+                Effect::Requeue { device_id, clip_id } => {
+                    // A phone unpaired meanwhile gets no orphan outbox row.
+                    if self.devices().iter().any(|d| d.device_id == device_id) {
+                        store::enqueue_resend(&self.db.lock().unwrap(), &device_id, clip_id, now, None);
+                        self.delivery.insert(clip_id, Delivery::WaitingFor(self.label_of(&device_id)));
+                    }
+                }
+                Effect::Stored(id) => notices.push(Notice::RemoteClip(id)),
+            }
+            self.changed = true;
+        }
+    }
+
+    /// The transfers as the pane shows them.
+    pub fn transfer_rows(&self) -> Vec<Row> {
+        self.transfers.rows()
+    }
+
+    pub fn cancel_transfer(&mut self, id: &str) {
+        self.transfers.cancel(id);
+        let mut n = Vec::new();
+        self.apply_transfers(clippy_core::model::now_ms(), &mut n);
+    }
+
+    pub fn retry_transfer(&mut self, id: &str, now: i64) {
+        let row = self.transfers.rows().into_iter().find(|r| r.id == id);
+        let connected = row.is_some_and(|r| self.current.keys().any(|d| self.label_of(d) == r.device_name));
+        let db = self.db.clone();
+        self.transfers.retry(&db.lock().unwrap(), id, connected, now);
+        let mut n = Vec::new();
+        self.apply_transfers(now, &mut n);
     }
 
     fn refuse(&mut self, sid: SessionId, device_id: &str, reason: &str) {
@@ -552,6 +618,7 @@ impl SyncService {
         for p in pending {
             self.delivery.insert(p.clip_id, Delivery::WaitingFor(p.phone));
         }
+        self.transfers.session_closed(old);
         if let Some(s) = self.sessions.get(&old) {
             s.close(1001);
         }
@@ -658,7 +725,17 @@ impl SyncService {
         };
         let name = self.label_of(&target);
         if !store::text_shaped(summary.content_type) {
-            return SendResult::Refused("Sending images and files comes with file transfer".into());
+            // An image or file: a transfer to that phone only, or its outbox while it's away.
+            if !self.current.contains_key(&target) {
+                store::enqueue_resend(&self.db.lock().unwrap(), &target, clip_id, now, None);
+                self.delivery.insert(clip_id, Delivery::WaitingFor(name.clone()));
+                self.changed = true;
+                return SendResult::Queued(name);
+            }
+            let db = self.db.clone();
+            self.transfers.send(&db.lock().unwrap(), clip_id, &target, &name, now);
+            self.changed = true;
+            return SendResult::Transferring(name);
         }
         let Some(&sid) = self.current.get(&target) else {
             store::enqueue_resend(&self.db.lock().unwrap(), &target, clip_id, now, None);
@@ -696,8 +773,14 @@ impl SyncService {
                 store::remove_outbox(&self.db.lock().unwrap(), e.id);
                 continue;
             };
-            // Queued before it read as a secret: never. Files come with the transfers.
-            if self.masked_or_secret(&summary) || !store::text_shaped(summary.content_type) {
+            // Queued before it read as a secret: never.
+            if self.masked_or_secret(&summary) {
+                store::remove_outbox(&self.db.lock().unwrap(), e.id);
+                continue;
+            }
+            if !store::text_shaped(summary.content_type) {
+                let db = self.db.clone();
+                self.transfers.send(&db.lock().unwrap(), summary.id, device_id, &name, now);
                 store::remove_outbox(&self.db.lock().unwrap(), e.id);
                 continue;
             }
@@ -711,12 +794,20 @@ impl SyncService {
     /// responding.
     fn session_closed(&mut self, sid: SessionId, peer_closed: bool, now: i64) {
         let Some(s) = self.sessions.remove(&sid) else { return };
+        // No longer current before its transfers settle, so what waits goes to the outbox rather
+        // than out on this socket.
+        let was_current = s.device_id.as_ref().is_some_and(|id| self.current.get(id) == Some(&sid));
+        if was_current {
+            self.current.remove(s.device_id.as_ref().unwrap());
+        }
+        self.transfers.session_closed(sid);
+        let mut n = Vec::new();
+        self.apply_transfers(now, &mut n);
         let pending = self.in_flight.remove(&sid).unwrap_or_default();
         let Some(id) = s.device_id else { return };
-        if self.current.get(&id) != Some(&sid) {
+        if !was_current {
             return;
         }
-        self.current.remove(&id);
         if !self.devices().iter().any(|d| d.device_id == id) {
             return; // unpaired meanwhile
         }

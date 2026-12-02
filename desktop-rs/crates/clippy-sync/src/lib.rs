@@ -4,4 +4,5 @@
 pub mod server;
 pub mod service;
 pub mod store;
+pub mod transfers;
 pub mod wire;

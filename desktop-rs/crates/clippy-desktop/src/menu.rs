@@ -29,6 +29,8 @@ pub enum Act {
     SetDate(DateToken),
     Pair,
     Sheet,
+    RetryTransfer(String),
+    CancelTransfer(String),
 }
 
 /// One row of a clip menu (right-click or Ctrl+K).

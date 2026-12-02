@@ -118,6 +118,7 @@ impl Panel {
         match sync.send(id, None, now_ms()) {
             SendResult::Sent(phone) => self.show_toast(&format!("Sent to {phone}"), false, cx),
             SendResult::Queued(phone) => self.show_toast(&format!("Queued for {phone} · it’s offline"), false, cx),
+            SendResult::Transferring(phone) => self.show_toast(&format!("Sending to {phone}…"), false, cx),
             SendResult::Refused(m) => self.show_toast(&m, true, cx),
         }
     }

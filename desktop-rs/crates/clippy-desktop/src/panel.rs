@@ -11,6 +11,7 @@ mod layouts;
 mod overlays;
 mod settings;
 mod sync_ui;
+mod transfers_ui;
 mod views;
 
 use std::collections::{HashMap, HashSet};
@@ -1708,6 +1709,14 @@ impl Render for Panel {
             self.render_multi_footer(cx)
         } else {
             self.render_footer(cx)
+        };
+        // The transfers pane beside the list (or above the footer, docked) while any shows.
+        let vertical = self.layout() == layouts::Layout::Vertical;
+        let pane = if self.view == View::List && self.tab != Tab::Codes { self.render_transfers(vertical, cx) } else { None };
+        let main: AnyElement = match pane {
+            Some(pane) if vertical => div().size_full().flex().flex_col().child(div().flex_1().min_h_0().child(main)).child(pane).into_any_element(),
+            Some(pane) => div().size_full().flex().child(pane).child(div().flex_1().min_w_0().h_full().child(main)).into_any_element(),
+            None => main,
         };
         let overlay = self.render_overlay(window, cx);
         let toast = self.toast.as_ref().map(|ts| div().absolute().right(px(16.0)).bottom(px(46.0)).child(toast_view(&ts.text, ts.warn, None, cx)));

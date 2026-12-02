@@ -180,10 +180,20 @@ impl Panel {
                 groups.push((format!("This {}", type_name(c.content_type).to_lowercase()), typed));
             }
         }
-        groups.push((
-            "Clippy".into(),
-            vec![MenuItem::new("Pair a phone…", Act::Pair), MenuItem::new("Keyboard shortcuts", Act::Sheet).keys("?")],
-        ));
+        // Clippy's own: each outbound transfer can be retried or cancelled from here.
+        let mut own = Vec::new();
+        for r in self.sync.as_ref().map(|s| s.transfer_rows()).unwrap_or_default().into_iter().filter(|r| r.outbound) {
+            match r.status {
+                clippy_sync::transfers::Status::Failed => own.push(MenuItem::new(format!("Retry sending {}", r.name), Act::RetryTransfer(r.id))),
+                clippy_sync::transfers::Status::Running | clippy_sync::transfers::Status::Waiting => {
+                    own.push(MenuItem::new(format!("Cancel sending {}", r.name), Act::CancelTransfer(r.id)))
+                }
+                clippy_sync::transfers::Status::Done => {}
+            }
+        }
+        own.push(MenuItem::new("Pair a phone…", Act::Pair));
+        own.push(MenuItem::new("Keyboard shortcuts", Act::Sheet).keys("?"));
+        groups.push(("Clippy".into(), own));
         let q = query.trim().to_lowercase();
         groups
             .into_iter()
@@ -216,6 +226,18 @@ impl Panel {
             Act::SetType(t) => self.set_type(Some(t), window, cx),
             Act::SetDate(d) => self.set_date(Some(d), window, cx),
             Act::Pair => self.open_pair(window, cx),
+            Act::RetryTransfer(id) => {
+                if let Some(s) = self.sync.as_mut() {
+                    s.retry_transfer(&id, now_ms());
+                }
+                cx.notify();
+            }
+            Act::CancelTransfer(id) => {
+                if let Some(s) = self.sync.as_mut() {
+                    s.cancel_transfer(&id);
+                }
+                cx.notify();
+            }
             Act::Sheet => self.open_sheet(cx),
         }
     }

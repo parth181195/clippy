@@ -161,3 +161,56 @@ fn a_phone_pairs_syncs_and_unpairs() {
     assert!(store::paired_devices(&db.lock().unwrap()).is_empty());
     assert!(!svc.listening(), "no phone and no code: nothing listens");
 }
+
+#[test]
+fn files_go_both_ways() {
+    use sha2::{Digest, Sha256};
+    let db = Arc::new(Mutex::new(Db::open_in_memory().unwrap()));
+    let content: Vec<u8> = (0..70_000u32).map(|i| (i % 251) as u8).collect();
+    let file = db.lock().unwrap().insert_clip(ContentType::File, &content, "application/pdf", r"C:\docs\report.pdf", None, now_ms(), None, None).unwrap();
+    let mut svc = SyncService::new(db.clone(), "0.5.0-test");
+    svc.bind_to(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
+    svc.host_override = Some("127.0.0.1".into());
+    svc.begin_pairing(now_ms());
+    let Some(PairingState::Waiting { qr_json, .. }) = svc.pairing().cloned() else { panic!() };
+    let qr: Value = serde_json::from_str(&qr_json).unwrap();
+    let port = qr["port"].as_u64().unwrap() as u16;
+    let psk: [u8; 32] = B64.decode(qr["psk"].as_str().unwrap()).unwrap().try_into().unwrap();
+    let mut phone = Phone::connect(port, psk, SigningKey::from_bytes(&[4; 32]), "pixel-2");
+    phone.hello(now_ms(), true);
+    phone.read(&mut svc, 400).expect("open");
+
+    // Out: offered, accepted, chunks, done; the bytes match.
+    assert_eq!(svc.send(file.id, None, now_ms()), SendResult::Transferring("Pixel".into()));
+    let got = phone.read(&mut svc, 300).expect("open");
+    let offer = got.iter().find(|e| e.kind == "FILE_OFFER").expect("an offer");
+    assert_eq!((offer.str("name"), offer.payload["chunk_count"].as_u64()), (Some("report.pdf"), Some(3)));
+    let tid = offer.str("transfer_id").unwrap().to_string();
+    phone.send("file_transfer", "FILE_ACCEPT", json!({"transfer_id": tid, "start_chunk": 0}));
+    let got = phone.read(&mut svc, 600).expect("open");
+    let bytes: Vec<u8> = got.iter().filter(|e| e.kind == "FILE_CHUNK").flat_map(|e| B64.decode(e.str("data").unwrap()).unwrap()).collect();
+    assert_eq!(bytes, content);
+    assert!(got.iter().any(|e| e.kind == "FILE_DONE"));
+
+    // In: the phone offers a photo; it lands as an image clip from the phone.
+    let photo: Vec<u8> = vec![7; 40_000];
+    let hash = hex::encode(Sha256::digest(&photo));
+    phone.send("file_transfer", "FILE_OFFER", json!({"transfer_id": "in-1", "name": "IMG_1.jpg", "mime": "image/jpeg", "kind": "image",
+        "size": photo.len(), "hash": hash, "chunk_count": 2, "chunk_size": 32768}));
+    let got = phone.read(&mut svc, 300).expect("open");
+    assert!(got.iter().any(|e| e.kind == "FILE_ACCEPT"));
+    for (i, part) in photo.chunks(32768).enumerate() {
+        phone.send("file_transfer", "FILE_CHUNK", json!({"transfer_id": "in-1", "chunk_index": i, "data": B64.encode(part)}));
+    }
+    phone.send("file_transfer", "FILE_DONE", json!({"transfer_id": "in-1", "ok": true}));
+    let mut landed = None;
+    let until = Instant::now() + Duration::from_millis(800);
+    while landed.is_none() && Instant::now() < until {
+        for Notice::RemoteClip(id) in svc.poll(now_ms(), &policy()) {
+            landed = Some(id);
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let c = db.lock().unwrap().summary_of(landed.expect("the photo")).unwrap().unwrap();
+    assert_eq!((c.content_type, c.preview.as_str(), c.source_device_name.as_deref()), (ContentType::Image, "IMG_1.jpg", Some("Pixel")));
+}
