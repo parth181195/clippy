@@ -46,7 +46,7 @@ use crate::stage::{StageInput, secondary_for, stage, stage_btn, stage_width};
 use crate::strip::{CARD_GAP, STRIP_PAD, StripLayout};
 use crate::theme::{Theme, alpha};
 use crate::ui::{
-    Dot, SANS, W4, W5, W6, glyph, icon_btn, key_hint, primary_btn, sans, state_dot, text_btn, theme, toast_view,
+    Dot, SANS, W4, W5, W6, glyph, icon_btn, key_hint, primary_btn, sans, state_dot, text_btn, theme, tip, toast_view,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1209,11 +1209,13 @@ impl Panel {
                 .hover(move |s| s.bg(alpha(warn, 0.24)))
                 .cursor_pointer()
                 .on_click(cx.listener(|p, _: &ClickEvent, _, cx| p.toggle_incognito(cx)))
+                .tooltip(tip("Resume capture", "Ctrl Shift I"))
                 .child(glyph("incog", 16.0, t.warnt))
                 .child(sans(13.0, W4, t.warnt).child("Incognito"))
                 .into_any_element()
         } else {
             icon_btn("btn-incognito", "incog", false, 32.0, 32.0, 4.0, 16.0, cx.listener(|p, _: &ClickEvent, _, cx| p.toggle_incognito(cx)), cx)
+                .tooltip(tip("Incognito", "Ctrl Shift I"))
                 .into_any_element()
         };
         let settings_el = icon_btn(
@@ -1232,7 +1234,8 @@ impl Panel {
                 }
             }),
             cx,
-        );
+        )
+        .tooltip(tip("Settings", "Ctrl ,"));
         if vertical {
             // Docked: the search on one 44 h row, the tabs and icons on the next.
             return div()
@@ -1350,33 +1353,34 @@ impl Panel {
     fn hover_bar(&mut self, c: &ClipDto, cx: &mut Context<Self>) -> AnyElement {
         let t = theme(cx).clone();
         let id = c.id;
-        let btn = |name: &str, key: &str, active: bool, f: Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>, cx: &App| {
+        let btn = |name: &str, key: &str, label: String, keys: &'static str, active: bool, f: Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>, cx: &App| {
             icon_btn(gpui_kit::ElementId::Name(format!("hb-{key}-{id}").into()), name, active, 24.0, 22.0, 3.0, 12.0, move |e, w, a| f(e, w, a), cx)
+                .tooltip(tip(label, keys))
                 .into_any_element()
         };
         let secret = self.is_secret(c);
         let mut items = Vec::new();
         if !secret {
-            items.push(btn("phone", "send", false, Box::new(cx.listener(move |p, _: &ClickEvent, _, cx| {
+            items.push(btn("phone", "send", self.send_label(c), "Ctrl Shift S", false, Box::new(cx.listener(move |p, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 p.send_to_phone(id, None, cx)
             })), cx));
         }
-        items.push(btn("star", "fav", c.is_favorite, Box::new(cx.listener(move |p, _: &ClickEvent, _, cx| {
+        items.push(btn("star", "fav", if c.is_favorite { "Remove from favourites" } else { "Favourite" }.into(), "Ctrl S", c.is_favorite, Box::new(cx.listener(move |p, _: &ClickEvent, _, cx| {
             cx.stop_propagation();
             p.toggle_favourite(id, cx)
         })), cx));
-        items.push(btn("pin", "pin", c.is_pinned, Box::new(cx.listener(move |p, _: &ClickEvent, _, cx| {
+        items.push(btn("pin", "pin", if c.is_pinned { "Unpin" } else { "Pin to front" }.into(), "Ctrl Shift P", c.is_pinned, Box::new(cx.listener(move |p, _: &ClickEvent, _, cx| {
             cx.stop_propagation();
             p.toggle_pin(id, cx)
         })), cx));
         if matches!(c.content_type, ContentType::Text | ContentType::Code | ContentType::Link) {
-            items.push(btn("edit", "edit", false, Box::new(cx.listener(move |p, _: &ClickEvent, _, cx| {
+            items.push(btn("edit", "edit", "Edit".into(), "Ctrl E", false, Box::new(cx.listener(move |p, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 p.start_edit(id, cx)
             })), cx));
         }
-        items.push(btn("trash", "del", false, Box::new(cx.listener(move |p, _: &ClickEvent, _, cx| {
+        items.push(btn("trash", "del", "Delete".into(), "Del", false, Box::new(cx.listener(move |p, _: &ClickEvent, _, cx| {
             cx.stop_propagation();
             p.delete(id, false, cx)
         })), cx));

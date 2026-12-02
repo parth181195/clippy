@@ -73,7 +73,8 @@ impl Panel {
                         cx.notify();
                     }),
                     cx,
-                );
+                )
+                .tooltip(tip(if failed || done { "Dismiss" } else { "Cancel" }, ""));
                 let progress = if r.size == 0 { 0.0 } else if done { 1.0 } else { r.moved as f32 / r.size as f32 };
                 let second: AnyElement = if failed {
                     div()

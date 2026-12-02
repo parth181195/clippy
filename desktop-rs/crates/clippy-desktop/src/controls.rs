@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use crate::stops::{self, Press, Ring, Stop};
 use crate::theme::Theme;
-use crate::ui::{MONO, SANS, W4, W5, sans};
+use crate::ui::{MONO, SANS, W4, W5, sans, tip};
 
 pub type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
@@ -276,6 +276,7 @@ pub fn swatch(name: &str, colour: gpui_kit::Rgba, selected: bool, on_click: OnCl
         .border_color(if selected { t.fg.into() } else { gpui_kit::Hsla::transparent_black() })
         .cursor_pointer()
         .on_click(on_click)
+        .tooltip(tip(name.to_string(), ""))
         .child(div().size(px(18.0)).rounded_full().bg(colour))
 }
 

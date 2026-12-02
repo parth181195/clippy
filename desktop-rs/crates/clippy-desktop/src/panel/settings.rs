@@ -709,7 +709,8 @@ impl Panel {
                     cx.notify();
                 }),
                 cx,
-            ))
+            )
+            .tooltip(tip("Remove", "")))
         }));
         let s = self.settings.clone();
         let list = group(
@@ -987,6 +988,7 @@ impl Panel {
                             }),
                             cx,
                         )
+                        .tooltip(tip("Remove", ""))
                         .into_any_element()
                     })
                     .into_any_element(),

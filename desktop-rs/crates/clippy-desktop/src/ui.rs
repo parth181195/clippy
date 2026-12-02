@@ -3,7 +3,7 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, BoxShadow, ClickEvent, Div, ElementId, FontWeight, Hsla, Rgba, SharedString, Stateful, Svg,
+    AnyElement, AnyView, App, BoxShadow, Context, ClickEvent, Div, ElementId, FontWeight, Hsla, Rgba, SharedString, Stateful, Svg,
     Window, div, point, px, svg,
 };
 
@@ -164,6 +164,41 @@ pub fn icon_btn(
         .hover(move |s| s.bg(hover_bg))
         .on_click(on_click)
         .child(icon.group_hover(group, move |s| s.text_color(fg)))
+}
+
+/// A control's tooltip: its label, then its key, on the pop surface.
+struct KeyTip {
+    label: SharedString,
+    keys: SharedString,
+}
+
+impl Render for KeyTip {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = theme(cx);
+        // GPUI puts it at the pointer: the top padding clears the arrow, and the bottom one keeps
+        // it off the pointer where it flips above.
+        div().pt(px(18.0)).pb(px(6.0)).font_family(SANS).child(
+            div()
+                .flex()
+                .gap(px(8.0))
+                .px(px(10.0))
+                .py(px(7.0))
+                .rounded(px(4.0))
+                .bg(t.pop)
+                .shadow(vec![shadow(t.ink(0.14), 0.0, 0.0, 0.0, 1.0), shadow(black(0.4), 0.0, 8.0, 24.0, 0.0)])
+                .child(sans(12.0, W4, t.fg).whitespace_nowrap().child(self.label.clone()))
+                .when(!self.keys.is_empty(), |d| d.child(sans(12.0, W4, t.ink(t.t3)).whitespace_nowrap().child(self.keys.clone()))),
+        )
+    }
+}
+
+/// For `.tooltip(…)`: shown after half a second over the control.
+pub fn tip(label: impl Into<SharedString>, keys: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let (label, keys) = (label.into(), keys.into());
+    move |_, cx| {
+        let (label, keys) = (label.clone(), keys.clone());
+        cx.new(|_| KeyTip { label, keys }).into()
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

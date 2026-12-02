@@ -19,7 +19,7 @@ use gpui_kit::{
 
 use crate::shot::{COLOURS, EditorModel, HIGHLIGHTER_ALPHA, PADDING, Status, TOOLBAR, Tool, annotated_path, render};
 use crate::theme::alpha;
-use crate::ui::{W4, W5, primary_btn, sans, text_btn, theme};
+use crate::ui::{W4, W5, primary_btn, sans, text_btn, theme, tip};
 
 /// What the editor tells the panel when it closes: the image history should keep (the last copy,
 /// else the plain shot), which the panel stores unless incognito.
@@ -283,6 +283,7 @@ impl Render for ShotEditor {
                     e.model.set_colour(i);
                     cx.notify();
                 }))
+                .tooltip(tip(format!("Colour {}", i + 1), format!("{}", i + 1)))
                 .child(div().size(px(20.0)).rounded(px(4.0)).bg(rgb(c)))
         }));
         let busy = self.busy();
@@ -311,7 +312,8 @@ impl Render for ShotEditor {
                     }))
                 }),
                 cx,
-            ))
+            )
+            .tooltip(if can_undo { tip("Undo", "Ctrl Z · redo Ctrl Shift Z") } else { tip("Nothing to undo", "") }))
             .child(text_btn(
                 "shot-save",
                 "Save",
@@ -319,7 +321,8 @@ impl Render for ShotEditor {
                 28.0,
                 (!busy).then(|| -> Box<dyn Fn(&ClickEvent, &mut Window, &mut App)> { Box::new(cx.listener(|e, _: &ClickEvent, _, cx| e.save(cx))) }),
                 cx,
-            ))
+            )
+            .tooltip(tip("Save", "Ctrl S · to Pictures/Screenshots")))
             .child(div().w(px(6.0)))
             .child(primary_btn(
                 "shot-copy",
@@ -329,7 +332,8 @@ impl Render for ShotEditor {
                 None,
                 cx.listener(|e, _: &ClickEvent, w, cx| e.copy(true, w, cx)),
                 cx,
-            ));
+            )
+            .tooltip(tip("Copy", "Enter · copies and closes")));
         let (cw, ch) = (self.model.shot.0 * self.model.scale, self.model.shot.1 * self.model.scale);
         let strokes = self.model.strokes();
         let scale = self.model.scale;
