@@ -24,6 +24,8 @@ pub struct Settings {
     pub hotkey_codes: String,
     /// Empty = not bound. Take a screenshot (0.5).
     pub hotkey_screenshot: String,
+    /// Windows: Win+V opens Clippy while it runs. New here; the other apps ignore the row.
+    pub win_v_opens: bool,
     pub history_size: i64,
     pub polling_ms: i64,
     pub sound_on_copy: bool,
@@ -86,6 +88,7 @@ impl Default for Settings {
             hotkey_pick_color: String::new(),
             hotkey_codes: String::new(),
             hotkey_screenshot: String::new(),
+            win_v_opens: false,
             history_size: 500,
             polling_ms: 300,
             sound_on_copy: true,
@@ -153,6 +156,7 @@ impl Settings {
             "hotkey_pick_color" => self.hotkey_pick_color = v,
             "hotkey_codes" => self.hotkey_codes = v,
             "hotkey_screenshot" => self.hotkey_screenshot = v,
+            "win_v_opens" => self.win_v_opens = flag,
             "history_size" => self.history_size = parse_int_or(value, self.history_size),
             "polling_ms" => self.polling_ms = parse_int_or(value, self.polling_ms),
             "sound_on_copy" => self.sound_on_copy = flag,
@@ -207,6 +211,7 @@ impl Settings {
             ("hotkey_pick_color", self.hotkey_pick_color.clone()),
             ("hotkey_codes", self.hotkey_codes.clone()),
             ("hotkey_screenshot", self.hotkey_screenshot.clone()),
+            ("win_v_opens", bool_str(self.win_v_opens)),
             ("skip_sensitive", bool_str(self.skip_sensitive)),
             ("auto_update_check", bool_str(self.auto_update_check)),
             ("ui_tip_step", self.ui_tip_step.to_string()),

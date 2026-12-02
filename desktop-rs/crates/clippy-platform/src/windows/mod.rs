@@ -9,6 +9,7 @@ mod safe_storage;
 mod snip;
 pub mod single_instance;
 mod sound;
+mod win_v;
 mod window;
 
 pub use autostart::{install_autostart, uninstall_autostart};
@@ -19,6 +20,7 @@ pub use paste::{paste_files, paste_image, paste_text, should_force_shifted_paste
 pub use safe_storage::SafeStorage;
 pub use snip::{pictures_dir, snip_running, start_snip};
 pub use sound::play_copy_sound;
+pub use win_v::{WinV, win_v_pressed};
 pub use window::{
     PANEL_COLUMN_WIDTH, PANEL_STRIP_HEIGHT, foreground_window, hide_panel, is_window_visible, show_panel, style_panel,
 };

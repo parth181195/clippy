@@ -256,6 +256,9 @@ mod platform_shell {
         bindings: Vec<(HotKey, Action)>,
         /// The chords last registered, to tell when Settings changed one.
         chords: [String; 6],
+        /// Win+V is ours while this is here; `win_v_on` is what Settings last said.
+        win_v: Option<clippy_platform::WinV>,
+        win_v_on: bool,
         menu: Vec<(MenuId, Action)>,
     }
 
@@ -335,18 +338,37 @@ mod platform_shell {
                 .build()
                 .ok()
         });
-        Shell {
+        let mut shell = Shell {
+            win_v: None,
+            win_v_on: false,
             manager,
             _tray: tray,
             bindings,
             chords,
             menu: vec![(show.id().clone(), Action::ShowPanel), (hide.id().clone(), Action::HidePanel), (quit.id().clone(), Action::Quit)],
-        }
+        };
+        shell.set_win_v(settings.win_v_opens);
+        shell
     }
 
     impl Shell {
+        fn set_win_v(&mut self, on: bool) {
+            if on == self.win_v_on {
+                return;
+            }
+            self.win_v_on = on;
+            self.win_v = None;
+            if on {
+                match clippy_platform::WinV::start() {
+                    Ok(h) => self.win_v = Some(h),
+                    Err(e) => eprintln!("clippy: {e}"),
+                }
+            }
+        }
+
         /// Settings changed a chord: the old ones go and the new ones register, at once.
         pub fn rebind(&mut self, settings: &Settings) {
+            self.set_win_v(settings.win_v_opens);
             let chords = chords(settings);
             if chords == self.chords {
                 return;
@@ -361,6 +383,9 @@ mod platform_shell {
 
         pub fn poll(&self) -> Vec<Action> {
             let mut out = Vec::new();
+            if clippy_platform::win_v_pressed() && self.win_v.is_some() {
+                out.push(Action::TogglePanel);
+            }
             let same = |a: &Action| -> Action {
                 match a {
                     Action::TogglePanel => Action::TogglePanel,

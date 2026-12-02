@@ -577,6 +577,15 @@ impl Panel {
             rows.push(row(label, control, note, !capturing && note.is_some(), t));
         }
         let optional = rows.split_off(3);
+        if cfg!(windows) {
+            rows.push(row(
+                "Open with Win V",
+                toggle("toggle-win-v", s.win_v_opens, true, self.set(move |x| x.win_v_opens = !s.win_v_opens, cx), t),
+                Some("In place of Windows’ clipboard history, while Clippy runs"),
+                false,
+                t,
+            ));
+        }
         groups(vec![group("Clippy", 460.0, rows, t), group("Optional", 460.0, optional, t)]).into_any_element()
     }
 
