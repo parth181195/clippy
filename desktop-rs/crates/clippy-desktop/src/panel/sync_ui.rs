@@ -356,11 +356,20 @@ impl Panel {
                             .items_start()
                             .gap(px(32.0))
                             .child(tile)
-                            .child(div().w(px(360.0)).flex_none().flex().flex_col().children(body))
+                            .child(
+                                div()
+                                    .w(px(360.0))
+                                    .h(px(256.0))
+                                    .flex_none()
+                                    .flex()
+                                    .flex_col()
+                                    .children(body)
+                                    .child(div().flex_1())
+                                    .child(sans(12.0, W4, t.ink(t.t3)).child(hints)),
+                            )
                             .when_some(host, |d, h| d.child(sans(12.0, W4, t.ink(t.t3)).w(px(300.0)).flex_none().child(h))),
                     ),
             )
-            .child(div().px(px(20.0)).pb(px(10.0)).child(sans(12.0, W4, t.ink(t.t3)).child(hints)))
             .into_any_element()
     }
 

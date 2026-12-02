@@ -613,6 +613,7 @@ impl Panel {
                 }
             }
             Ok("query") => self.set_query("capture", window, cx),
+            Ok("pair") => self.open_pair(window, cx),
             Ok("codes") | Ok("codes-add") | Ok("codes-import") | Ok("codes-manage") => {
                 // Test codes for the dev profile: RFC 6238's published secret.
                 if let Some(c) = self.cipher.clone() {
