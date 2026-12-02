@@ -591,7 +591,7 @@ impl Panel {
                 }
             }
             Ok("query") => self.set_query("capture", window, cx),
-            Ok("codes") | Ok("codes-add") => {
+            Ok("codes") | Ok("codes-add") | Ok("codes-import") | Ok("codes-manage") => {
                 // Test codes for the dev profile: RFC 6238's published secret.
                 if let Some(c) = self.cipher.clone() {
                     let db = self.db.lock().unwrap();
@@ -606,8 +606,11 @@ impl Panel {
                     }
                 }
                 self.tab = Tab::Codes;
-                if v.as_deref() == Ok("codes-add") {
-                    self.open_codes_screen(View::CodesAdd, false, window, cx);
+                match v.as_deref() {
+                    Ok("codes-add") => self.open_codes_screen(View::CodesAdd, false, window, cx),
+                    Ok("codes-import") => self.open_codes_screen(View::CodesImport, false, window, cx),
+                    Ok("codes-manage") => self.open_codes_screen(View::CodesManage, false, window, cx),
+                    _ => {}
                 }
             }
             Ok(v) if v.starts_with("settings") => {
