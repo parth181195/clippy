@@ -20,6 +20,8 @@ pub struct WatchControl {
     ignored: Arc<Mutex<HashSet<String>>>,
     /// Images the app is about to write itself (paste, copy), by sha256: never emitted.
     ignored_images: Arc<Mutex<HashSet<[u8; 32]>>>,
+    /// While a screenshot is taken: the next image goes here instead of to history.
+    image_tap: Arc<Mutex<Option<std::sync::mpsc::Sender<Vec<u8>>>>>,
 }
 
 impl WatchControl {
@@ -27,6 +29,16 @@ impl WatchControl {
         let c = WatchControl::default();
         c.set_skip_sensitive(skip_sensitive);
         c
+    }
+
+    /// The next clipboard image goes to `tap` (once), not to history: the screenshot it came from
+    /// opens in the editor instead.
+    pub fn tap_next_image(&self, tap: std::sync::mpsc::Sender<Vec<u8>>) {
+        *self.image_tap.lock().unwrap() = Some(tap);
+    }
+
+    pub fn stop_tap(&self) {
+        *self.image_tap.lock().unwrap() = None;
     }
 
     pub fn set_skip_sensitive(&self, on: bool) {
@@ -96,6 +108,12 @@ impl ChangeFilter {
         }
         if let Some(png) = snap.png.filter(|p| !p.is_empty()) {
             let hash: [u8; 32] = Sha256::digest(&png).into();
+            // A screenshot being taken: its image is the editor's, whatever was seen before.
+            if let Some(tap) = control.image_tap.lock().unwrap().take() {
+                self.last_image_hash = Some(hash);
+                let _ = tap.send(png);
+                return out;
+            }
             if self.last_image_hash != Some(hash) {
                 self.last_image_hash = Some(hash);
                 if !control.take_ignored_image(&hash) {

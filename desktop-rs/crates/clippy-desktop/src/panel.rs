@@ -11,6 +11,7 @@ mod layouts;
 mod overlays;
 mod settings;
 mod previews;
+mod shots;
 mod sync_ui;
 mod transfers_ui;
 mod views;
@@ -210,6 +211,9 @@ pub struct Panel {
     devices_ui: sync_ui::DevicesUi,
     /// Links whose preview is being fetched.
     previews_inflight: HashSet<i64>,
+    /// The screenshot editor, while one is open, and a snip on its way.
+    shot_window: Option<gpui_kit::AnyWindowHandle>,
+    shot_busy: bool,
     /// Electron's safeStorage: two-factor secrets. None where codes aren't available.
     pub cipher: Option<std::rc::Rc<dyn clippy_core::codes::Cipher>>,
     colour: Option<(i64, usize)>,
@@ -275,6 +279,8 @@ impl Panel {
             qr_cache: None,
             devices_ui: sync_ui::DevicesUi::default(),
             previews_inflight: HashSet::new(),
+            shot_window: None,
+            shot_busy: false,
             cipher: None,
             colour: None,
         };

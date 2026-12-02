@@ -191,6 +191,8 @@ impl Panel {
                 clippy_sync::transfers::Status::Done => {}
             }
         }
+        // Take screenshot first in Clippy's own, with its chord when one is set.
+        own.insert(0, MenuItem::new("Take screenshot", Act::Screenshot).keys(&self.settings.hotkey_screenshot.replace('+', " ")));
         own.push(MenuItem::new("Pair a phone…", Act::Pair));
         own.push(MenuItem::new("Keyboard shortcuts", Act::Sheet).keys("?"));
         groups.push(("Clippy".into(), own));
@@ -226,6 +228,7 @@ impl Panel {
             Act::SetType(t) => self.set_type(Some(t), window, cx),
             Act::SetDate(d) => self.set_date(Some(d), window, cx),
             Act::Pair => self.open_pair(window, cx),
+            Act::Screenshot => self.take_screenshot(cx),
             Act::RetryTransfer(id) => {
                 if let Some(s) = self.sync.as_mut() {
                     s.retry_transfer(&id, now_ms());

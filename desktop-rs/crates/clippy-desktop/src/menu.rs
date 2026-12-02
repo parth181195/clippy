@@ -29,6 +29,7 @@ pub enum Act {
     SetDate(DateToken),
     Pair,
     Sheet,
+    Screenshot,
     RetryTransfer(String),
     CancelTransfer(String),
 }

@@ -14,6 +14,8 @@ mod links;
 mod menu;
 mod meta;
 mod mosaic;
+mod shot;
+mod shot_view;
 mod oklch;
 mod panel;
 mod stage;
@@ -203,6 +205,7 @@ fn run(hidden: bool) -> Result<()> {
                             platform_shell::Action::HidePanel => panel.update(cx, |p, cx| p.hide(true, cx)),
                             platform_shell::Action::PasteLast => panel.update(cx, |p, cx| p.paste_last(cx)),
                             platform_shell::Action::ToggleIncognito => panel.update(cx, |p, cx| p.toggle_incognito(cx)),
+                            platform_shell::Action::TakeScreenshot => panel.update(cx, |p, cx| p.take_screenshot(cx)),
                             platform_shell::Action::OpenCodes => {
                                 let _ = window_handle.update(cx, |_, window, cx| panel.update(cx, |p, cx| p.show_codes(window, cx)));
                             }
@@ -241,6 +244,7 @@ mod platform_shell {
         PasteLast,
         ToggleIncognito,
         OpenCodes,
+        TakeScreenshot,
         Quit,
     }
 
@@ -249,7 +253,7 @@ mod platform_shell {
         _tray: Option<TrayIcon>,
         bindings: Vec<(HotKey, Action)>,
         /// The chords last registered, to tell when Settings changed one.
-        chords: [String; 4],
+        chords: [String; 5],
         menu: Vec<(MenuId, Action)>,
     }
 
@@ -285,14 +289,14 @@ mod platform_shell {
         Icon::from_rgba(img.into_raw(), w, h).ok()
     }
 
-    fn chords(s: &Settings) -> [String; 4] {
-        [s.hotkey_panel.clone(), s.hotkey_paste_last.clone(), s.hotkey_incognito.clone(), s.hotkey_codes.clone()]
+    fn chords(s: &Settings) -> [String; 5] {
+        [s.hotkey_panel.clone(), s.hotkey_paste_last.clone(), s.hotkey_incognito.clone(), s.hotkey_codes.clone(), s.hotkey_screenshot.clone()]
     }
 
     /// Registers the three chords. Windows refuses one another app holds; that one stays unbound.
-    fn register(manager: &GlobalHotKeyManager, chords: &[String; 4]) -> Vec<(HotKey, Action)> {
+    fn register(manager: &GlobalHotKeyManager, chords: &[String; 5]) -> Vec<(HotKey, Action)> {
         let mut bindings = Vec::new();
-        for (accel, action) in chords.iter().zip([Action::TogglePanel, Action::PasteLast, Action::ToggleIncognito, Action::OpenCodes]) {
+        for (accel, action) in chords.iter().zip([Action::TogglePanel, Action::PasteLast, Action::ToggleIncognito, Action::OpenCodes, Action::TakeScreenshot]) {
             if accel.is_empty() {
                 continue;
             }
@@ -363,6 +367,7 @@ mod platform_shell {
                     Action::PasteLast => Action::PasteLast,
                     Action::ToggleIncognito => Action::ToggleIncognito,
                     Action::OpenCodes => Action::OpenCodes,
+                    Action::TakeScreenshot => Action::TakeScreenshot,
                     Action::Quit => Action::Quit,
                 }
             };
