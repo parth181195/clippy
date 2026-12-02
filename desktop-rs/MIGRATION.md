@@ -1,0 +1,101 @@
+# Clippy desktop: Electron → Rust + GPUI
+
+One-to-one port of `desktop/` (Electron 32 + React, v0.4.2). Every feature moves; the UI looks
+and behaves exactly as it does now. Nothing is redesigned. When the port is done, the next
+feature is pairing several desktops with each other.
+
+The spike in `spikes/gpui-panel/` showed GPUI can do the panel on Windows and runs without the
+WebKit hang on GNOME Wayland that ended the Tauri version.
+
+## Rules
+
+1. **Same data, opened in place.** The Rust app opens the existing `clippy.db` (schema below) and
+   runs the same idempotent migrations. No export/import step for users.
+   - Windows: `%APPDATA%\clippy\clippy\clippy.db`
+   - Linux: `~/.config/clippy/clippy/clippy.db`
+2. **Same wire protocol.** Paired phones keep working without re-pairing: WebSocket on TCP 43117,
+   mDNS `_clippy._tcp`, libsodium `crypto_secretbox` frames, JSON envelopes, ed25519 HELLO.
+3. **Same secrets.** 2FA secrets stay in Electron's `safeStorage` format
+   (Windows: DPAPI-wrapped key in `Local State` + AES-256-GCM `v10`; Linux: libsecret `v11`
+   AES-128-CBC). `desktop_flutter/lib/codes/safe_storage.dart` already ports this; reuse its
+   test vectors.
+4. **Same UI.** Colours, spacing, radii, fonts, icons, copy text, keyboard map and states come
+   from `renderer/src` (tokens in `styles/tokens.css`, layout CSS inline in each component).
+5. **Develop on copies.** During development the app uses its own data folder
+   (`%APPDATA%\clippy-dev`), seeded from a copy of the real one. Cutover is a release decision.
+6. **Golden tests first** for anything with a wire or file format: the Electron `*.test.ts` files
+   and the Flutter port's vectors (`desktop_flutter/test`) become Rust tests.
+
+## Architecture
+
+```
+desktop-rs/
+  crates/
+    clippy-core/      no UI, no OS calls: db, settings, detect, pipeline, codes (otp, otpauth,
+                      ente), safe_storage, sync (protocol, crypto, transport, discovery,
+                      pairing, clipboard + file-transfer plugins, outbox, identity),
+                      link previews, incognito, update check, events
+    clippy-platform/  OS edges: clipboard watch/read/write, paste injection, focused app,
+                      sound, notifications, autostart, hotkeys, tray, panel window placement,
+                      color picker; Windows first, Linux (GNOME extension + D-Bus) after
+    clippy-desktop/   the GPUI app: theme tokens, panel shell, layouts, every view
+```
+
+- The core runs its own threads: a tokio runtime for sync and link previews, SQLite behind a
+  single owner. It talks to the UI through an event channel that mirrors Electron's `EVT_*`
+  events (clip new/updated, codes changed, conn state, transfer progress, incognito,
+  screen sharing, open codes).
+- The UI calls the core through one `Core` handle whose methods mirror the IPC channels in
+  `electron/ipc-types.ts`, with the same DTOs.
+
+## Feature matrix
+
+| Area | Electron source | Port |
+|---|---|---|
+| Schema + migrations, FTS5 search | `db.ts` | core::db |
+| Settings (26 keys, string-typed rows) | `ipc.ts` applySetting/saveSettings | core::settings |
+| Capture: poll text/image, sensitive-hint skip, ignore-once | `clipboard-poll.ts` | platform::clipboard |
+| Type detection (link/color/emoji/code) | `detect.ts` | core::detect |
+| Pipeline: exclusions, insert/dedupe, thumbnail, prune | `pipeline.ts`, `db.ts` | core::pipeline |
+| List/search/filter/counts, favorite, pin, delete, edit, merge, paste one/many | `ipc.ts`, `main.ts` | core + platform::paste |
+| Terminal-aware Shift paste | `main.ts` TERMINAL_APPS | core + platform |
+| Per-type actions (open URL, run command) | `ipc.ts` | core::actions |
+| Exclusions + password-app detection | `ipc.ts`, `platform/*/password-apps` | core + platform |
+| Incognito with auto-resume | `incognito.ts` | core::incognito |
+| Sound, notifications on copy | `platform/*/sound`, `notifications.ts` | platform |
+| Hotkeys: panel, paste last, incognito, pick color, codes; conflict check | `main.ts`, `platform` | platform::hotkeys |
+| Panel: monitor under pointer, 4 docking edges, hide on blur, single instance, `--hidden` | `main.ts`, `panel-geometry.ts` | platform::panel |
+| Tray (Win/Mac), autostart | `main.ts`, `platform/*/autostart` | platform |
+| Color picker + color detail | `platform/linux/color-picker`, `ColorDetail.tsx` | platform + UI |
+| Link previews (SSRF-safe fetch, title + favicon) | `link-preview.ts` | core::link_preview |
+| 2FA codes: TOTP/HOTP/Steam, otpauth, Ente import (Argon2id + secretstream), manage, clear clipboard after 30 s, mask, screen-share auto-mask | `codes.ts`, `totp/*` | core::codes |
+| Sync: transport, mDNS, pairing QR + short code, HELLO verify, CLIP_NEW, history backfill, THEME, UNPAIR | `sync/*` | core::sync |
+| File transfer (32 KB chunks, 10 MB cap, progress, cancel) | `sync/plugins/file-transfer-plugin.ts` | core::sync |
+| Outbox per device, 24 h purge | `sync/outbox.ts` | core::sync |
+| Devices: list, rename, unpair | `settings-extras.ts`, `sync-service.ts` | core::sync |
+| About + update check (GitHub Releases) | `app-info.ts`, `settings-extras.ts` | core::app_info |
+| Clear history | `settings-extras.ts` | core |
+| Linux shell: GNOME extension, D-Bus `io.clippy.App`, custom keybindings, pointer monitor, Wayland paste | `platform/linux/*` | platform::linux |
+| UI: header, chips, search, footer, conn chip, hints, toasts, multi-select bar, shortcuts sheet, transfer banner, incognito banner | `App.tsx`, `components/*` | desktop |
+| UI: layouts Cards, Mosaic, Sectioned, Spotlight, Vertical; ClipCard, ClipPreview, EmptyState | `layouts/*`, `components/*` | desktop |
+| UI: Edit, Color detail, Pairing, Settings (General, Appearance, Hotkeys, Exclusions, Actions, Devices, Two-factor codes, About), Codes view, Import, Manage, Add | `components/*` | desktop |
+| Themes: auto/dark/oled/light, accent with derived inks, density, transparency | `tokens.css`, `lib/store.ts` | desktop::theme |
+
+Not ported: Sentry error reporting (the setting stays and is honoured once a Rust reporter is
+chosen), the macOS adapter (no Mac to test on yet; the structure leaves room).
+
+## Phases
+
+0. Workspace; open `clippy.db` in place with migrations; settings; DTOs; golden tests.
+1. Capture on Windows: clipboard listener, detection, pipeline, exclusions, incognito, sound.
+2. Panel shell: theme tokens, header/chips/search/footer, Cards layout, keyboard map, paste,
+   focus return, hotkeys, tray, autostart, single instance.
+3. Remaining layouts, preview, edit, color detail, multi-select, toasts, shortcuts sheet,
+   docking edges.
+4. Settings, every section.
+5. Two-factor codes: OTP, otpauth, safeStorage, Ente import; codes view, import, manage, add.
+6. Sync: transport, mDNS, pairing, plugins, outbox; pairing view, devices, transfer banner.
+7. Link previews, actions, About/update check, color picker.
+8. Linux platform layer (GNOME extension contract, D-Bus, Wayland paste, pointer monitor).
+9. Packaging (Windows installer, .deb), side-by-side parity pass against Electron, cutover.
+10. Multiple paired desktops.

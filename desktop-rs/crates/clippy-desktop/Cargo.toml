@@ -1,0 +1,17 @@
+[package]
+name = "clippy-desktop"
+description = "Clippy's desktop app: the GPUI panel."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "clippy"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+log.workspace = true
+clippy-core.workspace = true
+clippy-platform.workspace = true

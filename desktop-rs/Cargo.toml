@@ -1,0 +1,20 @@
+[workspace]
+resolver = "3"
+members = ["crates/clippy-core", "crates/clippy-platform", "crates/clippy-desktop"]
+
+[workspace.package]
+version = "0.5.0-dev"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[workspace.dependencies]
+clippy-core = { path = "crates/clippy-core" }
+clippy-platform = { path = "crates/clippy-platform" }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+log = "0.4"
+
+[profile.release]
+debug = "line-tables-only"
