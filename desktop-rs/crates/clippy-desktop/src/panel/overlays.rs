@@ -463,8 +463,10 @@ impl Panel {
             Overlay::Tip(step) => {
                 let step = *step as i64;
                 let (title, body) = TIPS[step.clamp(0, 2) as usize];
+                // Docked, under the two 44 h header rows and across the column.
+                let vertical = self.layout() == super::layouts::Layout::Vertical;
                 let card = popover(cx)
-                    .w(px(380.0))
+                    .when(!vertical, |d| d.w(px(380.0)))
                     .pt(px(14.0))
                     .px(px(16.0))
                     .pb(px(12.0))
@@ -498,7 +500,11 @@ impl Panel {
                                 cx,
                             )),
                     );
-                Some(div().absolute().left(px(12.0)).top(px(58.0)).child(card).into_any_element())
+                Some(if vertical {
+                    div().absolute().left(px(16.0)).right(px(16.0)).top(px(106.0)).child(card).into_any_element()
+                } else {
+                    div().absolute().left(px(12.0)).top(px(58.0)).child(card).into_any_element()
+                })
             }
             Overlay::Palette { clip, index, input, scroll } => {
                 let (clip, index, input, scroll) = (*clip, *index, input.clone(), scroll.clone());
