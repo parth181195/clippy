@@ -333,7 +333,17 @@ impl Panel {
                 .child(mono(13.0, W4, t2).flex_1().min_w_0().truncate().group_hover(group, move |s| s.text_color(fg)).child(value.clone()))
                 .on_click(cx.listener(move |p, _: &ClickEvent, _, cx| p.copy_value(name, &value, cx)))
         });
-        let copy_list = div().w(px(360.0)).flex_none().flex().flex_col().child(label("Copy as", 18.0)).children(copy_rows);
+        let copy_list = div().w(px(360.0)).flex_none().flex().flex_col().child(label("Copy as", 18.0)).children(copy_rows).child(
+            // As wide as its label.
+            div().mt(px(8.0)).flex().child(text_btn(
+                "pick-another",
+                "Pick another",
+                "",
+                28.0,
+                Some(Box::new(cx.listener(|p, _: &ClickEvent, w, cx| p.pick_from_panel(w, cx)))),
+                cx,
+            )),
+        );
 
         div()
             .id("colour-detail")

@@ -2,6 +2,7 @@
 
 mod autostart;
 mod clipboard;
+mod colour_picker;
 mod focus;
 mod paste;
 mod safe_storage;
@@ -12,6 +13,7 @@ mod window;
 
 pub use autostart::{install_autostart, uninstall_autostart};
 pub use clipboard::{ClipboardWatcher, read_text, start_clipboard_watcher, to_png, write_files, write_image, write_text};
+pub use colour_picker::pick_colour;
 pub use focus::{focused_app, modifiers_held};
 pub use paste::{paste_files, paste_image, paste_text, should_force_shifted_paste};
 pub use safe_storage::SafeStorage;

@@ -9,6 +9,7 @@ mod codes_manage;
 mod codes_tab;
 mod layouts;
 mod overlays;
+mod picking;
 mod settings;
 mod previews;
 mod shots;
@@ -214,6 +215,8 @@ pub struct Panel {
     /// The screenshot editor, while one is open, and a snip on its way.
     shot_window: Option<gpui_kit::AnyWindowHandle>,
     shot_busy: bool,
+    /// The colour picker is up.
+    pick_busy: bool,
     /// Electron's safeStorage: two-factor secrets. None where codes aren't available.
     pub cipher: Option<std::rc::Rc<dyn clippy_core::codes::Cipher>>,
     colour: Option<(i64, usize)>,
@@ -281,6 +284,7 @@ impl Panel {
             previews_inflight: HashSet::new(),
             shot_window: None,
             shot_busy: false,
+            pick_busy: false,
             cipher: None,
             colour: None,
         };
@@ -664,6 +668,15 @@ impl Panel {
             }
             Ok("query") => self.set_query("capture", window, cx),
             Ok("pair") => self.open_pair(window, cx),
+            // Once: the panel comes back through here.
+            Ok("pick") => {
+                static PICK: std::sync::Once = std::sync::Once::new();
+                let mut first = false;
+                PICK.call_once(|| first = true);
+                if first {
+                    self.pick_from_panel(window, cx);
+                }
+            }
             Ok("shot") => self.take_screenshot(cx),
             Ok("codes") | Ok("codes-add") | Ok("codes-import") | Ok("codes-manage") => {
                 // Test codes for the dev profile: RFC 6238's published secret.

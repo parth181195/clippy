@@ -206,6 +206,7 @@ fn run(hidden: bool) -> Result<()> {
                             platform_shell::Action::PasteLast => panel.update(cx, |p, cx| p.paste_last(cx)),
                             platform_shell::Action::ToggleIncognito => panel.update(cx, |p, cx| p.toggle_incognito(cx)),
                             platform_shell::Action::TakeScreenshot => panel.update(cx, |p, cx| p.take_screenshot(cx)),
+                            platform_shell::Action::PickColour => panel.update(cx, |p, cx| p.pick_from_shortcut(cx)),
                             platform_shell::Action::OpenCodes => {
                                 let _ = window_handle.update(cx, |_, window, cx| panel.update(cx, |p, cx| p.show_codes(window, cx)));
                             }
@@ -245,6 +246,7 @@ mod platform_shell {
         ToggleIncognito,
         OpenCodes,
         TakeScreenshot,
+        PickColour,
         Quit,
     }
 
@@ -253,7 +255,7 @@ mod platform_shell {
         _tray: Option<TrayIcon>,
         bindings: Vec<(HotKey, Action)>,
         /// The chords last registered, to tell when Settings changed one.
-        chords: [String; 5],
+        chords: [String; 6],
         menu: Vec<(MenuId, Action)>,
     }
 
@@ -289,14 +291,14 @@ mod platform_shell {
         Icon::from_rgba(img.into_raw(), w, h).ok()
     }
 
-    fn chords(s: &Settings) -> [String; 5] {
-        [s.hotkey_panel.clone(), s.hotkey_paste_last.clone(), s.hotkey_incognito.clone(), s.hotkey_codes.clone(), s.hotkey_screenshot.clone()]
+    fn chords(s: &Settings) -> [String; 6] {
+        [s.hotkey_panel.clone(), s.hotkey_paste_last.clone(), s.hotkey_incognito.clone(), s.hotkey_codes.clone(), s.hotkey_screenshot.clone(), s.hotkey_pick_color.clone()]
     }
 
     /// Registers the three chords. Windows refuses one another app holds; that one stays unbound.
-    fn register(manager: &GlobalHotKeyManager, chords: &[String; 5]) -> Vec<(HotKey, Action)> {
+    fn register(manager: &GlobalHotKeyManager, chords: &[String; 6]) -> Vec<(HotKey, Action)> {
         let mut bindings = Vec::new();
-        for (accel, action) in chords.iter().zip([Action::TogglePanel, Action::PasteLast, Action::ToggleIncognito, Action::OpenCodes, Action::TakeScreenshot]) {
+        for (accel, action) in chords.iter().zip([Action::TogglePanel, Action::PasteLast, Action::ToggleIncognito, Action::OpenCodes, Action::TakeScreenshot, Action::PickColour]) {
             if accel.is_empty() {
                 continue;
             }
@@ -368,6 +370,7 @@ mod platform_shell {
                     Action::ToggleIncognito => Action::ToggleIncognito,
                     Action::OpenCodes => Action::OpenCodes,
                     Action::TakeScreenshot => Action::TakeScreenshot,
+                    Action::PickColour => Action::PickColour,
                     Action::Quit => Action::Quit,
                 }
             };

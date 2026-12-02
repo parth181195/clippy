@@ -30,6 +30,7 @@ pub enum Act {
     Pair,
     Sheet,
     Screenshot,
+    PickColour,
     RetryTransfer(String),
     CancelTransfer(String),
 }

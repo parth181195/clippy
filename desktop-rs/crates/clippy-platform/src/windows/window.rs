@@ -60,7 +60,7 @@ pub fn show_panel(raw: isize, position: &str) {
 /// input (a tray click relayed late, a second launch, a timer) is refused. A synthetic Alt tap
 /// counts as input and lifts the lock, the usual workaround; Alt alone does nothing in the app
 /// that had focus.
-fn bring_to_front(h: HWND) {
+pub(super) fn bring_to_front(h: HWND) {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VK_MENU,
     };
