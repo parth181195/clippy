@@ -9,6 +9,7 @@
 mod assets;
 mod card;
 mod colour;
+mod controls;
 mod menu;
 mod meta;
 mod oklch;
@@ -122,25 +123,7 @@ fn run(hidden: bool) -> Result<()> {
         if let Err(e) = assets::load_fonts(cx) {
             eprintln!("clippy: {e:#}");
         }
-        let os_is_light = matches!(cx.window_appearance(), gpui_kit::WindowAppearance::Light | gpui_kit::WindowAppearance::VibrantLight);
-        let theme = Theme::for_settings(&settings, os_is_light);
-        {
-            // gpui-kit's Root paints the component theme's background over the window: clear, so
-            // the panel draws its own. The search field takes v2's caret, ink and placeholder.
-            let c = gpui_kit::component::Theme::global_mut(cx);
-            c.tokens.background = gpui_kit::transparent_black().into();
-            c.tokens.caret = gpui_kit::Hsla::from(theme.ring).into();
-            c.tokens.foreground = gpui_kit::Hsla::from(theme.fg).into();
-            c.tokens.muted_foreground = gpui_kit::Hsla::from(theme.ink(theme.t3)).into();
-            c.tokens.selection = gpui_kit::Hsla::from(theme.ink(0.22)).into();
-            // Inputs read the component colours, not the tokens: typed text was drawn in the
-            // library's default ink, black on the OLED panel.
-            c.colors.foreground = theme.fg.into();
-            c.colors.muted_foreground = theme.ink(theme.t3).into();
-            c.colors.caret = theme.ring.into();
-            c.colors.selection = theme.ink(0.22).into();
-        }
-        cx.set_global(theme);
+        theme::apply(&settings, cx);
 
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(0.0), px(0.0)), size(px(1200.0), px(380.0))))),
@@ -171,7 +154,7 @@ fn run(hidden: bool) -> Result<()> {
         .expect("open the panel window");
 
         #[cfg(windows)]
-        let shell = platform_shell::install(&settings);
+        let mut shell = platform_shell::install(&settings);
 
         let show = {
             let panel = panel.clone();
@@ -195,6 +178,7 @@ fn run(hidden: bool) -> Result<()> {
                         }
                     }
                     #[cfg(windows)]
+                    shell.rebind(&panel.read(cx).settings);
                     for action in shell.poll() {
                         match action {
                             platform_shell::Action::TogglePanel => {
@@ -242,9 +226,11 @@ mod platform_shell {
     }
 
     pub struct Shell {
-        _manager: Option<GlobalHotKeyManager>,
+        manager: Option<GlobalHotKeyManager>,
         _tray: Option<TrayIcon>,
-        bindings: Vec<(u32, Action)>,
+        bindings: Vec<(HotKey, Action)>,
+        /// The chords last registered, to tell when Settings changed one.
+        chords: [String; 3],
         menu: Vec<(MenuId, Action)>,
     }
 
@@ -280,24 +266,32 @@ mod platform_shell {
         Icon::from_rgba(img.into_raw(), w, h).ok()
     }
 
-    pub fn install(settings: &Settings) -> Shell {
-        let manager = GlobalHotKeyManager::new().ok();
+    fn chords(s: &Settings) -> [String; 3] {
+        [s.hotkey_panel.clone(), s.hotkey_paste_last.clone(), s.hotkey_incognito.clone()]
+    }
+
+    /// Registers the three chords. Windows refuses one another app holds; that one stays unbound.
+    fn register(manager: &GlobalHotKeyManager, chords: &[String; 3]) -> Vec<(HotKey, Action)> {
         let mut bindings = Vec::new();
-        if let Some(m) = &manager {
-            for (accel, action) in [
-                (&settings.hotkey_panel, Action::TogglePanel),
-                (&settings.hotkey_paste_last, Action::PasteLast),
-                (&settings.hotkey_incognito, Action::ToggleIncognito),
-            ] {
-                match parse_accelerator(accel) {
-                    Some(hk) => match m.register(hk) {
-                        Ok(()) => bindings.push((hk.id(), action)),
-                        Err(e) => eprintln!("clippy: hotkey {accel}: {e}"),
-                    },
-                    None => eprintln!("clippy: can't read hotkey {accel:?}"),
-                }
+        for (accel, action) in chords.iter().zip([Action::TogglePanel, Action::PasteLast, Action::ToggleIncognito]) {
+            if accel.is_empty() {
+                continue;
+            }
+            match parse_accelerator(accel) {
+                Some(hk) => match manager.register(hk) {
+                    Ok(()) => bindings.push((hk, action)),
+                    Err(e) => eprintln!("clippy: hotkey {accel}: {e}"),
+                },
+                None => eprintln!("clippy: can't read hotkey {accel:?}"),
             }
         }
+        bindings
+    }
+
+    pub fn install(settings: &Settings) -> Shell {
+        let manager = GlobalHotKeyManager::new().ok();
+        let chords = chords(settings);
+        let bindings = manager.as_ref().map(|m| register(m, &chords)).unwrap_or_default();
 
         let show = MenuItem::new("Show panel", true, None);
         let hide = MenuItem::new("Hide panel", true, None);
@@ -317,14 +311,29 @@ mod platform_shell {
                 .ok()
         });
         Shell {
-            _manager: manager,
+            manager,
             _tray: tray,
             bindings,
+            chords,
             menu: vec![(show.id().clone(), Action::ShowPanel), (hide.id().clone(), Action::HidePanel), (quit.id().clone(), Action::Quit)],
         }
     }
 
     impl Shell {
+        /// Settings changed a chord: the old ones go and the new ones register, at once.
+        pub fn rebind(&mut self, settings: &Settings) {
+            let chords = chords(settings);
+            if chords == self.chords {
+                return;
+            }
+            self.chords = chords;
+            let Some(m) = &self.manager else { return };
+            for (hk, _) in self.bindings.drain(..) {
+                let _ = m.unregister(hk);
+            }
+            self.bindings = register(m, &self.chords);
+        }
+
         pub fn poll(&self) -> Vec<Action> {
             let mut out = Vec::new();
             let same = |a: &Action| -> Action {
@@ -339,7 +348,7 @@ mod platform_shell {
             };
             while let Ok(ev) = GlobalHotKeyEvent::receiver().try_recv() {
                 if ev.state == HotKeyState::Pressed
-                    && let Some((_, a)) = self.bindings.iter().find(|(id, _)| *id == ev.id)
+                    && let Some((_, a)) = self.bindings.iter().find(|(hk, _)| hk.id() == ev.id)
                 {
                     out.push(same(a));
                 }

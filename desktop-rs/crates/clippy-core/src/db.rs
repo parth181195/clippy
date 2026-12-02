@@ -672,6 +672,11 @@ impl Db {
         Ok(self.conn.execute("DELETE FROM clips WHERE is_favorite = 0 AND is_pinned = 0", [])?)
     }
 
+    /// What Clear history would delete: everything but favourites and pins.
+    pub fn clearable_count(&self) -> Result<i64> {
+        Ok(self.conn.query_row("SELECT count(*) FROM clips WHERE is_favorite = 0 AND is_pinned = 0", [], |r| r.get(0))?)
+    }
+
     pub fn history_count(&self) -> Result<i64> {
         Ok(self.conn.query_row("SELECT count(*) FROM clips", [], |r| r.get(0))?)
     }

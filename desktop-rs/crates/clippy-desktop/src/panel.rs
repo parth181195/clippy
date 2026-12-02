@@ -5,6 +5,7 @@
 //! `empty_state.dart`, `incognito_banner.dart` and `keymap.dart`.
 
 mod overlays;
+mod settings;
 mod views;
 
 use std::collections::{HashMap, HashSet};
@@ -148,6 +149,7 @@ pub struct Panel {
     dash: DashGuard,
     tips_checked: bool,
     edit: Option<views::EditState>,
+    settings_ui: settings::SettingsUi,
     colour: Option<(i64, usize)>,
 }
 
@@ -201,6 +203,7 @@ impl Panel {
             dash: DashGuard::default(),
             tips_checked: false,
             edit: None,
+            settings_ui: settings::SettingsUi::default(),
             colour: None,
         };
         panel.refresh(cx);
@@ -574,6 +577,13 @@ impl Panel {
                 }
             }
             Ok("query") => self.set_query("capture", window, cx),
+            Ok(v) if v.starts_with("settings") => {
+                self.open_settings(window, cx);
+                if let Some(section) = v.strip_prefix("settings:") {
+                    let section = section.to_string();
+                    self.update_settings(move |s| s.ui_settings_section = section.clone(), cx);
+                }
+            }
             Ok("edit") => {
                 if let Some(c) = self.clips.iter().find(|c| c.content_type == ContentType::Text).cloned() {
                     self.open_edit(c.id, cx);
@@ -724,6 +734,12 @@ impl Panel {
     // ── Keys (keymap.dart): typing always searches; these act on the list ──
 
     fn on_modifiers(&mut self, ev: &ModifiersChangedEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.view == View::Settings {
+            self.held = ev.modifiers;
+            self.alt_alone = false;
+            self.settings_modifiers(ev.modifiers, cx);
+            return;
+        }
         let m = ev.modifiers;
         let only_alt = m.alt && !m.control && !m.shift && !m.platform;
         let was_none = !self.held.alt && !self.held.control && !self.held.shift && !self.held.platform;
@@ -749,6 +765,13 @@ impl Panel {
         self.alt_alone = false;
         if let Some(handled) = self.overlay_key(ev, window, cx) {
             if handled {
+                cx.stop_propagation();
+                window.prevent_default();
+            }
+            return;
+        }
+        if self.view == View::Settings {
+            if self.settings_key(ev, window, cx) {
                 cx.stop_propagation();
                 window.prevent_default();
             }
@@ -836,10 +859,7 @@ impl Panel {
             }
             "m" if ctrl && self.multi() => self.merge_chosen(cx),
             "k" if ctrl => self.open_palette(window, cx),
-            "," if ctrl => {
-                self.view = View::Settings;
-                cx.notify();
-            }
+            "," if ctrl => self.open_settings(window, cx),
             "u" if ctrl => {
                 if let Some(c) = target
                     && self.is_secret(&c)
@@ -980,9 +1000,12 @@ impl Panel {
             32.0,
             4.0,
             16.0,
-            cx.listener(|p, _: &ClickEvent, _, cx| {
-                p.view = if p.view == View::Settings { View::List } else { View::Settings };
-                cx.notify();
+            cx.listener(|p, _: &ClickEvent, w, cx| {
+                if p.view == View::Settings {
+                    p.close_settings(w, cx)
+                } else {
+                    p.open_settings(w, cx)
+                }
             }),
             cx,
         );
@@ -1496,20 +1519,7 @@ impl Focusable for Panel {
 impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = theme(cx).clone();
-        let header = self.render_header(window, cx);
-        let banner = self.render_banner(cx);
-        let main = match self.view {
-            View::List if self.clips.is_empty() => self.render_empty(cx),
-            View::List => self.render_strip(window, cx),
-            View::Settings => self.render_placeholder("Settings", cx),
-            View::Edit => self.render_edit(window, cx),
-            View::Colour => self.render_colour(cx),
-            View::Pair => self.render_placeholder("Pair a phone", cx),
-        };
-        let footer = if self.multi() && self.view == View::List { self.render_multi_footer(cx) } else { self.render_footer(cx) };
-        let overlay = self.render_overlay(window, cx);
-        let toast = self.toast.as_ref().map(|ts| div().absolute().right(px(16.0)).bottom(px(46.0)).child(toast_view(&ts.text, ts.warn, None, cx)));
-        div()
+        let root = div()
             .key_context("Panel")
             .track_focus(&self.focus)
             .capture_key_down(cx.listener(Self::on_key))
@@ -1521,8 +1531,27 @@ impl Render for Panel {
             .overflow_hidden()
             .bg(alpha(t.bg, t.opacity))
             .font_family(SANS)
-            .text_color(t.fg)
-            .child(header)
+            .text_color(t.fg);
+        // Settings has its own header, and no footer.
+        if self.view == View::Settings {
+            let settings = self.render_settings(window, cx);
+            let toast = self.toast.as_ref().map(|ts| div().absolute().right(px(16.0)).bottom(px(16.0)).child(toast_view(&ts.text, ts.warn, None, cx)));
+            return root.child(settings).children(toast);
+        }
+        let header = self.render_header(window, cx);
+        let banner = self.render_banner(cx);
+        let main = match self.view {
+            View::List if self.clips.is_empty() => self.render_empty(cx),
+            View::List => self.render_strip(window, cx),
+            View::Settings => div().into_any_element(),
+            View::Edit => self.render_edit(window, cx),
+            View::Colour => self.render_colour(cx),
+            View::Pair => self.render_placeholder("Pair a phone", cx),
+        };
+        let footer = if self.multi() && self.view == View::List { self.render_multi_footer(cx) } else { self.render_footer(cx) };
+        let overlay = self.render_overlay(window, cx);
+        let toast = self.toast.as_ref().map(|ts| div().absolute().right(px(16.0)).bottom(px(46.0)).child(toast_view(&ts.text, ts.warn, None, cx)));
+        root.child(header)
             .children(banner)
             .child(div().flex_1().min_h_0().relative().child(main))
             .child(footer)

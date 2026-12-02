@@ -170,6 +170,30 @@ pub fn black(a: f32) -> Hsla {
     gpui_kit::hsla(0.0, 0.0, 0.0, a)
 }
 
+/// Makes `settings`' theme the panel's, and the component library's colours follow it. At start
+/// and whenever Settings changes the theme or accent.
+pub fn apply(settings: &Settings, cx: &mut gpui_kit::App) {
+    let os_is_light = matches!(cx.window_appearance(), gpui_kit::WindowAppearance::Light | gpui_kit::WindowAppearance::VibrantLight);
+    let theme = Theme::for_settings(settings, os_is_light);
+    {
+        // gpui-kit's Root paints the component theme's background over the window: clear, so
+        // the panel draws its own. Inputs take v2's caret, ink and placeholder.
+        let c = gpui_kit::component::Theme::global_mut(cx);
+        c.tokens.background = gpui_kit::transparent_black().into();
+        c.tokens.caret = Hsla::from(theme.ring).into();
+        c.tokens.foreground = Hsla::from(theme.fg).into();
+        c.tokens.muted_foreground = Hsla::from(theme.ink(theme.t3)).into();
+        c.tokens.selection = Hsla::from(theme.ink(0.22)).into();
+        // Inputs read the component colours, not the tokens: typed text was drawn in the
+        // library's default ink, black on the OLED panel.
+        c.colors.foreground = theme.fg.into();
+        c.colors.muted_foreground = theme.ink(theme.t3).into();
+        c.colors.caret = theme.ring.into();
+        c.colors.selection = theme.ink(0.22).into();
+    }
+    cx.set_global(theme);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
