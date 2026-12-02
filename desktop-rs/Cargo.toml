@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/clippy-core", "crates/clippy-platform", "crates/clippy-desktop"]
+members = ["crates/clippy-core", "crates/clippy-platform", "crates/clippy-sync", "crates/clippy-desktop"]
 
 [workspace.package]
 version = "0.5.0-dev"
@@ -11,6 +11,7 @@ publish = false
 [workspace.dependencies]
 clippy-core = { path = "crates/clippy-core" }
 clippy-platform = { path = "crates/clippy-platform" }
+clippy-sync = { path = "crates/clippy-sync" }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
