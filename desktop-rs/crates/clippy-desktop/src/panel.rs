@@ -15,6 +15,7 @@ mod previews;
 mod shots;
 mod sync_ui;
 mod transfers_ui;
+mod updates;
 mod views;
 
 use std::collections::{HashMap, HashSet};
@@ -215,6 +216,8 @@ pub struct Panel {
     /// The screenshot editor, while one is open, and a snip on its way.
     shot_window: Option<gpui_kit::AnyWindowHandle>,
     shot_busy: bool,
+    /// About's update check.
+    updates: updates::Updates,
     /// The colour picker is up.
     pick_busy: bool,
     /// Electron's safeStorage: two-factor secrets. None where codes aren't available.
@@ -236,6 +239,7 @@ impl Panel {
         })
         .detach();
         let incognito = Incognito::new(settings.incognito_auto_disable_secs);
+        let updates = updates::Updates::load(&db.lock().unwrap());
         let mut panel = Panel {
             focus: cx.focus_handle(),
             search,
@@ -284,6 +288,7 @@ impl Panel {
             previews_inflight: HashSet::new(),
             shot_window: None,
             shot_busy: false,
+            updates,
             pick_busy: false,
             cipher: None,
             colour: None,
@@ -313,6 +318,7 @@ impl Panel {
 
     fn tick(&mut self, cx: &mut Context<Self>) {
         let now = now_ms();
+        self.tick_updates(cx);
         let resumed = self.incognito.tick(now);
         let minute = now / 60_000 != self.now / 60_000;
         self.now = now;

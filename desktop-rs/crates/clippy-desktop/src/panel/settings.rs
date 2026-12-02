@@ -955,11 +955,23 @@ impl Panel {
             let _ = p;
             text_btn(id, text, "", 28.0, Some(Box::new(cx.listener(move |_, _: &ClickEvent, _, cx| cx.open_url(&url)))), cx)
         };
+        let (status, warn, url) = super::updates::update_status(&self.updates, now_ms());
+        let on_check: Option<OnClick> = (!self.updates.checking).then(|| -> OnClick { Box::new(cx.listener(|p, _: &ClickEvent, _, cx| p.check_updates(cx))) });
+        let check = text_btn("about-check", "Check now", "", 28.0, on_check, cx);
+        let (codes, phones) = {
+            let db = self.db.lock().unwrap();
+            let phones: Vec<Option<String>> = clippy_sync::store::paired_devices(&db).into_iter().map(|d| d.app_version).collect();
+            (clippy_core::codes::count(&db).unwrap_or(0), phones)
+        };
+        let backend = if cfg!(windows) { "Windows" } else { "keyring" };
         let version = group(
             &format!("Clippy {}", env!("CARGO_PKG_VERSION")),
             360.0,
             vec![
-                row("Updates", text_btn("about-check", "Check now", "", 28.0, None, cx), Some("Not checked yet"), false, t),
+                match url {
+                    Some(url) => row("Updates", link(self, "about-newer", &status, url, cx), None, false, t),
+                    None => row("Updates", check, Some(&status), warn, t),
+                },
                 row(
                     "Check daily",
                     toggle("toggle-check-daily", s.auto_update_check, true, self.set(move |x| x.auto_update_check = !s.auto_update_check, cx), t),
@@ -985,9 +997,9 @@ impl Panel {
             340.0,
             vec![
                 row("History", value(format!("{} clips · {}", group_digits(count), bytes_text(bytes as i64))), None, false, t),
-                row("Codes", value("—".into()), None, false, t),
+                row("Codes", value(format!("{codes} · {backend}")), None, false, t),
                 row("Location", value(dir), None, false, t),
-                row("Phone app", value("not paired".into()), None, false, t),
+                row("Phone app", value(super::updates::phone_app_text(&phones, self.updates.last.as_ref())), None, false, t),
             ],
             t,
         );

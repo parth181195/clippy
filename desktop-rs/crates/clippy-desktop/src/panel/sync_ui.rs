@@ -36,7 +36,7 @@ fn phone_details(d: &PairedDevice) -> String {
 }
 
 /// "just now" under 5 s, then "N s ago", then the cards' steps.
-fn ago(ms: i64, now: i64) -> String {
+pub(super) fn ago(ms: i64, now: i64) -> String {
     let s = (now - ms) / 1000;
     if s < 5 {
         return "just now".into();
