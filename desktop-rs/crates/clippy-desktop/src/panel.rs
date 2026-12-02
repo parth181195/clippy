@@ -104,6 +104,44 @@ fn plural(t: ContentType) -> String {
     }
 }
 
+/// What a paste or copy puts on the clipboard.
+enum Payload {
+    Text(String),
+    /// PNG bytes.
+    Image(Vec<u8>),
+    Files(Vec<std::path::PathBuf>),
+}
+
+/// A file name Windows takes: the clip's own name without a path or characters Windows refuses.
+fn safe_file_name(c: &ClipDto) -> String {
+    let ext = match c.mime.as_str() {
+        "image/png" => "png",
+        "image/jpeg" => "jpg",
+        "image/gif" => "gif",
+        "image/webp" => "webp",
+        "image/bmp" => "bmp",
+        "application/pdf" => "pdf",
+        _ => "bin",
+    };
+    if c.content_type == ContentType::Image {
+        return format!("clip-{}.{ext}", c.id);
+    }
+    let bare = c.preview.rsplit(['/', '\\']).next().unwrap_or("").trim();
+    let clean: String = bare.chars().map(|ch| if "<>:\"/\\|?*".contains(ch) || ch.is_control() { '_' } else { ch }).collect();
+    let clean = clean.trim_end_matches(['.', ' ']).to_string();
+    if clean.is_empty() { format!("file-{}.{ext}", c.id) } else { clean }
+}
+
+/// Writes a clip's bytes to `%TEMP%\clippy\<purpose>\<id>\<name>` and returns the path: an image or
+/// file pastes and opens as a real file.
+fn materialize(c: &ClipDto, bytes: &[u8], purpose: &str) -> Option<std::path::PathBuf> {
+    let dir = std::env::temp_dir().join("clippy").join(purpose).join(c.id.to_string());
+    std::fs::create_dir_all(&dir).ok()?;
+    let path = dir.join(safe_file_name(c));
+    std::fs::write(&path, bytes).ok()?;
+    Some(path)
+}
+
 fn decode(bytes: Vec<u8>) -> Option<LoadedImage> {
     let (width, height) = clippy_core::db::image_dimensions(&bytes)?;
     let format = match image::guess_format(&bytes).ok()? {
@@ -704,34 +742,58 @@ impl Panel {
 
     /// Pastes a clip; `force_shift` sends Ctrl+Shift+V whatever app has focus.
     fn paste_with(&mut self, id: i64, force_shift: bool, cx: &mut Context<Self>) {
-        let payload = self.db.lock().unwrap().clip_payload(id).ok().flatten();
-        let Some((content, mime)) = payload else { return };
-        if mime.starts_with("text/") {
-            self.paste_text(String::from_utf8_lossy(&content).into_owned(), force_shift, cx);
-        } else {
-            // Images and files paste once the Windows clipboard writes them (a later step).
-            self.later("Pasting images and files", cx);
+        match self.payload_of(id) {
+            Some(Payload::Text(text)) => self.paste_text(text, force_shift, cx),
+            Some(p) => {
+                self.hide(true, cx);
+                self.deliver(p, force_shift);
+            }
+            None => self.show_toast("Couldn't paste it", true, cx),
         }
     }
 
+    /// What a clip puts on the clipboard: its text, its image as PNG, or its file, written to a
+    /// private folder so it pastes as a file (0.5 pasted a file's bytes as text, v0.4.2's quirk).
+    fn payload_of(&self, id: i64) -> Option<Payload> {
+        let (content, mime) = self.db.lock().unwrap().clip_payload(id).ok().flatten()?;
+        if mime.starts_with("text/") {
+            return Some(Payload::Text(String::from_utf8_lossy(&content).into_owned()));
+        }
+        let summary = self.db.lock().unwrap().summary_of(id).ok().flatten()?;
+        if summary.content_type == ContentType::Image {
+            #[cfg(windows)]
+            return clippy_platform::to_png(&content).map(Payload::Image);
+            #[cfg(not(windows))]
+            return Some(Payload::Image(content));
+        }
+        materialize(&summary, &content, "paste").map(|p| Payload::Files(vec![p]))
+    }
+
+    /// Off the UI thread: write the clipboard and press the chord in the app that has focus.
+    fn deliver(&self, payload: Payload, force_shift: bool) {
+        let control = self.control.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(80));
+            #[cfg(windows)]
+            {
+                let shift = force_shift || clippy_platform::should_force_shifted_paste(clippy_platform::focused_app().as_deref());
+                let _ = match payload {
+                    Payload::Text(t) => clippy_platform::paste_text(&t, shift, &control),
+                    Payload::Image(png) => clippy_platform::paste_image(&png, shift, &control),
+                    Payload::Files(paths) => clippy_platform::paste_files(&paths, shift),
+                };
+            }
+            #[cfg(not(windows))]
+            let _ = (payload, control, force_shift);
+        });
+    }
+
+    /// The paste-last hotkey: the newest clip, whatever it is, into the app in front.
     pub fn paste_last(&mut self, cx: &mut Context<Self>) {
+        let _ = cx;
         let latest = self.db.lock().unwrap().latest_clip_id().ok().flatten();
-        let Some(id) = latest else { return };
-        let payload = self.db.lock().unwrap().clip_payload(id).ok().flatten();
-        if let Some((content, mime)) = payload
-            && mime.starts_with("text/")
-        {
-            let text = String::from_utf8_lossy(&content).into_owned();
-            let control = self.control.clone();
-            std::thread::spawn(move || {
-                #[cfg(windows)]
-                {
-                    let shift = clippy_platform::should_force_shifted_paste(clippy_platform::focused_app().as_deref());
-                    let _ = clippy_platform::paste_text(&text, shift, &control);
-                }
-                #[cfg(not(windows))]
-                let _ = (text, control);
-            });
+        if let Some(p) = latest.and_then(|id| self.payload_of(id)) {
+            self.deliver(p, false);
         }
     }
 
@@ -746,17 +808,28 @@ impl Panel {
         self.paste_text(parts.join("\n"), false, cx);
     }
 
-    /// Ctrl Enter: copy only.
+    /// Ctrl Enter: onto the clipboard, nothing pressed, the panel left open. An image or file is
+    /// Clippy's own write and never captured again.
     fn copy_only(&mut self, id: i64, cx: &mut Context<Self>) {
-        let payload = self.db.lock().unwrap().clip_payload(id).ok().flatten();
-        if let Some((content, mime)) = payload
-            && mime.starts_with("text/")
-        {
-            #[cfg(windows)]
-            let _ = clippy_platform::write_text(&String::from_utf8_lossy(&content));
-            #[cfg(not(windows))]
-            let _ = content;
+        let Some(payload) = self.payload_of(id) else { return self.show_toast("Couldn't copy it", true, cx) };
+        #[cfg(windows)]
+        let ok = match payload {
+            Payload::Text(t) => clippy_platform::write_text(&t).is_ok(),
+            Payload::Image(png) => {
+                self.control.ignore_image(&png);
+                clippy_platform::write_image(&png).is_ok()
+            }
+            Payload::Files(paths) => clippy_platform::write_files(&paths).is_ok(),
+        };
+        #[cfg(not(windows))]
+        let ok = {
+            let _ = payload;
+            false
+        };
+        if ok {
             self.show_toast("Copied", false, cx);
+        } else {
+            self.show_toast("Couldn't copy it", true, cx);
         }
     }
 
@@ -771,8 +844,17 @@ impl Panel {
             } else {
                 self.show_toast("Not a web link", true, cx);
             }
-        } else {
-            self.later("Opening images and files", cx);
+        } else if matches!(c.content_type, ContentType::Image | ContentType::File) {
+            // Written to a private folder, then opened with its usual app.
+            let content = self.db.lock().unwrap().clip_payload(id).ok().flatten().map(|(b, _)| b);
+            let opened = content
+                .and_then(|b| materialize(&c, &b, "open"))
+                .is_some_and(|path| std::process::Command::new("explorer.exe").arg(&path).spawn().is_ok());
+            if opened {
+                self.hide(false, cx);
+            } else {
+                self.show_toast("Couldn't open it", true, cx);
+            }
         }
     }
 
@@ -1726,5 +1808,39 @@ impl Render for Panel {
             .child(footer)
             .children(overlay)
             .children(toast)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn clip(t: ContentType, mime: &str, preview: &str) -> ClipDto {
+        ClipDto {
+            id: 7,
+            content_type: t,
+            mime: mime.into(),
+            preview: preview.into(),
+            source_app: None,
+            source_device_name: None,
+            is_favorite: false,
+            is_pinned: false,
+            created_at: 0,
+            byte_size: 0,
+            has_thumbnail: false,
+            thumb_width: None,
+            thumb_height: None,
+            preview_title: None,
+            has_favicon: false,
+        }
+    }
+
+    #[test]
+    fn file_names_windows_takes() {
+        assert_eq!(safe_file_name(&clip(ContentType::Image, "image/jpeg", "Image 4×3")), "clip-7.jpg");
+        assert_eq!(safe_file_name(&clip(ContentType::File, "application/pdf", "C:/docs/report.pdf")), "report.pdf");
+        assert_eq!(safe_file_name(&clip(ContentType::File, "text/csv", "a<b>:c?.csv")), "a_b__c_.csv");
+        assert_eq!(safe_file_name(&clip(ContentType::File, "application/pdf", "  ")), "file-7.pdf");
+        assert_eq!(safe_file_name(&clip(ContentType::File, "text/plain", "notes. ")), "notes");
     }
 }

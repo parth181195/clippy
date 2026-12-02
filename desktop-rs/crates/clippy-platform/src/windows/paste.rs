@@ -69,3 +69,21 @@ pub fn paste_text(text: &str, shift: bool, control: &WatchControl) -> Result<()>
     }
     Ok(())
 }
+
+/// Pastes an image (PNG bytes) into whatever has focus; it stays on the clipboard. Clippy's own
+/// write, so the watcher skips it. Blocks briefly: call it off the UI thread.
+pub fn paste_image(png: &[u8], shift: bool, control: &WatchControl) -> Result<()> {
+    thread::sleep(Duration::from_millis(200));
+    control.ignore_image(png);
+    super::clipboard::write_image(png)?;
+    send_paste_chord(shift);
+    Ok(())
+}
+
+/// Pastes files into whatever has focus, as Explorer's Copy then Ctrl+V would.
+pub fn paste_files(paths: &[std::path::PathBuf], shift: bool) -> Result<()> {
+    thread::sleep(Duration::from_millis(200));
+    super::clipboard::write_files(paths)?;
+    send_paste_chord(shift);
+    Ok(())
+}

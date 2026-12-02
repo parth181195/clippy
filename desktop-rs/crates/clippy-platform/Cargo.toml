@@ -10,7 +10,7 @@ publish.workspace = true
 anyhow.workspace = true
 clippy-core.workspace = true
 sha2 = "0.10"
-image = { version = "0.25", default-features = false, features = ["bmp", "png"] }
+image = { version = "0.25", default-features = false, features = ["bmp", "png", "jpeg", "gif", "webp"] }
 serde_json.workspace = true
 
 [target.'cfg(windows)'.dependencies]

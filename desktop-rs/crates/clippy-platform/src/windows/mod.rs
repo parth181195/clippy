@@ -10,9 +10,9 @@ mod sound;
 mod window;
 
 pub use autostart::{install_autostart, uninstall_autostart};
-pub use clipboard::{ClipboardWatcher, read_text, start_clipboard_watcher, write_text};
+pub use clipboard::{ClipboardWatcher, read_text, start_clipboard_watcher, to_png, write_files, write_image, write_text};
 pub use focus::{focused_app, modifiers_held};
-pub use paste::{paste_text, should_force_shifted_paste};
+pub use paste::{paste_files, paste_image, paste_text, should_force_shifted_paste};
 pub use safe_storage::SafeStorage;
 pub use sound::play_copy_sound;
 pub use window::{

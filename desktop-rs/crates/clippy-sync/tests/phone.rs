@@ -31,8 +31,10 @@ struct Phone {
 impl Phone {
     fn connect(port: u16, psk: [u8; 32], key: SigningKey, id: &str) -> Phone {
         let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        stream.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+        // The handshake waits as long as it takes; only reads after it time out (so the test can
+        // poll the service between them).
         let (ws, _) = tungstenite::client::client(format!("ws://127.0.0.1:{port}/"), stream).unwrap();
+        ws.get_ref().set_read_timeout(Some(Duration::from_millis(50))).unwrap();
         Phone { ws, psk, key, id: id.into() }
     }
 

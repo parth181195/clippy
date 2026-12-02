@@ -18,6 +18,8 @@ pub struct WatchControl {
     skip_sensitive: Arc<AtomicBool>,
     /// Texts the app is about to write itself (2FA codes): seen once, never emitted.
     ignored: Arc<Mutex<HashSet<String>>>,
+    /// Images the app is about to write itself (paste, copy), by sha256: never emitted.
+    ignored_images: Arc<Mutex<HashSet<[u8; 32]>>>,
 }
 
 impl WatchControl {
@@ -43,6 +45,16 @@ impl WatchControl {
 
     fn take_ignored(&self, text: &str) -> bool {
         self.ignored.lock().unwrap().remove(text)
+    }
+
+    /// Treat this PNG as already seen: Clippy's own image write is never captured.
+    pub fn ignore_image(&self, png: &[u8]) {
+        use sha2::{Digest, Sha256};
+        self.ignored_images.lock().unwrap().insert(Sha256::digest(png).into());
+    }
+
+    fn take_ignored_image(&self, hash: &[u8; 32]) -> bool {
+        self.ignored_images.lock().unwrap().remove(hash)
     }
 }
 
@@ -86,7 +98,9 @@ impl ChangeFilter {
             let hash: [u8; 32] = Sha256::digest(&png).into();
             if self.last_image_hash != Some(hash) {
                 self.last_image_hash = Some(hash);
-                out.push(ClipboardEvent::Image { png });
+                if !control.take_ignored_image(&hash) {
+                    out.push(ClipboardEvent::Image { png });
+                }
             }
         }
         out

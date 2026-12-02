@@ -276,9 +276,118 @@ pub fn write_text(text: &str) -> Result<()> {
     Ok(())
 }
 
+/// Puts `bytes` on the open clipboard under `format`; on success the clipboard owns the memory.
+unsafe fn set_bytes(format: u32, bytes: &[u8]) -> Result<()> {
+    unsafe {
+        let global = GlobalAlloc(GMEM_MOVEABLE, bytes.len().max(1))?;
+        let ptr = GlobalLock(global);
+        if ptr.is_null() {
+            let _ = GlobalFree(Some(global));
+            return Err(anyhow!("GlobalLock failed"));
+        }
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr as *mut u8, bytes.len());
+        let _ = GlobalUnlock(global);
+        if let Err(e) = SetClipboardData(format, Some(HANDLE(global.0))) {
+            let _ = GlobalFree(Some(global));
+            return Err(e.into());
+        }
+    }
+    Ok(())
+}
+
+/// A 32-bit bottom-up DIB (BITMAPINFOHEADER, BI_RGB, BGRA) of a PNG, for apps that don't read
+/// the PNG format.
+pub fn png_to_dib(png: &[u8]) -> Option<Vec<u8>> {
+    let img = image::load_from_memory(png).ok()?.to_rgba8();
+    let (w, h) = img.dimensions();
+    let mut out = Vec::with_capacity(40 + (w * h * 4) as usize);
+    out.extend_from_slice(&40u32.to_le_bytes()); // biSize
+    out.extend_from_slice(&(w as i32).to_le_bytes());
+    out.extend_from_slice(&(h as i32).to_le_bytes()); // positive: bottom-up
+    out.extend_from_slice(&1u16.to_le_bytes()); // planes
+    out.extend_from_slice(&32u16.to_le_bytes()); // bits
+    out.extend_from_slice(&0u32.to_le_bytes()); // BI_RGB
+    out.extend_from_slice(&(w * h * 4).to_le_bytes());
+    out.extend_from_slice(&[0u8; 16]); // resolution, palette
+    for y in (0..h).rev() {
+        for x in 0..w {
+            let [r, g, b, a] = img.get_pixel(x, y).0;
+            out.extend_from_slice(&[b, g, r, a]);
+        }
+    }
+    Some(out)
+}
+
+/// An image's bytes as PNG: the PNG clipboard format holds only PNG, and phones send JPEG.
+pub fn to_png(bytes: &[u8]) -> Option<Vec<u8>> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Some(bytes.to_vec());
+    }
+    let img = image::load_from_memory(bytes).ok()?;
+    let mut out = Vec::new();
+    img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).ok()?;
+    Some(out)
+}
+
+/// Replaces the clipboard with an image (PNG bytes, see [`to_png`]): the registered "PNG" format
+/// (keeps transparency) and a DIB for everything else.
+pub fn write_image(png: &[u8]) -> Result<()> {
+    let dib = png_to_dib(png).context("not an image")?;
+    open_clipboard()?;
+    let _guard = OpenGuard;
+    unsafe {
+        EmptyClipboard()?;
+        set_bytes(registered(w!("PNG")), png)?;
+        set_bytes(CF_DIB.0 as u32, &dib)?;
+    }
+    Ok(())
+}
+
+/// CF_HDROP's payload: a DROPFILES header, then each path in UTF-16, NUL-ended, and a final NUL.
+pub fn drop_files(paths: &[std::path::PathBuf]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(&20u32.to_le_bytes()); // pFiles: the header's size
+    out.extend_from_slice(&[0u8; 8]); // pt
+    out.extend_from_slice(&0u32.to_le_bytes()); // fNC
+    out.extend_from_slice(&1u32.to_le_bytes()); // fWide
+    for p in paths {
+        for u in p.as_os_str().to_string_lossy().encode_utf16().chain(std::iter::once(0)) {
+            out.extend_from_slice(&u.to_le_bytes());
+        }
+    }
+    out.extend_from_slice(&[0, 0]);
+    out
+}
+
+/// Replaces the clipboard with files, as Explorer's Copy does: paste puts them where it lands.
+pub fn write_files(paths: &[std::path::PathBuf]) -> Result<()> {
+    use windows::Win32::System::Ole::CF_HDROP;
+    open_clipboard()?;
+    let _guard = OpenGuard;
+    unsafe {
+        EmptyClipboard()?;
+        set_bytes(CF_HDROP.0 as u32, &drop_files(paths))?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dib_and_drop_layouts() {
+        let mut png = Vec::new();
+        image::RgbaImage::from_pixel(2, 1, image::Rgba([10, 20, 30, 255]))
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let dib = png_to_dib(&png).unwrap();
+        assert_eq!(dib.len(), 40 + 8);
+        assert_eq!(&dib[40..44], &[30, 20, 10, 255], "BGRA");
+        let drop = drop_files(&[std::path::PathBuf::from("C:\\a.txt")]);
+        assert_eq!(&drop[..4], &20u32.to_le_bytes());
+        assert_eq!(drop.len(), 20 + ("C:\\a.txt".len() + 1) * 2 + 2);
+    }
 
     #[test]
     fn utf16_stops_at_nul() {
