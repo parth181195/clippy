@@ -18,6 +18,8 @@ aes-gcm = "0.10"
 base64 = "0.22"
 getrandom = "0.3"
 windows = { version = "0.61", features = [
+    "Data_Xml_Dom",
+    "UI_Notifications",
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",

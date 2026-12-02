@@ -9,6 +9,7 @@ mod codes_manage;
 mod codes_tab;
 mod layouts;
 mod overlays;
+mod feedback;
 mod picking;
 mod settings;
 mod previews;
@@ -626,10 +627,8 @@ impl Panel {
             pipeline::handle(&db, &ev, focused_app.as_deref(), &excluded, self.settings.history_size)
         };
         if let Ok(Some(clip)) = new {
-            if self.settings.sound_on_copy {
-                #[cfg(windows)]
-                clippy_platform::play_copy_sound();
-            }
+            let preview = self.db.lock().unwrap().summary_of(clip.id).ok().flatten().map(|c| c.preview);
+            self.captured(clip.content_type, preview.as_deref().unwrap_or(""));
             self.refresh(cx);
             if self.index_of(clip.id).is_some() {
                 self.selected = Some(clip.id);
