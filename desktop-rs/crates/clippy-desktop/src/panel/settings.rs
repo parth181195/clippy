@@ -168,6 +168,10 @@ impl Panel {
         if s.link_previews_enabled != prev.link_previews_enabled || s.density != prev.density {
             self.refresh(cx);
         }
+        // Turned on: the newest links without a preview get one.
+        if s.link_previews_enabled && !prev.link_previews_enabled {
+            self.backfill_previews(cx);
+        }
         cx.notify();
     }
 

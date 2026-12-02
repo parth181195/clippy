@@ -392,6 +392,41 @@ impl Db {
             .flatten())
     }
 
+    /// A link clip's URL when it has no preview yet (tried once, whatever came of it).
+    pub fn link_needing_preview(&self, clip_id: i64) -> Result<Option<String>> {
+        let url: Option<Vec<u8>> = self
+            .conn
+            .query_row(
+                "SELECT c.content FROM clips c WHERE c.id = ? AND c.content_type = 'link'
+                 AND NOT EXISTS (SELECT 1 FROM link_previews lp WHERE lp.clip_id = c.id)",
+                [clip_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(url.map(|b| String::from_utf8_lossy(&b).into_owned()))
+    }
+
+    /// The newest `limit` links without a preview.
+    pub fn links_without_preview(&self, limit: i64) -> Result<Vec<i64>> {
+        let mut st = self.conn.prepare(
+            "SELECT id FROM clips c WHERE c.content_type = 'link'
+             AND NOT EXISTS (SELECT 1 FROM link_previews lp WHERE lp.clip_id = c.id)
+             ORDER BY c.created_at DESC LIMIT ?",
+        )?;
+        let rows = st.query_map([limit], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// What a fetch found: `status` is ok, timeout, error or blocked; stored whatever it was, so
+    /// it's never retried.
+    pub fn save_preview(&self, clip_id: i64, status: &str, title: Option<&str>, description: Option<&str>, favicon_png: Option<&[u8]>, now: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO link_previews(clip_id, title, description, favicon_png, fetched_at, status) VALUES (?, ?, ?, ?, ?, ?)",
+            params![clip_id, title, description, favicon_png, now, status],
+        )?;
+        Ok(())
+    }
+
     /// The clip's bytes; with `mime`, that representation if one is stored.
     pub fn clip_content(&self, id: i64, mime: Option<&str>) -> Result<Vec<u8>> {
         if let Some(mime) = mime {

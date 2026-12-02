@@ -99,6 +99,11 @@ impl Panel {
         if !notices.is_empty() {
             self.refresh(cx);
         }
+        // A link from the phone gets its preview too.
+        for n in notices {
+            let clippy_sync::service::Notice::RemoteClip(id) = n;
+            self.ensure_preview(id, cx);
+        }
         if changed {
             cx.notify();
         }

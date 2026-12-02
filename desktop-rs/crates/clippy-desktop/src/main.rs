@@ -10,6 +10,7 @@ mod assets;
 mod card;
 mod colour;
 mod controls;
+mod links;
 mod menu;
 mod meta;
 mod mosaic;

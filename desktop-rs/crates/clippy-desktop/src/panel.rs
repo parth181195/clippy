@@ -10,6 +10,7 @@ mod codes_tab;
 mod layouts;
 mod overlays;
 mod settings;
+mod previews;
 mod sync_ui;
 mod transfers_ui;
 mod views;
@@ -207,6 +208,8 @@ pub struct Panel {
     pair_had_phone: bool,
     qr_cache: Option<(String, Arc<Image>)>,
     devices_ui: sync_ui::DevicesUi,
+    /// Links whose preview is being fetched.
+    previews_inflight: HashSet<i64>,
     /// Electron's safeStorage: two-factor secrets. None where codes aren't available.
     pub cipher: Option<std::rc::Rc<dyn clippy_core::codes::Cipher>>,
     colour: Option<(i64, usize)>,
@@ -271,6 +274,7 @@ impl Panel {
             pair_had_phone: false,
             qr_cache: None,
             devices_ui: sync_ui::DevicesUi::default(),
+            previews_inflight: HashSet::new(),
             cipher: None,
             colour: None,
         };
@@ -603,6 +607,7 @@ impl Panel {
                 cx.notify();
             }
             self.sync_local_clip(clip.id, cx);
+            self.ensure_preview(clip.id, cx);
         }
     }
 
