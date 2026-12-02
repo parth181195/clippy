@@ -192,7 +192,7 @@ impl Panel {
             .pb(px(12.0))
             .overflow_x_scroll()
             .track_scroll(&self.scroll)
-            .on_scroll_wheel(cx.listener(move |_p, ev: &ScrollWheelEvent, window, cx| {
+            .on_scroll(cx.listener(move |_p, ev: &ScrollEvent, window, cx| {
                 let d = ev.delta.pixel_delta(window.line_height());
                 if f32::from(d.x) == 0.0 && f32::from(d.y) != 0.0 {
                     let cur = scroll.offset();

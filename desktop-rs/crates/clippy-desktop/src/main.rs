@@ -39,7 +39,6 @@ use gpui_kit::prelude::*;
 use gpui_kit::{App, Bounds, WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, point, px, size};
 
 use crate::panel::Panel;
-use crate::theme::Theme;
 
 /// Messages from other threads (clipboard watcher, second instance) to the UI.
 enum Msg {
@@ -280,7 +279,7 @@ mod platform_shell {
                 "ctrl" | "control" | "cmdorctrl" | "commandorcontrol" => mods |= Modifiers::CONTROL,
                 "alt" | "option" => mods |= Modifiers::ALT,
                 "shift" => mods |= Modifiers::SHIFT,
-                "super" | "meta" | "win" | "cmd" | "command" => mods |= Modifiers::SUPER,
+                "super" | "meta" | "win" | "cmd" | "command" => mods |= Modifiers::META,
                 other => {
                     let code = if other.len() == 1 && other.chars().all(|c| c.is_ascii_alphabetic()) {
                         format!("Key{}", other.to_ascii_uppercase())

@@ -5,7 +5,7 @@
 use std::sync::mpsc::channel;
 use std::time::Instant;
 
-use gpui_kit::{AnyWindowHandle, Bounds, TitlebarOptions, WindowBounds, WindowKind, WindowOptions, point, size};
+use gpui_kit::{Bounds, TitlebarOptions, WindowBounds, WindowKind, WindowOptions, point, size};
 
 use super::*;
 use crate::shot::editor_layout;
@@ -121,9 +121,5 @@ impl Panel {
             self.selected = Some(clip.id);
             cx.notify();
         }
-    }
-
-    pub(super) fn shot_open(&self) -> Option<AnyWindowHandle> {
-        self.shot_window
     }
 }

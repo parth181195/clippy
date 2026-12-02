@@ -6,7 +6,7 @@ use gpui_kit::{MouseButton, MouseDownEvent, rgba};
 
 use super::*;
 use crate::menu::{
-    Act, HEAD_H, MenuItem, POP_PAD, ROW_H, SEP_H, anchored, dash_question, group_head, menu_row, run_command, separator,
+    Act, MenuItem, POP_PAD, ROW_H, SEP_H, anchored, dash_question, group_head, menu_row, run_command, separator,
 };
 use crate::meta::split_url;
 use crate::ui::popover;

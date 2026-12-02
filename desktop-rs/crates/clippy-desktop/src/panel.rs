@@ -34,15 +34,15 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, Div, Entity, FocusHandle, Focusable, Image, ImageFormat, KeyDownEvent,
-    ModifiersChangedEvent, ScrollHandle, ScrollWheelEvent, Stateful, Window, div, point, px, relative,
+    ModifiersChangedEvent, ScrollHandle, ScrollEvent, Stateful, Window, div, point, px, relative,
 };
 
 use crate::card::{
-    self, BodyInput, CARD_HEIGHT, BAND_HEIGHT, Density, LoadedImage, band, body, card_shell, chosen_ring, hover_bar_shell,
+    BodyInput, CARD_HEIGHT, BAND_HEIGHT, Density, LoadedImage, band, body, card_shell, chosen_ring, hover_bar_shell,
     order_badge,
 };
 use crate::menu::DashGuard;
-use crate::stage::{StageInput, secondary_for, stage, stage_btn, stage_width};
+use crate::stage::{StageInput, secondary_for, stage, stage_btn};
 use crate::strip::{CARD_GAP, STRIP_PAD, StripLayout};
 use crate::theme::{Theme, alpha};
 use crate::ui::{
@@ -150,7 +150,8 @@ fn materialize(c: &ClipDto, bytes: &[u8], purpose: &str) -> Option<std::path::Pa
 }
 
 fn decode(bytes: Vec<u8>) -> Option<LoadedImage> {
-    let (width, height) = clippy_core::db::image_dimensions(&bytes)?;
+    // Only what says its size is shown.
+    clippy_core::db::image_dimensions(&bytes)?;
     let format = match image::guess_format(&bytes).ok()? {
         image::ImageFormat::Png => ImageFormat::Png,
         image::ImageFormat::Jpeg => ImageFormat::Jpeg,
@@ -159,7 +160,7 @@ fn decode(bytes: Vec<u8>) -> Option<LoadedImage> {
         image::ImageFormat::Bmp => ImageFormat::Bmp,
         _ => return None,
     };
-    Some(LoadedImage { image: Arc::new(Image::from_bytes(format, bytes)), width, height })
+    Some(LoadedImage { image: Arc::new(Image::from_bytes(format, bytes)) })
 }
 
 pub struct Panel {
@@ -611,10 +612,6 @@ impl Panel {
             });
         })
         .detach();
-    }
-
-    fn later(&mut self, what: &str, cx: &mut Context<Self>) {
-        self.show_toast(&format!("{what} comes in a later step of the port"), false, cx);
     }
 
     // ── Capture ──
@@ -1507,7 +1504,7 @@ impl Panel {
                     .overflow_x_scroll()
                     .track_scroll(&self.scroll)
                     // The vertical wheel scrolls sideways at 2×.
-                    .on_scroll_wheel(cx.listener(move |_p, ev: &ScrollWheelEvent, window, cx| {
+                    .on_scroll(cx.listener(move |_p, ev: &ScrollEvent, window, cx| {
                         let d = ev.delta.pixel_delta(window.line_height());
                         if f32::from(d.x) == 0.0 && f32::from(d.y) != 0.0 {
                             let cur = scroll.offset();
@@ -1794,20 +1791,6 @@ impl Panel {
             .child(clear)
             .child(div().w(px(16.0)))
             .child(paste)
-            .into_any_element()
-    }
-
-    fn render_placeholder(&mut self, title: &str, cx: &mut Context<Self>) -> AnyElement {
-        let t = theme(cx).clone();
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .child(sans(18.0, W6, t.fg).child(title.to_string()))
-            .child(div().h(px(8.0)))
-            .child(sans(14.0, W4, t.ink(t.t2)).child("This view comes in a later step of the port. Esc goes back."))
             .into_any_element()
     }
 }

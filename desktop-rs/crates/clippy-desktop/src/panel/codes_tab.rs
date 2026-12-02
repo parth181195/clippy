@@ -9,7 +9,7 @@ use std::rc::Rc;
 use clippy_core::codes::{self, Cipher, CodeEntry, CodeInput, CodeNow};
 use clippy_core::otp::{OtpAlgorithm, OtpKind, OtpParams, generate, group_code, is_valid_base32, norm_secret};
 use clippy_core::otpauth::parse_otpauth;
-use gpui_kit::{ElementId, Rgba, rgb};
+use gpui_kit::{Rgba, rgb};
 
 use super::*;
 use super::layouts::Layout;
@@ -609,7 +609,7 @@ impl Panel {
                 .py(px(12.0))
                 .overflow_x_scroll()
                 .track_scroll(&self.codes_ui.scroll)
-                .on_scroll_wheel(cx.listener(move |_p, ev: &ScrollWheelEvent, window, cx| {
+                .on_scroll(cx.listener(move |_p, ev: &ScrollEvent, window, cx| {
                     let d = ev.delta.pixel_delta(window.line_height());
                     if f32::from(d.x) == 0.0 && f32::from(d.y) != 0.0 {
                         let cur = scroll.offset();
@@ -873,10 +873,6 @@ impl Panel {
             return true;
         }
         false
-    }
-
-    pub(super) fn codes_header_tab_id() -> ElementId {
-        ElementId::Name("tab-codes".into())
     }
 }
 

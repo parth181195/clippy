@@ -154,10 +154,6 @@ impl Theme {
             a: 1.0,
         }
     }
-
-    pub fn is_light(&self) -> bool {
-        luminance(self.bg) > 0.5
-    }
 }
 
 /// Any colour at `alpha`.
@@ -222,7 +218,7 @@ mod tests {
     #[test]
     fn light_follows_the_os() {
         let t = Theme::for_settings(&Settings::default(), true);
-        assert!(t.is_light());
+        assert!(luminance(t.bg) > 0.5);
         assert_eq!(t.opacity, 0.92);
     }
 }

@@ -7,12 +7,12 @@ use std::sync::Arc;
 
 use clippy_core::model::{ClipDto, ContentType};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Div, HighlightStyle, Hsla, Image, ObjectFit, Rgba, StyledText, div, img, px, rgba};
+use gpui_kit::{AnyElement, Div, HighlightStyle, Hsla, Image, ObjectFit, Rgba, StyledText, div, img, px, rgba};
 
 use crate::meta::{AppMark, app_mark, code_language, file_label, ink_on, parse_css_color, relative_time, split_url};
 use crate::oklch::mix_oklch;
 use crate::theme::{Theme, alpha};
-use crate::ui::{MONO, SANS, W4, W5, W6, glyph, glyph_filled, mono, sans, theme};
+use crate::ui::{MONO, SANS, W4, W5, W6, glyph, glyph_filled, mono, sans};
 
 /// Card height in Cards; 232 under the incognito banner.
 pub const CARD_HEIGHT: f32 = 272.0;
@@ -22,8 +22,6 @@ pub const BAND_HEIGHT: f32 = 48.0;
 #[derive(Clone)]
 pub struct LoadedImage {
     pub image: Arc<Image>,
-    pub width: u32,
-    pub height: u32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
