@@ -137,10 +137,27 @@ impl Panel {
         let chosen = self.chosen();
         let clips = self.clips.clone();
         let query = self.query.clone();
+        if let Some(i) = self.take_reveal() {
+            let offset = -f32::from(self.scroll.offset().x);
+            let to = layout.reveal(i, panel_width, offset);
+            if (to - offset).abs() > 0.5 {
+                self.scroll.set_offset(point(px(-to), px(0.0)));
+            }
+        }
+        let max = (layout.extent - panel_width).max(0.0);
+        let view = (-f32::from(self.scroll.offset().x)).clamp(0.0, max);
+        let off = |col: &mosaic::Column| !near(col.left, col.width, view, panel_width);
+        if self.pointer_on.and_then(|id| self.index_of(id)).and_then(|i| layout.column_of(i)).is_some_and(|k| off(&layout.columns[k])) {
+            self.pointer_on = None;
+        }
         let mut columns: Vec<AnyElement> = Vec::new();
         for col in &layout.columns {
             if col.divider {
                 columns.push(div().w(px(1.0)).mx(px(6.0)).my(px(24.0)).flex_none().self_stretch().bg(t.ink(t.hl)).into_any_element());
+                continue;
+            }
+            if off(col) {
+                columns.push(div().w(px(col.width)).flex_none().into_any_element());
                 continue;
             }
             let mut cards: Vec<AnyElement> = Vec::new();
@@ -178,14 +195,6 @@ impl Panel {
             }
             columns.push(div().w(px(col.width)).flex_none().flex().flex_col().children(cards).into_any_element());
         }
-        if let Some(i) = self.take_reveal() {
-            let offset = -f32::from(self.scroll.offset().x);
-            let to = layout.reveal(i, panel_width, offset);
-            if (to - offset).abs() > 0.5 {
-                self.scroll.set_offset(point(px(-to), px(0.0)));
-            }
-        }
-        let max = (layout.extent - panel_width).max(0.0);
         let thumb = Self::strip_thumb(-f32::from(self.scroll.offset().x), max, panel_width, &t);
         let scroll = self.scroll.clone();
         let cards = div()
@@ -380,13 +389,37 @@ impl Panel {
         self.clip_hit(c.id, row, cx).into_any_element()
     }
 
-    /// A scrolling list of rows, kept in view on the selected one.
-    fn row_list(&mut self, key: &str, clips: &[ClipDto], o: &RowOpts, hairline_after: Option<usize>, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// A scrolling list of rows, kept in view on the selected one. Rows are built near the view and
+    /// around the selected row, which the list may be about to scroll to; it is always built, because
+    /// its capsule makes it taller.
+    fn row_list(
+        &mut self,
+        key: &str,
+        clips: &[ClipDto],
+        o: &RowOpts,
+        hairline_after: Option<usize>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let t = theme(cx).clone();
         let scroll = self.list_scrolls.entry(key.to_string()).or_insert_with(ScrollHandle::new).clone();
+        // No list is taller than the window.
+        let viewport = f32::from(window.viewport_size().height);
+        let extent = clips.len() as f32 * o.height;
+        // After a search the offset can still be past the new end, until the list is laid out.
+        let offset = (-f32::from(scroll.offset().y)).clamp(0.0, extent);
+        let view = offset.min((extent - viewport).max(0.0));
+        let span = offset - view + viewport;
+        let at = self.selected.and_then(|id| clips.iter().position(|c| c.id == id));
         let mut rows: Vec<AnyElement> = Vec::with_capacity(clips.len() + 1);
         for (i, c) in clips.iter().enumerate() {
-            rows.push(self.list_row(c, o, cx));
+            let top = i as f32 * o.height;
+            let by_selected = at.is_some_and(|s| near(top, o.height, (s as f32 * o.height - viewport).max(0.0), 2.0 * viewport));
+            if by_selected || near(top, o.height, view, span) {
+                rows.push(self.list_row(c, o, cx));
+            } else {
+                rows.push(div().h(px(o.height)).flex_none().into_any_element());
+            }
             if Some(i) == hairline_after {
                 rows.push(div().h(px(1.0)).mx(px(8.0)).my(px(6.0)).flex_none().bg(t.ink(t.hl)).into_any_element());
             }
@@ -464,7 +497,7 @@ impl Panel {
                             .child(sans(12.0, W5, t.ink(t.t2)).child(title.to_string()))
                             .child(sans(12.0, W4, t.ink(t.t3)).child(list.len().to_string())),
                     )
-                    .child(self.row_list(title, list, &o, None, cx).flex_1().min_h_0())
+                    .child(self.row_list(title, list, &o, None, window, cx).flex_1().min_h_0())
                     .into_any_element(),
                 None => div().flex_1().into_any_element(),
             };
@@ -477,7 +510,7 @@ impl Panel {
 
     /// The list, the selected clip large on the inverted surface, and its information with Paste
     /// and the type's secondary.
-    pub(super) fn render_spotlight(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_spotlight(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let t = theme(cx).clone();
         let density = Density::parse(&self.settings.density);
         let clips = self.clips.clone();
@@ -495,7 +528,7 @@ impl Panel {
             .border_color(t.ink(t.hl))
             .flex()
             .flex_col()
-            .child(self.row_list("spotlight", &clips, &o, None, cx).flex_1().min_h_0());
+            .child(self.row_list("spotlight", &clips, &o, None, window, cx).flex_1().min_h_0());
         let selected = if self.multi() { None } else { self.selected_clip().cloned() };
         let detail = div().flex_1().min_w_0().py(px(10.0)).px(px(12.0)).children(selected.clone().map(|c| {
             let masked = self.is_masked(&c);
@@ -687,7 +720,7 @@ impl Panel {
     // ── The column, docked left or right ──
 
     /// One row per clip; the selected row inverts and opens its capsule.
-    pub(super) fn render_vertical(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_vertical(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let density = Density::parse(&self.settings.density);
         let clips = self.clips.clone();
         let last_pinned = clips.iter().take_while(|c| c.is_pinned).count().checked_sub(1);
@@ -699,7 +732,7 @@ impl Panel {
                 self.reveal_row("vertical", &clips, hairline, id);
             }
         }
-        let list = self.row_list("vertical", &clips, &o, hairline, cx).flex_1().min_h_0();
+        let list = self.row_list("vertical", &clips, &o, hairline, window, cx).flex_1().min_h_0();
         let bar = self.list_scrolls.get("vertical").map(|s| crate::ui::scroll_thumb(s, 12.0, theme(cx).ink(0.2)));
         div().relative().size_full().px(px(8.0)).py(px(6.0)).flex().flex_col().child(list).children(bar).into_any_element()
     }

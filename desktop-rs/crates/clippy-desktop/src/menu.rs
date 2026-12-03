@@ -221,6 +221,18 @@ mod tests {
         assert_eq!(anchored((0.0, 0.0), (240.0, 100.0), (1000.0, 380.0)), (8.0, 8.0));
     }
 
+    #[cfg(not(windows))]
+    #[test]
+    fn commands_report_failures() {
+        let sh = |line: &str, t| run_command("sh", &["-c".into(), line.into()], t);
+        let t = Duration::from_secs(5);
+        assert_eq!(sh("exit 0", t), Ok(()));
+        assert_eq!(sh("exit 3", t), Err("exited with code 3".into()));
+        assert_eq!(sh("echo nope >&2; exit 1", t), Err("nope".into()));
+        assert!(sh("sleep 5", Duration::from_millis(200)).is_err());
+        assert!(run_command("no-such-command-xyz", &[], t).is_err());
+    }
+
     #[cfg(windows)]
     #[test]
     fn commands_report_failures() {

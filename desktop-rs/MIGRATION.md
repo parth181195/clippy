@@ -103,9 +103,33 @@ Crash reports go to Sentry from a stable build only (`crash.rs`). Not ported: th
 `packaging/windows/package.ps1` builds the installer. `CLIPPY_RELEASE`, compiled in, picks the
 channel (`profile.rs`): none is development (`clippy-dev`), `preview` installs beside the real
 Clippy with its own everything (`clippy-preview`), `stable` is the real one (`clippy`). Stable
-won't start while Electron's Clippy runs, and copies the history to `clippyefore-rust` before it
+won't start while Electron's Clippy runs, and copies the history to `clippy\before-rust` before it
 first opens it. `.github/workflows/release.yml` still builds Electron for Windows: changing it is
 part of cutover.
+
+## Linux
+
+The GNOME side of 0.5, on the same contract: `io.clippy.App` and `io.clippy.Shell`, the custom
+keybindings, the GNOME extension, the keyring item, `clippy.db`, port 43117 and Avahi. Only the
+stable channel uses those names; dev and preview have their own bus name and keyring item and
+leave the desktop's settings alone. Claiming `io.clippy.App` is the single-instance check, so
+Electron's, Flutter's and this Clippy never run together on one profile.
+
+- **XWayland, always**, as 0.5: GNOME gives a Wayland window no position, focus or keep-above.
+  GPUI's `PopUp` is made an ordinary frameless window by its X window id
+  (`clippy-platform/src/linux/window.rs`).
+- **Fonts** (`assets/fonts`, `tool/make_linux_fonts.py`): static cuts of 0.5's ("derivative …"), under their own
+  names, because GPUI's text on Linux takes no variable fonts. Text is drawn with
+  `ZED_FONTS_GRAYSCALE_ENHANCED_CONTRAST=0`, or it comes out heavier than 0.5's. GPUI has no letter
+  spacing, so text is a little narrower than in 0.5.
+- **Build:** `sudo apt install libxkbcommon-x11-dev libx11-xcb-dev`, then
+  `CLIPPY_RELEASE=stable cargo build --release --locked -p clippy-desktop && tool/bundle.sh`
+  → `target/bundle/` (the binary with `data/` beside it). The `.deb` is phase 9.
+- **Tests** are 0.5's, in an isolated GNOME session, never the one in use:
+  `cd ../desktop_flutter && CLIPPY_APP=$PWD/../desktop-rs/target/bundle/clippy tool/it/session.sh -- tool/it/<x>.sh`,
+  and this port's own in `tool/it/` (clipboard, window, a11y, keys, mem). `cargo test -p clippy-sync`
+  binds 43117: run its binaries in `desktop_flutter/tool/it/netns.sh`.
+- **Not here:** the screenshot route through the shell; screenshots use the portal.
 
 ## Phases
 
@@ -119,6 +143,7 @@ part of cutover.
 5. Two-factor codes: OTP, otpauth, safeStorage, Ente import; codes view, import, manage, add.
 6. Sync: transport, mDNS, pairing, plugins, outbox; pairing view, devices, transfer banner.
 7. Link previews, actions, About/update check, color picker.
-8. Linux platform layer (GNOME extension contract, D-Bus, Wayland paste, pointer monitor).
+8. Linux platform layer (GNOME extension contract, D-Bus, XWayland panel and paste, pointer monitor):
+   done, `docs/superpowers/plans/2026-12-03-rust-linux.md`.
 9. Packaging (Windows installer, .deb), side-by-side parity pass against Electron, cutover.
 10. Multiple paired desktops.

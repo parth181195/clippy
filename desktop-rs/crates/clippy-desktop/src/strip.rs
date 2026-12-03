@@ -29,6 +29,15 @@ pub fn card_width(c: &ClipDto, density: Density) -> f32 {
     (base * density.scale()).round()
 }
 
+/// How far outside the view a card is still built, as 0.5's lists (Flutter's cache extent).
+pub const OVERSCAN: f32 = 250.0;
+
+/// Whether `start..start + size` is in the view at `offset`, or near enough to be built. The rest of a
+/// list is an empty box of its size: a long history then costs a frame no more than a short one.
+pub fn near(start: f32, size: f32, offset: f32, viewport: f32) -> bool {
+    start + size >= offset - OVERSCAN && start <= offset + viewport + OVERSCAN
+}
+
 pub struct StripLayout {
     pub lefts: Vec<f32>,
     pub widths: Vec<f32>,
@@ -104,6 +113,17 @@ mod tests {
         assert_eq!(card_width(&clip(ContentType::Image, false, Some((1080, 2400))), d), 150.0);
         assert_eq!(card_width(&clip(ContentType::Image, false, Some((1280, 400))), d), 460.0);
         assert_eq!(card_width(&clip(ContentType::Text, false, None), Density::Compact), 218.0);
+    }
+
+    #[test]
+    fn builds_what_is_in_view() {
+        assert!(near(0.0, 248.0, 0.0, 1000.0));
+        assert!(near(1000.0, 248.0, 0.0, 1000.0), "just past the edge");
+        assert!(!near(1300.0, 248.0, 0.0, 1000.0));
+        assert!(near(900.0, 248.0, 1200.0, 1000.0), "partly in view");
+        assert!(!near(600.0, 248.0, 1200.0, 1000.0));
+        // Wider than the view.
+        assert!(near(0.0, 3000.0, 1000.0, 500.0));
     }
 
     #[test]

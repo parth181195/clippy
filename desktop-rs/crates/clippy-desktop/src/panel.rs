@@ -43,7 +43,7 @@ use crate::card::{
 };
 use crate::menu::DashGuard;
 use crate::stage::{StageInput, secondary_for, stage, stage_btn};
-use crate::strip::{CARD_GAP, STRIP_PAD, StripLayout};
+use crate::strip::{CARD_GAP, STRIP_PAD, StripLayout, near};
 use crate::theme::{Theme, alpha};
 use crate::ui::{
     Dot, SANS, W4, W5, W6, glyph, icon_btn, key_hint, primary_btn, sans, state_dot, text_btn, theme, tip, toast_view,
@@ -783,6 +783,12 @@ impl Panel {
         clippy_platform::show_panel(self.hwnd, &position);
         #[cfg(target_os = "linux")]
         {
+            // What draws the panel, for tool/it/mem.sh: software rendering keeps its buffers in our memory.
+            if std::env::var_os("CLIPPY_ISOLATED").is_some()
+                && let Some(g) = window.gpu_specs()
+            {
+                clippy_platform::log(&format!("[gpu] {} ({} {}) software={}", g.device_name, g.driver_name, g.driver_info, g.is_software_emulated));
+            }
             // At a cold start the shell can be busy: it gets 1 s to answer.
             let wait = if self.docked.is_none() { 1000 } else { 150 };
             clippy_platform::show_panel(self.hwnd, &position, window.scale_factor(), Duration::from_millis(wait));
@@ -1543,6 +1549,10 @@ impl Panel {
         hover_bar_shell(&t).children(items).into_any_element()
     }
 
+    fn strip_hairline(height: f32, t: &Theme) -> AnyElement {
+        div().w(px(1.0)).h(px(height - 56.0)).mx(px(4.0)).my(px(28.0)).flex_none().bg(t.ink(t.hl)).into_any_element()
+    }
+
     fn render_strip(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let t = theme(cx).clone();
         let panel_width = f32::from(window.viewport_size().width);
@@ -1552,12 +1562,37 @@ impl Panel {
         let paused = self.incognito.is_active();
         let height = if paused { 232.0 } else { CARD_HEIGHT };
         let layout = StripLayout::compute(&self.clips, stage_index, panel_width, density);
+        // Keep the selection in view, scrolling as little as possible.
+        if self.revealed_for != self.selected
+            && let Some(i) = self.selected.and_then(|id| self.index_of(id))
+        {
+            let offset = -f32::from(self.scroll.offset().x);
+            let to = layout.reveal(i, panel_width, offset);
+            if (to - offset).abs() > 0.5 {
+                self.scroll.set_offset(point(px(-to), px(0.0)));
+            }
+            self.revealed_for = self.selected;
+        }
+        let extent = layout.extent;
+        let offset = -f32::from(self.scroll.offset().x);
+        let max = (extent - panel_width).max(0.0);
+        let view = offset.clamp(0.0, max);
+        if self.pointer_on.and_then(|id| self.index_of(id)).is_some_and(|i| !near(layout.lefts[i], layout.widths[i], view, panel_width)) {
+            self.pointer_on = None;
+        }
         let chosen = self.chosen();
         let clips = self.clips.clone();
         let query = self.query.clone();
         let mut items: Vec<AnyElement> = Vec::with_capacity(clips.len() * 2);
         for (i, c) in clips.iter().enumerate() {
             let width = layout.widths[i];
+            if !near(layout.lefts[i], width, view, panel_width) {
+                items.push(div().w(px(width)).flex_none().into_any_element());
+                if Some(i) == layout.hairline_after {
+                    items.push(Self::strip_hairline(height, &t));
+                }
+                continue;
+            }
             let masked = self.is_masked(c);
             let order = chosen.iter().position(|&x| x == c.id).map(|p| p + 1);
             let thumb = self.thumbnail(c);
@@ -1620,23 +1655,9 @@ impl Panel {
                     .into_any_element(),
             );
             if Some(i) == layout.hairline_after {
-                items.push(div().w(px(1.0)).h(px(height - 56.0)).mx(px(4.0)).my(px(28.0)).flex_none().bg(t.ink(t.hl)).into_any_element());
+                items.push(Self::strip_hairline(height, &t));
             }
         }
-        // Keep the selection in view, scrolling as little as possible.
-        if self.revealed_for != self.selected
-            && let Some(i) = self.selected.and_then(|id| self.index_of(id))
-        {
-            let offset = -f32::from(self.scroll.offset().x);
-            let to = layout.reveal(i, panel_width, offset);
-            if (to - offset).abs() > 0.5 {
-                self.scroll.set_offset(point(px(-to), px(0.0)));
-            }
-            self.revealed_for = self.selected;
-        }
-        let extent = layout.extent;
-        let offset = -f32::from(self.scroll.offset().x);
-        let max = (extent - panel_width).max(0.0);
         let thumb_el = Self::strip_thumb(offset, max, panel_width, &t);
         let scroll = self.scroll.clone();
         div()
@@ -2032,8 +2053,8 @@ impl Render for Panel {
                 layouts::Layout::Cards => self.render_strip(window, cx),
                 layouts::Layout::Mosaic => self.render_mosaic(window, cx),
                 layouts::Layout::Sectioned => self.render_sectioned(window, cx),
-                layouts::Layout::Spotlight => self.render_spotlight(cx),
-                layouts::Layout::Vertical => self.render_vertical(cx),
+                layouts::Layout::Spotlight => self.render_spotlight(window, cx),
+                layouts::Layout::Vertical => self.render_vertical(window, cx),
             },
             View::Settings => div().into_any_element(),
             View::CodesAdd => self.render_add_code(window, cx),
