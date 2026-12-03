@@ -22,12 +22,20 @@ use crate::ui::{MONO, mono};
 /// (id, title, description). The id is stored in `ui_settings_section`.
 const SECTIONS: [(&str, &str, &str); 8] = [
     ("general", "General", "History and what Clippy keeps."),
-    ("shortcuts", "Shortcuts", "Global shortcuts. Changes apply at once."),
+    (
+        "shortcuts",
+        "Shortcuts",
+        if cfg!(windows) { "Global shortcuts. Changes apply at once." } else { "Global shortcuts. Clippy keeps them registered with GNOME, and changes apply at once." },
+    ),
     ("exclusions", "Exclusions", "Copies made while one of these apps is focused are never kept or sent to your phone."),
     (
         "codes",
         "Two-factor codes",
-        "Generated on this computer from secrets only your Windows account can unlock. Never kept in history or sent to your phone.",
+        if cfg!(windows) {
+            "Generated on this computer from secrets only your Windows account can unlock. Never kept in history or sent to your phone."
+        } else {
+            "Generated on this computer from secrets in the system keyring. Never kept in history or sent to your phone."
+        },
     ),
     ("layout", "Layout", "How the panel looks and where it sits."),
     ("devices", "Devices", "Phones that sync with this computer over your network, end-to-end encrypted."),

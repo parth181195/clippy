@@ -33,6 +33,19 @@ const GLYPHS: &[(&str, &str)] = &[
     ("warn", r#"<circle cx="8" cy="8" r="6"/><path d="M8 4.8v3.6M8 10.8v.2"/>"#),
 ];
 
+/// One file a weight: GPUI's text on Linux draws a variable font at its default weight only
+/// (tool/make_linux_fonts.py).
+#[cfg(target_os = "linux")]
+pub const FONTS: &[&[u8]] = &[
+    include_bytes!("../../../assets/fonts/UbuntuSansClippy-Regular.ttf"),
+    include_bytes!("../../../assets/fonts/UbuntuSansClippy-Medium.ttf"),
+    include_bytes!("../../../assets/fonts/UbuntuSansClippy-SemiBold.ttf"),
+    include_bytes!("../../../assets/fonts/UbuntuSansMonoClippy-Regular.ttf"),
+    include_bytes!("../../../assets/fonts/UbuntuSansMonoClippy-Medium.ttf"),
+    include_bytes!("../../../assets/fonts/UbuntuSansMonoClippy-SemiBold.ttf"),
+];
+
+#[cfg(not(target_os = "linux"))]
 pub const FONTS: &[&[u8]] = &[
     include_bytes!("../../../assets/fonts/UbuntuSans-Variable.ttf"),
     include_bytes!("../../../assets/fonts/UbuntuSansMono-Variable.ttf"),
@@ -93,7 +106,7 @@ impl AssetSource for Assets {
 pub fn load_fonts(cx: &App) -> Result<()> {
     cx.text_system().add_fonts(FONTS.iter().map(|f| Cow::Borrowed(*f)).collect())?;
     let names = cx.text_system().all_font_names();
-    for family in ["Ubuntu Sans", "Ubuntu Sans Mono"] {
+    for family in [crate::ui::SANS, crate::ui::MONO] {
         if !names.iter().any(|n| n == family) {
             anyhow::bail!("font family {family} didn't load");
         }

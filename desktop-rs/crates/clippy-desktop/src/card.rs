@@ -225,7 +225,7 @@ pub fn body(b: &BodyInput, t: &Theme) -> AnyElement {
             let bg = t.ink(0.04);
             let frame = div().size_full().bg(bg).overflow_hidden();
             match b.thumbnail.clone() {
-                Some(l) => frame.child(img(l.image).size_full().object_fit(ObjectFit::Contain)).into_any_element(),
+                Some(l) => frame.child(crate::ui::fitted(l.image)).into_any_element(),
                 None => frame.into_any_element(),
             }
         }

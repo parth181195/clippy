@@ -240,7 +240,7 @@ impl Panel {
             Act::SetType(t) => self.set_type(Some(t), window, cx),
             Act::SetDate(d) => self.set_date(Some(d), window, cx),
             Act::Pair => self.open_pair(window, cx),
-            Act::Screenshot => self.take_screenshot(cx),
+            Act::Screenshot => self.take_screenshot(true, window, cx),
             Act::PickColour => self.pick_from_panel(window, cx),
             Act::RetryTransfer(id) => {
                 if let Some(s) = self.sync.as_mut() {
@@ -603,6 +603,8 @@ impl Panel {
                     .flex()
                     .flex_col()
                     .children(rows);
+                let bar = crate::ui::scroll_thumb(&scroll, 8.0, t.ink(0.28));
+                let list = div().relative().flex_1().min_h_0().flex().flex_col().child(list).child(bar);
                 let height = (h - 28.0).max(120.0);
                 Some(
                     div()

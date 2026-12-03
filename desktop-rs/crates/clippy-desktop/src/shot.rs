@@ -191,9 +191,15 @@ pub fn editor_layout(shot: (f32, f32), monitor: (f32, f32, f32, f32)) -> ((f32, 
     ((mx + ((mw - w) / 2.0).floor(), my + ((mh - h) / 2.0).floor(), w, h), canvas, scale)
 }
 
-/// Where Ctrl S saves: `<Pictures>\Screenshots\Screenshot From YYYY-MM-DD HH-MM-SS.png`, then
+/// Where Ctrl S saves: next to GNOME's `original` as "`<stem>` (annotated).png", "(annotated 2)", …;
+/// with none, `<Pictures>\Screenshots\Screenshot From YYYY-MM-DD HH-MM-SS.png`, then
 /// " (2)", ….
-pub fn annotated_path(pictures: &Path, now: chrono::DateTime<chrono::Local>, exists: impl Fn(&Path) -> bool) -> PathBuf {
+pub fn annotated_path(original: Option<&Path>, pictures: &Path, now: chrono::DateTime<chrono::Local>, exists: impl Fn(&Path) -> bool) -> PathBuf {
+    if let Some(original) = original {
+        let stem = original.file_stem().unwrap_or_default().to_string_lossy();
+        let named = |n: u32| original.with_file_name(if n == 1 { format!("{stem} (annotated).png") } else { format!("{stem} (annotated {n}).png") });
+        return (1..).map(named).find(|p| !exists(p)).unwrap_or_default();
+    }
     let stem = now.format("Screenshot From %Y-%m-%d %H-%M-%S").to_string();
     let dir = pictures.join("Screenshots");
     let mut n = 1;
@@ -290,10 +296,15 @@ mod tests {
     #[test]
     fn save_paths_count_up() {
         let now = chrono::Local::now();
-        let first = annotated_path(Path::new("P"), now, |_| false);
+        let first = annotated_path(None, Path::new("P"), now, |_| false);
         assert!(first.to_string_lossy().ends_with(".png") && first.to_string_lossy().contains("Screenshots"));
-        let second = annotated_path(Path::new("P"), now, |p| *p == first);
+        let second = annotated_path(None, Path::new("P"), now, |p| *p == first);
         assert!(second.to_string_lossy().ends_with(" (2).png"));
+        let original = Path::new("S/Screenshot From 1.png");
+        let beside = annotated_path(Some(original), Path::new("P"), now, |_| false);
+        assert_eq!(beside, Path::new("S/Screenshot From 1 (annotated).png"));
+        let again = annotated_path(Some(original), Path::new("P"), now, |p| *p == beside);
+        assert_eq!(again, Path::new("S/Screenshot From 1 (annotated 2).png"));
     }
 
     #[test]

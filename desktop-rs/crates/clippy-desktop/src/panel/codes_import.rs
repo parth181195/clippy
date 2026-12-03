@@ -49,10 +49,14 @@ fn export_name(p: &Path) -> bool {
     p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("json") || e.eq_ignore_ascii_case("txt"))
 }
 
+fn home() -> Option<PathBuf> {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
+}
+
 /// The five newest exports in Downloads: regular files only.
 fn recent_downloads() -> Vec<PathBuf> {
-    let Some(home) = std::env::var_os("USERPROFILE") else { return Vec::new() };
-    let Ok(dir) = std::fs::read_dir(PathBuf::from(home).join("Downloads")) else { return Vec::new() };
+    let Some(home) = home() else { return Vec::new() };
+    let Ok(dir) = std::fs::read_dir(home.join("Downloads")) else { return Vec::new() };
     let mut files: Vec<(PathBuf, std::time::SystemTime)> = dir
         .flatten()
         .filter_map(|e| {
@@ -88,7 +92,7 @@ impl Panel {
             return self.import_take(raw.to_string(), None, cx);
         }
         let path = match raw.strip_prefix("~\\").or_else(|| raw.strip_prefix("~/")) {
-            Some(rest) => std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join(rest)).unwrap_or_else(|| PathBuf::from(raw)),
+            Some(rest) => home().map(|h| h.join(rest)).unwrap_or_else(|| PathBuf::from(raw)),
             None => PathBuf::from(raw.trim_matches('"')),
         };
         if !export_name(&path) {

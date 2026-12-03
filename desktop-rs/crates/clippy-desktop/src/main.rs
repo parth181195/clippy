@@ -63,14 +63,15 @@ fn main() -> Result<()> {
     let hidden = args.iter().any(|a| a == "--hidden");
     let after = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).map(PathBuf::from);
     let codes_probe = after("--codes-probe");
-    if codes_probe.is_some() && !profile::isolated() {
-        anyhow::bail!("--codes-probe is for the isolated test session only");
+    let shot_probe = after("--shot-probe");
+    if (codes_probe.is_some() || shot_probe.is_some()) && !profile::isolated() {
+        anyhow::bail!("--codes-probe and --shot-probe are for the isolated test session only");
     }
-    run(hidden, codes_probe)
+    run(hidden, codes_probe, shot_probe)
 }
 
 /// The window's HWND, or its X11 id.
-fn hwnd_of(window: &gpui_kit::Window) -> isize {
+pub(crate) fn hwnd_of(window: &gpui_kit::Window) -> isize {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     match HasWindowHandle::window_handle(window).ok().map(|h| h.as_raw()) {
         Some(RawWindowHandle::Win32(h)) => h.hwnd.get(),
@@ -91,9 +92,9 @@ fn application() -> gpui_kit::Application {
     app
 }
 
-/// `codes_probe`: see `Panel::codes_probe` (tests, Linux).
+/// `codes_probe`: see `Panel::codes_probe`; `shot_probe`: see `shot_view::run_probe` (tests, Linux).
 #[cfg_attr(windows, allow(unused_variables))]
-fn run(hidden: bool, codes_probe: Option<PathBuf>) -> Result<()> {
+fn run(hidden: bool, codes_probe: Option<PathBuf>, shot_probe: Option<PathBuf>) -> Result<()> {
     let (tx, rx) = mpsc::channel::<Msg>();
 
     #[cfg(windows)]
@@ -193,7 +194,9 @@ fn run(hidden: bool, codes_probe: Option<PathBuf>) -> Result<()> {
             } else {
                 Bounds::new(point(px(0.0), px(0.0)), size(px(1200.0), px(380.0)))
             })),
-            window_decorations: cfg!(target_os = "linux").then_some(gpui_kit::WindowDecorations::Client),
+            // Not `Client`: gpui-component then keeps 20 px on every side for a shadow of its own.
+            // style_panel takes the frame away.
+            window_decorations: cfg!(target_os = "linux").then_some(gpui_kit::WindowDecorations::Server),
             titlebar: None,
             kind: WindowKind::PopUp,
             window_background: WindowBackgroundAppearance::Transparent,
@@ -216,6 +219,10 @@ fn run(hidden: bool, codes_probe: Option<PathBuf>) -> Result<()> {
             cx.new(|cx| {
                 let mut p = Panel::new(db_for_panel, settings_for_panel, control_for_panel, window, cx);
                 p.hwnd = hwnd;
+                #[cfg(target_os = "linux")]
+                {
+                    p.shot_probe = shot_probe;
+                }
                 // Sync with the phones: it listens only while one is paired or a code waits.
                 let mut sync = clippy_sync::service::SyncService::new(db_for_sync, env!("CARGO_PKG_VERSION"));
                 sync.start(clippy_core::model::now_ms());
@@ -275,7 +282,9 @@ fn run(hidden: bool, codes_probe: Option<PathBuf>) -> Result<()> {
                             platform_shell::Action::HidePanel => panel.update(cx, |p, cx| p.hide(true, cx)),
                             platform_shell::Action::PasteLast => panel.update(cx, |p, cx| p.paste_last(cx)),
                             platform_shell::Action::ToggleIncognito => panel.update(cx, |p, cx| p.toggle_incognito(cx)),
-                            platform_shell::Action::TakeScreenshot => panel.update(cx, |p, cx| p.take_screenshot(cx)),
+                            platform_shell::Action::TakeScreenshot => {
+                                let _ = window_handle.update(cx, |_, window, cx| panel.update(cx, |p, cx| p.take_screenshot(false, window, cx)));
+                            }
                             platform_shell::Action::PickColour => panel.update(cx, |p, cx| p.pick_from_shortcut(cx)),
                             platform_shell::Action::OpenCodes => {
                                 let _ = window_handle.update(cx, |_, window, cx| panel.update(cx, |p, cx| p.show_codes(window, cx)));

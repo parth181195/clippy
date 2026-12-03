@@ -193,7 +193,7 @@ pub fn text_input(state: &Entity<InputState>, width: f32, mono: bool, focused: b
                 .font_family(if mono { MONO } else { SANS })
                 .text_size(px(13.0))
                 .text_color(t.fg)
-                .child(Input::new(state).appearance(false).w_full()),
+                .child(Input::new(state).appearance(false).text_size(px(13.0)).w_full()),
         )
         .when_some(error, |d, e| d.child(div().w(px(10.0))).child(sans(12.0, W4, t.warnt).child(e.to_string())))
 }

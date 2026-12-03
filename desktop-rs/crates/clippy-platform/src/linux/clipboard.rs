@@ -25,6 +25,8 @@ enum Ask {
     /// Incognito: nothing is read; what's there on resuming was copied meanwhile.
     Paused(bool),
     Poll(Duration),
+    /// Answered once everything noted so far has been read.
+    Idle(Sender<()>),
     Stop,
 }
 
@@ -50,6 +52,64 @@ pub fn pause_capture(on: bool) {
 /// How often the text is polled (Settings' `polling_ms`).
 pub fn poll_text_every(ms: i64) {
     ask(Ask::Poll(Duration::from_millis(ms.clamp(100, 10_000) as u64)));
+}
+
+// ── A screenshot's hold ──
+
+/// How long after the portal's answer the shot's own copy may still land.
+const SHOT_COPY_GRACE: Duration = Duration::from_secs(2);
+
+#[derive(Default)]
+struct Hold {
+    on: bool,
+    /// An image read waited.
+    pending: bool,
+    /// The capture's size, which GNOME's copy has, and until when it's that copy.
+    shot: Option<((u32, u32), Instant)>,
+    dropped: bool,
+}
+
+static HOLD: Mutex<Hold> = Mutex::new(Hold { on: false, pending: false, shot: None, dropped: false });
+
+/// A portal screenshot is about to start: GNOME puts the raw shot on the clipboard, usually before
+/// the portal answers. Image reads wait until [`end_image_hold`]; text is read as usual.
+pub fn hold_images() {
+    *HOLD.lock().unwrap() = Hold { on: true, ..Default::default() };
+}
+
+/// `shot` is the capture's size; None on a cancel or failure, when what waited is captured as usual.
+pub fn end_image_hold(shot: Option<(u32, u32)>) {
+    let mut h = HOLD.lock().unwrap();
+    h.on = false;
+    h.shot = shot.map(|s| (s, Instant::now() + SHOT_COPY_GRACE));
+    if std::mem::take(&mut h.pending) {
+        drop(h);
+        ask(Ask::Changed);
+    }
+}
+
+/// Whether the hold dropped the shot's own copy, once what's noted so far is read (at most 3 s, so
+/// not on the UI thread). The capture is over then: a same-size image is the person's own again.
+pub fn shot_copy_dropped() -> bool {
+    let (tx, rx) = channel();
+    ask(Ask::Idle(tx));
+    let _ = rx.recv_timeout(Duration::from_secs(3));
+    let mut h = HOLD.lock().unwrap();
+    h.shot = None;
+    h.dropped
+}
+
+/// This image is the capture's own copy: seen, never a second clip.
+fn drop_shot_copy(png: &[u8]) -> bool {
+    let mut h = HOLD.lock().unwrap();
+    let Some((size, until)) = h.shot else { return false };
+    if Instant::now() > until || clippy_core::db::image_dimensions(png) != Some(size) {
+        return false;
+    }
+    h.shot = None;
+    h.dropped = true;
+    super::log(&format!("[capture] dropped the screenshot's own copy ({}x{})", size.0, size.1));
+    true
 }
 
 /// Keeps the watcher's thread alive; dropping it stops watching.
@@ -108,6 +168,7 @@ impl Watcher {
                 self.reader.wait(next_poll, Some(wake.as_fd()))?;
                 changed = self.reader.take_changed();
             }
+            let mut waiting = Vec::new();
             let mut buf = [0; 64];
             while matches!(wake.read(&mut buf), Ok(n) if n > 0) {}
             for a in asks.try_iter() {
@@ -115,6 +176,10 @@ impl Watcher {
                     Ask::Stop => return Ok(()),
                     Ask::Changed => changed = true,
                     Ask::Poll(every) => self.poll = every,
+                    Ask::Idle(tx) => {
+                        changed |= self.reader.take_changed();
+                        waiting.push(tx);
+                    }
                     Ask::Paused(on) => {
                         if self.paused && !on {
                             self.skip_current();
@@ -136,6 +201,9 @@ impl Watcher {
                 }
                 next_poll = Instant::now() + self.poll;
             }
+            for tx in waiting {
+                let _ = tx.send(());
+            }
         }
     }
 
@@ -144,9 +212,12 @@ impl Watcher {
             return;
         }
         match self.snapshot(with_image) {
-            Ok(snap) => {
+            Ok(mut snap) => {
                 if with_image {
                     self.hung = false;
+                }
+                if snap.png.as_deref().is_some_and(drop_shot_copy) {
+                    self.filter.seen_image(snap.png.take().as_deref().unwrap_or_default());
                 }
                 for ev in self.filter.events(snap, &self.control) {
                     if matches!(ev, ClipboardEvent::Text { .. }) && std::mem::take(&mut self.skip_next) {
@@ -189,7 +260,12 @@ impl Watcher {
         if sensitive && self.control.skip_sensitive() {
             return Ok(Snapshot { text, sensitive, ..Default::default() });
         }
-        let png = if with_image && !self.ours() { self.reader.image(&targets)?.and_then(|b| to_png(&b)) } else { None };
+        let held = with_image && {
+            let mut h = HOLD.lock().unwrap();
+            h.pending |= h.on; // read once, when the hold ends
+            h.on
+        };
+        let png = if with_image && !held && !self.ours() { self.reader.image(&targets)?.and_then(|b| to_png(&b)) } else { None };
         Ok(Snapshot { text, png, sensitive })
     }
 

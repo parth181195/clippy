@@ -27,7 +27,7 @@ fn capture_body(t: ContentType, preview: &str) -> String {
     preview.chars().take(140).collect()
 }
 
-fn notify(title: &'static str, body: String) {
+pub(super) fn notify(title: &'static str, body: String) {
     let shown = std::thread::Builder::new().name("notify".into()).spawn(move || {
         // The icon goes beside the database; Windows reads it from a file.
         #[cfg(windows)]

@@ -195,6 +195,7 @@ fn decode(bytes: Vec<u8>) -> Option<LoadedImage> {
 pub struct Panel {
     focus: FocusHandle,
     search: Entity<InputState>,
+    shown_placeholder: String,
     db: Arc<Mutex<Db>>,
     pub settings: Settings,
     query: String,
@@ -250,6 +251,11 @@ pub struct Panel {
     previews_inflight: HashSet<i64>,
     /// The screenshot editor, while one is open, and a snip on its way.
     shot_window: Option<gpui_kit::AnyWindowHandle>,
+    /// Held until it says it's finished: an event from an entity already gone reaches no one.
+    shot_editor: Option<gpui_kit::Entity<crate::shot_view::ShotEditor>>,
+    /// `--shot-probe` (tests).
+    #[cfg(target_os = "linux")]
+    pub shot_probe: Option<std::path::PathBuf>,
     shot_busy: bool,
     /// About's update check.
     updates: updates::Updates,
@@ -277,6 +283,7 @@ impl Panel {
         let updates = updates::Updates::load(&db.lock().unwrap());
         let mut panel = Panel {
             focus: cx.focus_handle(),
+            shown_placeholder: String::new(),
             search,
             db,
             settings,
@@ -323,6 +330,9 @@ impl Panel {
             devices_ui: sync_ui::DevicesUi::default(),
             previews_inflight: HashSet::new(),
             shot_window: None,
+            shot_editor: None,
+            #[cfg(target_os = "linux")]
+            shot_probe: None,
             shot_busy: false,
             updates,
             pick_busy: false,
@@ -346,6 +356,12 @@ impl Panel {
             }
         })
         .detach();
+        // The window manager's close (Alt F4) hides the panel; it never quits Clippy.
+        let weak = cx.weak_entity();
+        window.on_window_should_close(cx, move |_, cx| {
+            let _ = weak.update(cx, |p, cx| p.hide(true, cx));
+            false
+        });
         cx.observe_window_activation(window, |this: &mut Panel, window, cx| {
             if window.is_window_active() {
                 this.was_active = true;
@@ -446,9 +462,12 @@ impl Panel {
         format!("Search {n} {}…", if n == 1 { "clip" } else { "clips" })
     }
 
-    fn sync_placeholder(&self, window: &mut Window, cx: &mut Context<Self>) {
+    fn sync_placeholder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let p = self.placeholder();
-        self.search.update(cx, |s, cx| s.set_placeholder(p, window, cx));
+        if self.shown_placeholder != p {
+            self.shown_placeholder = p.clone();
+            self.search.update(cx, |s, cx| s.set_placeholder(p, window, cx));
+        }
     }
 
     fn index_of(&self, id: i64) -> Option<usize> {
@@ -678,16 +697,23 @@ impl Panel {
             pipeline::handle(&db, &ev, focused_app.as_deref(), &excluded, self.settings.history_size)
         };
         if let Ok(Some(clip)) = new {
-            let preview = self.db.lock().unwrap().summary_of(clip.id).ok().flatten().map(|c| c.preview);
-            self.captured(clip.content_type, preview.as_deref().unwrap_or(""));
-            self.refresh(cx);
-            if self.index_of(clip.id).is_some() {
-                self.selected = Some(clip.id);
-                cx.notify();
-            }
-            self.sync_local_clip(clip.id, cx);
-            self.ensure_preview(clip.id, cx);
+            self.added(clip.id, clip.content_type, cx);
         }
+    }
+
+    /// A new local clip: v0.4.2's order is sound, notification, panel, phone, then the preview.
+    fn added(&mut self, id: i64, content_type: ContentType, cx: &mut Context<Self>) {
+        let preview = self.db.lock().unwrap().summary_of(id).ok().flatten().map(|c| c.preview);
+        self.captured(content_type, preview.as_deref().unwrap_or(""));
+        self.refresh(cx);
+        if self.index_of(id).is_some() {
+            self.selected = Some(id);
+            #[cfg(target_os = "linux")]
+            clippy_platform::log(&format!("[panel] selected {id}"));
+            cx.notify();
+        }
+        self.sync_local_clip(id, cx);
+        self.ensure_preview(id, cx);
     }
 
     // ── Window ──
@@ -697,6 +723,11 @@ impl Panel {
     }
 
     pub fn show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // While editing, the panel's chord and Show bring the editor forward.
+        #[cfg(target_os = "linux")]
+        if self.shot_window.is_some() {
+            return self.focus_editor(cx);
+        }
         #[cfg(windows)]
         {
             let fg = clippy_platform::foreground_window();
@@ -743,7 +774,7 @@ impl Panel {
             Ok("query") => self.set_query("capture", window, cx),
             Ok("pair") => self.open_pair(window, cx),
             Ok("pick") => self.pick_from_panel(window, cx),
-            Ok("shot") => self.take_screenshot(cx),
+            Ok("shot") => self.take_screenshot(true, window, cx),
             Ok("codes") | Ok("codes-add") | Ok("codes-import") | Ok("codes-manage") => {
                 // Test codes for the dev profile: RFC 6238's published secret.
                 if let Some(c) = self.cipher.clone() {
@@ -795,6 +826,12 @@ impl Panel {
     pub fn hide(&mut self, restore_focus: bool, cx: &mut Context<Self>) {
         self.revealed.clear();
         self.overlay = None;
+        // State survives a hide; read by tool/it/panel.sh.
+        #[cfg(target_os = "linux")]
+        if self.is_visible() {
+            let sel = self.selected.map(|s| s.to_string()).unwrap_or_default();
+            clippy_platform::log(&format!("[panel] state q={} sel={sel}", self.search.read(cx).value()));
+        }
         clippy_platform::hide_panel(self.hwnd, restore_focus.then_some(self.previous_window));
         cx.notify();
     }
@@ -1212,7 +1249,8 @@ impl Panel {
                 .font_family(SANS)
                 .text_size(px(20.0))
                 .text_color(t.fg)
-                .child(Input::new(&self.search).appearance(false))
+                // The input has a size of its own, which the box's doesn't reach.
+                .child(Input::new(&self.search).appearance(false).px_0().text_size(px(20.0)))
                 .into_any_element(),
         );
 
@@ -1843,6 +1881,8 @@ impl Focusable for Panel {
 
 impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Its count follows the history while the panel is open.
+        self.sync_placeholder(window, cx);
         let t = theme(cx).clone();
         let root = div()
             .key_context("Panel")

@@ -2,7 +2,7 @@
 //! column the panel becomes docked left or right. Port of 0.5's `layouts/*.dart`.
 
 use clippy_core::model::{ClipDto, ContentType};
-use gpui_kit::{ElementId, ObjectFit, Rgba, img, rgb};
+use gpui_kit::{ElementId, Rgba, img, rgb};
 
 use super::*;
 use crate::card::{app_tile, code_line, highlighted, masked_secret, split_lines};
@@ -253,7 +253,7 @@ impl Panel {
                     .rounded(px(2.0))
                     .overflow_hidden()
                     .bg(t.ink(0.06))
-                    .child(img(th.image).size_full().object_fit(ObjectFit::Contain))
+                    .child(crate::ui::fitted(th.image))
                     .into_any_element(),
                 None => div().w(px(10.0)).h(px(20.0)).bg(t.ink(0.06)).into_any_element(),
             },
@@ -588,7 +588,7 @@ impl Panel {
                     .size_full()
                     .flex()
                     .flex_col()
-                    .child(div().flex_1().min_h_0().when_some(thumb, |d, th| d.child(img(th.image).size_full().object_fit(ObjectFit::Contain))))
+                    .child(div().flex_1().min_h_0().when_some(thumb, |d, th| d.child(crate::ui::fitted(th.image))))
                     .child(div().h(px(8.0)))
                     .child(sans(13.0, W4, soft).truncate().child(size.map_or(c.preview.clone(), |(w, h)| format!("{w} × {h}"))))
                     .into_any_element()
@@ -687,7 +687,9 @@ impl Panel {
                 self.reveal_row("vertical", &clips, hairline, id);
             }
         }
-        div().size_full().px(px(8.0)).py(px(6.0)).flex().flex_col().child(self.row_list("vertical", &clips, &o, hairline, cx).flex_1().min_h_0()).into_any_element()
+        let list = self.row_list("vertical", &clips, &o, hairline, cx).flex_1().min_h_0();
+        let bar = self.list_scrolls.get("vertical").map(|s| crate::ui::scroll_thumb(s, 12.0, theme(cx).ink(0.2)));
+        div().relative().size_full().px(px(8.0)).py(px(6.0)).flex().flex_col().child(list).children(bar).into_any_element()
     }
 }
 

@@ -13,7 +13,7 @@ use std::time::Duration;
 use clippy_platform::WatchControl;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, Bounds, ClickEvent, Context, ElementId, EventEmitter, FocusHandle, Focusable, Image, ImageFormat, KeyDownEvent, LineCap, LineJoin, MouseButton,
+    App, Bounds, ClickEvent, Context, ElementId, EventEmitter, FocusHandle, Focusable, ImageSource, KeyDownEvent, LineCap, LineJoin, MouseButton,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, ObjectFit, PathBuilder, PathStyle, Pixels, StrokeOptions, Window, canvas, div, img, point, px, rgb, rgba,
 };
 
@@ -24,19 +24,33 @@ use crate::ui::{W4, W5, primary_btn, sans, text_btn, theme, tip};
 /// What the editor tells the panel when it closes: the image history should keep (the last copy,
 /// else the plain shot), which the panel stores unless incognito.
 pub enum ShotEvent {
-    Finished(Vec<u8>),
+    Finished { png: Vec<u8>, copied: bool },
+}
+
+/// The shot an editor opens on.
+pub struct Shot {
+    pub png: Vec<u8>,
+    pub size: (f32, f32),
+    /// Canvas px per image px.
+    pub scale: f32,
+    pub preview: ImageSource,
+    /// GNOME's saved file, which Ctrl S saves next to.
+    pub original: Option<PathBuf>,
 }
 
 pub struct ShotEditor {
     focus: FocusHandle,
     pub model: EditorModel,
     png: Arc<Vec<u8>>,
-    preview: Arc<Image>,
+    preview: ImageSource,
+    original: Option<PathBuf>,
     origin: Rc<Cell<gpui_kit::Point<Pixels>>>,
     copied: Option<Vec<u8>>,
     saved_to: Option<PathBuf>,
     control: WatchControl,
     finished: bool,
+    /// The first close asked again by the window's close, not by Esc.
+    asked_by_close: bool,
     /// A token for the timer that clears a status, so an older timer leaves a newer one alone.
     status_token: u64,
 }
@@ -50,7 +64,7 @@ impl Focusable for ShotEditor {
 }
 
 impl ShotEditor {
-    pub fn new(png: Vec<u8>, shot: (f32, f32), scale: f32, control: WatchControl, window: &mut Window, cx: &mut Context<Self>) -> ShotEditor {
+    pub fn new(shot: Shot, control: WatchControl, window: &mut Window, cx: &mut Context<Self>) -> ShotEditor {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         // The window's own close (its ×, Alt F4) follows Esc's rule, never a quit.
@@ -58,17 +72,18 @@ impl ShotEditor {
         window.on_window_should_close(cx, move |window, cx| {
             this.update(cx, |e, cx| e.request_close(window, cx)).unwrap_or(true)
         });
-        let preview = Arc::new(Image::from_bytes(ImageFormat::Png, png.clone()));
         ShotEditor {
             focus,
-            model: EditorModel::new(shot, scale),
-            png: Arc::new(png),
-            preview,
+            model: EditorModel::new(shot.size, shot.scale),
+            png: Arc::new(shot.png),
+            preview: shot.preview,
+            original: shot.original,
             origin: Rc::new(Cell::new(point(px(0.0), px(0.0)))),
             copied: None,
             saved_to: None,
             control,
             finished: false,
+            asked_by_close: false,
             status_token: 0,
         }
     }
@@ -138,7 +153,7 @@ impl ShotEditor {
             return;
         }
         // A later save in the session overwrites the first save's file.
-        let path = self.saved_to.clone().unwrap_or_else(|| annotated_path(&clippy_platform::pictures_dir(), chrono::Local::now(), |p| p.exists()));
+        let path = self.saved_to.clone().unwrap_or_else(|| annotated_path(self.original.as_deref(), &clippy_platform::pictures_dir(), chrono::Local::now(), |p| p.exists()));
         let rev = self.model.revision();
         self.model.status = Status::Busy("Saving…".into());
         cx.notify();
@@ -175,6 +190,7 @@ impl ShotEditor {
         if !self.model.unsaved() || self.model.status == Status::ConfirmDiscard {
             return self.finish(window, cx);
         }
+        self.asked_by_close = false;
         self.status_for(Status::ConfirmDiscard, 3000, cx);
     }
 
@@ -187,11 +203,13 @@ impl ShotEditor {
             return false;
         }
         if !self.model.unsaved() || self.model.status == Status::ConfirmDiscard {
-            self.finished = true;
-            cx.emit(ShotEvent::Finished(self.copied.clone().unwrap_or_else(|| self.png.to_vec())));
+            self.finishing(cx);
             return true;
         }
         let _ = window;
+        self.asked_by_close = true;
+        #[cfg(target_os = "linux")]
+        clippy_platform::activate_window(crate::hwnd_of(window));
         self.status_for(Status::ConfirmDiscard, 3000, cx);
         false
     }
@@ -201,9 +219,16 @@ impl ShotEditor {
         if self.finished {
             return;
         }
-        self.finished = true;
-        cx.emit(ShotEvent::Finished(self.copied.clone().unwrap_or_else(|| self.png.to_vec())));
+        self.finishing(cx);
         window.remove_window();
+    }
+
+    fn finishing(&mut self, cx: &mut Context<Self>) {
+        self.finished = true;
+        let copied = self.copied.take();
+        cx.emit(ShotEvent::Finished { copied: copied.is_some(), png: copied.unwrap_or_else(|| self.png.to_vec()) });
+        // GPUI keeps a decoded image until it's told.
+        self.preview.remove_asset(cx);
     }
 
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -249,6 +274,7 @@ impl Render for ShotEditor {
             Status::Idle => String::new(),
             Status::Busy(s) | Status::Saved(s) | Status::Error(s) => s.clone(),
             Status::Copied => "Copied".into(),
+            Status::ConfirmDiscard if self.asked_by_close => "Close again to discard your marks".into(),
             Status::ConfirmDiscard => "Esc again to discard your marks".into(),
         };
         let tool_tab = |label: &'static str, tool: Tool, cx: &mut Context<Self>| {
@@ -426,4 +452,60 @@ impl Render for ShotEditor {
             .child(toolbar)
             .child(div().flex_1().min_h_0().p(px(PADDING)).flex().items_center().justify_center().child(canvas_el))
     }
+}
+
+/// `--shot-probe <dir>` (tests; tool/it/screenshot.sh): in each editor that opens, runs `<dir>/steps`,
+/// separated by `;`: `strokes` (a pen line, then a highlighter that crosses itself, in image pixels),
+/// `save`, `copy` (Enter), `escape`, `wait <ms>`.
+#[cfg(target_os = "linux")]
+pub fn run_probe(dir: PathBuf, window: gpui_kit::AnyWindowHandle, editor: gpui_kit::WeakEntity<ShotEditor>, cx: &mut App) {
+    let log = clippy_platform::log;
+    cx.spawn(async move |cx| {
+        let wait = async |ms: u64| cx.background_executor().timer(Duration::from_millis(ms)).await;
+        wait(800).await; // shown and painted
+        let focused = window.update(&mut cx.clone(), |_, w, _| w.is_window_active()).unwrap_or(false);
+        log(&format!("[shot-probe] editor open, focused={focused}"));
+        let steps = std::fs::read_to_string(dir.join("steps")).unwrap_or_default();
+        for step in steps.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+            let run = |e: &mut ShotEditor, w: &mut Window, cx: &mut Context<ShotEditor>| match step {
+                "strokes" => {
+                    let scale = e.model.scale;
+                    for (tool, points) in [
+                        (Tool::Pen, &[(100.0, 100.0), (600.0, 100.0)][..]),
+                        (Tool::Highlighter, &[(1000.0, 700.0), (1600.0, 700.0), (1300.0, 400.0), (1300.0, 1000.0)][..]),
+                    ] {
+                        e.model.tool = tool;
+                        e.model.begin(points[0].0 * scale, points[0].1 * scale);
+                        points[1..].iter().for_each(|(x, y)| e.model.extend(x * scale, y * scale));
+                        e.model.end();
+                    }
+                    cx.notify();
+                }
+                "save" => e.save(cx),
+                "copy" => e.copy(true, w, cx),
+                "escape" => e.finish(w, cx),
+                _ => {}
+            };
+            let mut app = cx.clone();
+            if window.update(&mut app, |_, w, cx| editor.update(cx, |e, cx| run(e, w, cx))).is_err() {
+                break;
+            }
+            if let Some(ms) = step.strip_prefix("wait ").and_then(|n| n.parse().ok()) {
+                wait(ms).await;
+            }
+            while editor.read_with(cx, |e, _| e.busy()).unwrap_or(false) {
+                wait(50).await;
+            }
+            let status = editor.read_with(cx, |e, _| match &e.model.status {
+                Status::Idle => "idle".to_string(),
+                Status::Busy(s) => format!("busy {s}"),
+                Status::Copied => "copied Copied".into(),
+                Status::Saved(s) => format!("saved {s}"),
+                Status::ConfirmDiscard => "confirmDiscard".into(),
+                Status::Error(s) => format!("error {s}"),
+            });
+            log(&format!("[shot-probe] {step}: {}", status.unwrap_or_else(|_| "closed".into())));
+        }
+    })
+    .detach();
 }

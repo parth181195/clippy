@@ -49,6 +49,15 @@ pub fn foreground_window() -> isize {
 /// window it makes): off the screen again, then an ordinary window without a frame, so that GNOME
 /// gives it focus and takes it away.
 pub fn style_panel(raw: isize) {
+    style(raw, b"Clippy");
+}
+
+/// The screenshot editor's window, made as the panel's is.
+pub fn style_editor(raw: isize) {
+    style(raw, b"Clippy screenshot");
+}
+
+fn style(raw: isize, title: &[u8]) {
     let style = || -> Result<()> {
         let x = x().ok_or_else(|| anyhow::anyhow!("no X server"))?;
         let w = raw as u32;
@@ -56,13 +65,13 @@ pub fn style_panel(raw: isize) {
         x.conn.change_window_attributes(w, &ChangeWindowAttributesAux::new().override_redirect(0))?;
         x.conn.change_property32(PropMode::REPLACE, w, x.atoms._NET_WM_WINDOW_TYPE, AtomEnum::ATOM, &[x.atoms._NET_WM_WINDOW_TYPE_NORMAL])?;
         x.conn.change_property32(PropMode::REPLACE, w, x.atoms._MOTIF_WM_HINTS, x.atoms._MOTIF_WM_HINTS, &[2, 0, 0, 0, 0])?;
-        x.conn.change_property8(PropMode::REPLACE, w, AtomEnum::WM_NAME, AtomEnum::STRING, b"Clippy")?;
-        x.conn.change_property8(PropMode::REPLACE, w, x.atoms._NET_WM_NAME, x.atoms.UTF8_STRING, b"Clippy")?;
+        x.conn.change_property8(PropMode::REPLACE, w, AtomEnum::WM_NAME, AtomEnum::STRING, title)?;
+        x.conn.change_property8(PropMode::REPLACE, w, x.atoms._NET_WM_NAME, x.atoms.UTF8_STRING, title)?;
         x.conn.sync()?;
         Ok(())
     };
     if let Err(e) = style() {
-        eprintln!("clippy: the panel's window: {e:#}");
+        eprintln!("clippy: {}'s window: {e:#}", String::from_utf8_lossy(title));
     }
 }
 
@@ -116,6 +125,41 @@ pub fn show_panel(raw: isize, position: &str, scale: f32, shell_timeout: Duratio
     };
     if let Err(e) = show() {
         eprintln!("clippy: showing the panel: {e:#}");
+    }
+}
+
+/// The monitor the pointer is on (see [`show_panel`]).
+pub fn pointer_display(shell_timeout: Duration) -> Option<Rect> {
+    let x = x()?;
+    let all = displays(x).ok()?;
+    let shell = super::bus::pointer_monitor(shell_timeout);
+    let cursor = if shell.is_none() { cursor(x) } else { None };
+    Some(pick_display(&all, shell, cursor)?.0.bounds)
+}
+
+/// Shows the screenshot editor at `r`, in front and focused.
+pub fn show_editor(raw: isize, r: Rect) {
+    let show = || -> Result<()> {
+        let x = x().ok_or_else(|| anyhow::anyhow!("no X server"))?;
+        let w = raw as u32;
+        place(x, w, r)?;
+        activate(x, w)?;
+        place(x, w, r)?;
+        x.conn.sync()?;
+        super::log(&format!("[shot] editor {}x{}", r.w, r.h));
+        Ok(())
+    };
+    if let Err(e) = show() {
+        eprintln!("clippy: showing the editor: {e:#}");
+    }
+}
+
+/// A shown window of ours, in front with focus.
+pub fn activate_window(raw: isize) {
+    if let Some(x) = x()
+        && let Err(e) = activate(x, raw as u32).and_then(|()| Ok(x.conn.sync()?))
+    {
+        eprintln!("clippy: {e:#}");
     }
 }
 

@@ -4,7 +4,7 @@
 
 use clippy_core::model::{ClipDto, ContentType};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Div, ObjectFit, div, img, px, rgba};
+use gpui_kit::{AnyElement, Div, div, px, rgba};
 
 use crate::card::{LoadedImage, app_tile, code_line, highlighted, masked_secret, split_lines};
 use crate::meta::{app_mark, file_label, parse_css_color, relative_time, split_url};
@@ -55,7 +55,7 @@ fn media(s: &StageInput) -> Option<AnyElement> {
                     .h_full()
                     .flex_none()
                     .bg(rgba(0x0000001A))
-                    .when_some(s.thumbnail.clone(), |d, l| d.child(img(l.image).size_full().object_fit(ObjectFit::Contain)))
+                    .when_some(s.thumbnail.clone(), |d, l| d.child(crate::ui::fitted(l.image)))
                     .into_any_element(),
             )
         }

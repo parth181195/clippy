@@ -80,7 +80,6 @@ impl Panel {
         };
         let id = stored.map_err(|_| "Couldn’t keep the colour")?;
         if self.settings.sound_on_copy {
-            #[cfg(windows)]
             clippy_platform::play_copy_sound();
         }
         self.refresh(cx);
@@ -93,13 +92,7 @@ impl Panel {
 }
 
 fn pick() -> Result<Option<(u8, u8, u8)>, &'static str> {
-    #[cfg(windows)]
-    return clippy_platform::pick_colour(PICK_WITHIN).map_err(|_| "Couldn’t read the screen");
-    #[cfg(not(windows))]
-    {
-        let _ = PICK_WITHIN;
-        Err("Picking a colour isn’t available here yet")
-    }
+    clippy_platform::pick_colour(PICK_WITHIN).map_err(|_| "Couldn’t read the screen")
 }
 
 #[cfg(test)]

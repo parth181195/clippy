@@ -3,8 +3,8 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, AnyView, App, BoxShadow, Context, ClickEvent, Div, ElementId, FontWeight, Hsla, Rgba, SharedString, Stateful, Svg,
-    Window, div, point, px, svg,
+    AnyElement, AnyView, App, Bounds, BoxShadow, Context, ClickEvent, Div, ElementId, FontWeight, Hsla, ImageSource, Img, ObjectFit, Rgba, ScrollHandle,
+    SharedString, Stateful, Svg, Window, canvas, div, fill, img, point, px, size, svg,
 };
 
 use std::rc::Rc;
@@ -12,8 +12,8 @@ use std::rc::Rc;
 use crate::stops::{self, Press, Ring, Stop};
 use crate::theme::{Theme, alpha, black};
 
-pub const SANS: &str = "Ubuntu Sans";
-pub const MONO: &str = "Ubuntu Sans Mono";
+pub const SANS: &str = if cfg!(target_os = "linux") { "Ubuntu Sans derivative Clippy" } else { "Ubuntu Sans" };
+pub const MONO: &str = if cfg!(target_os = "linux") { "Ubuntu Sans Mono derivative Clippy" } else { "Ubuntu Sans Mono" };
 
 pub fn theme(cx: &App) -> &Theme {
     cx.global::<Theme>()
@@ -40,6 +40,36 @@ pub fn sans(size: f32, weight: FontWeight, color: impl Into<Hsla>) -> Div {
 
 pub fn mono(size: f32, weight: FontWeight, color: impl Into<Hsla>) -> Div {
     div().font_family(MONO).text_size(px(size)).font_weight(weight).text_color(color)
+}
+
+/// An image that fills its box's width or height and keeps its shape. The ratio isn't the image's:
+/// the layout makes a box with one at least as tall as that says (taffy 0.15's leaf), which crops a
+/// portrait image; this one never does.
+pub fn fitted(image: impl Into<ImageSource>) -> Img {
+    img(image).size_full().aspect_ratio(1000.0).object_fit(ObjectFit::Contain)
+}
+
+/// The thin bar at the right of a list that scrolls, over it. Drawn as it's painted, when the list's
+/// size is this frame's.
+pub fn scroll_thumb(scroll: &ScrollHandle, margin: f32, ink: impl Into<Hsla>) -> AnyElement {
+    let (scroll, ink) = (scroll.clone(), ink.into());
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let (view, max) = (f32::from(scroll.bounds().size.height), f32::from(scroll.max_offset().y));
+            if max <= 0.5 {
+                return;
+            }
+            let track = f32::from(bounds.size.height) - 2.0 * margin;
+            let h = (track * view / (view + max)).max(18.0);
+            let y = margin + (track - h) * (-f32::from(scroll.offset().y) / max).clamp(0.0, 1.0);
+            let at = bounds.origin + point(bounds.size.width - px(6.0), px(y));
+            window.paint_quad(fill(Bounds::new(at, size(px(3.0), px(h))), ink).corner_radii(px(1.5)));
+        },
+    )
+    .absolute()
+    .inset_0()
+    .into_any_element()
 }
 
 pub const W4: FontWeight = FontWeight::NORMAL;

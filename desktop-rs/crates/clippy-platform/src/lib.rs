@@ -63,9 +63,13 @@ impl WatchControl {
         self.ignored.lock().unwrap().remove(text)
     }
 
-    /// Treat this PNG as already seen: Clippy's own image write is never captured.
+    /// Treat this PNG as already seen: Clippy's own image write is never captured. On Linux nothing
+    /// Clippy owns is read at all; noting it would swallow the person's own later copy of it.
     pub fn ignore_image(&self, png: &[u8]) {
         use sha2::{Digest, Sha256};
+        if cfg!(target_os = "linux") {
+            return;
+        }
         self.ignored_images.lock().unwrap().insert(Sha256::digest(png).into());
     }
 
@@ -92,6 +96,13 @@ pub struct Snapshot {
 }
 
 impl ChangeFilter {
+    /// An image that's no event of its own, though a later copy of the same isn't one either.
+    #[cfg(target_os = "linux")]
+    fn seen_image(&mut self, png: &[u8]) {
+        use sha2::{Digest, Sha256};
+        self.last_image_hash = Some(Sha256::digest(png).into());
+    }
+
     pub fn events(&mut self, snap: Snapshot, control: &WatchControl) -> Vec<ClipboardEvent> {
         use sha2::{Digest, Sha256};
         if snap.sensitive && control.skip_sensitive() {

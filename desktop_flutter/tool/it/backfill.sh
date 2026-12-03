@@ -25,7 +25,7 @@ print('planted a legacy 2560x1440 thumbnail,', len(png) // 1024, 'KB')
 PY
 
 "$APP" --hidden >"$T/a2.log" 2>&1 & P=$!
-waitfor 'grep -q "re-cut 1 legacy thumbnails" "$T/a2.log"' 60 && echo "OK   the app re-cut it on start" || { echo "FAIL the app re-cut it on start"; fail=1; }
+waitfor 'grep -qE "re-cut 1 legacy thumbnails|rebuilt 1 thumbnails" "$T/a2.log"' 60 && echo "OK   the app re-cut it on start" || { echo "FAIL the app re-cut it on start"; fail=1; }
 python3 - "$CLIPPY_DB" <<'PY' || fail=1
 import sqlite3, struct, sys
 png = sqlite3.connect(sys.argv[1]).execute("SELECT png_bytes FROM clip_thumbnails").fetchone()[0]

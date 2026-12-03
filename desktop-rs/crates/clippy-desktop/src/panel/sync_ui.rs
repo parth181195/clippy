@@ -4,7 +4,7 @@
 
 use clippy_sync::service::{Delivery, PairingState, PhoneStatus, Policy, SendResult};
 use clippy_sync::store::PairedDevice;
-use gpui_kit::{ElementId, ObjectFit, img};
+use gpui_kit::ElementId;
 use sha2::{Digest, Sha256};
 
 use super::*;
@@ -314,7 +314,7 @@ impl Panel {
                     .rounded(px(4.0))
                     .overflow_hidden()
                     .bg(gpui_kit::rgb(0xFFFFFF))
-                    .when_some(image, |d, i| d.child(img(i).size_full().object_fit(ObjectFit::Contain)))
+                    .when_some(image, |d, i| d.child(crate::ui::fitted(i)))
                     .when(expired, |d| {
                         d.child(
                             div()
