@@ -76,13 +76,40 @@ fn clips(n: i64) -> String {
     format!("{n} {}", if n == 1 { "clip" } else { "clips" })
 }
 
-/// The QR as a PNG: black modules on white, a 4-module quiet zone, 6 px a module.
-fn qr_png(text: &str) -> Option<Vec<u8>> {
+/// A QR code's modules, row by row: `width` a side, true is dark.
+pub(super) struct Qr {
+    width: usize,
+    dark: Vec<bool>,
+}
+
+fn qr(text: &str) -> Option<Qr> {
     let code = qrcode::QrCode::with_error_correction_level(text.as_bytes(), qrcode::EcLevel::M).ok()?;
-    let image = code.render::<image::Luma<u8>>().module_dimensions(6, 6).quiet_zone(true).build();
-    let mut out = std::io::Cursor::new(Vec::new());
-    image.write_to(&mut out, image::ImageFormat::Png).ok()?;
-    Some(out.into_inner())
+    let dark = code.to_colors().into_iter().map(|c| c == qrcode::Color::Dark).collect();
+    Some(Qr { width: code.width(), dark })
+}
+
+/// The modules on whatever is behind: each a whole number of pixels, centred, with a quiet zone
+/// of 2. `dim` fades them to 15%.
+fn qr_marks(qr: Arc<Qr>, dim: bool) -> impl IntoElement {
+    gpui_kit::canvas(
+        |_, _, _| {},
+        move |b, _, window, _| {
+            let (w, h) = (f32::from(b.size.width), f32::from(b.size.height));
+            let n = qr.width as f32;
+            let side = (w.min(h) / (n + 4.0)).floor();
+            if side < 1.0 {
+                return;
+            }
+            let (left, top) = (((w - side * n) / 2.0).floor(), ((h - side * n) / 2.0).floor());
+            let ink = gpui_kit::rgba(if dim { 0x00000026 } else { 0x000000FF });
+            for (i, _) in qr.dark.iter().enumerate().filter(|(_, dark)| **dark) {
+                let (r, c) = ((i / qr.width) as f32, (i % qr.width) as f32);
+                let at = b.origin + point(px(left + c * side), px(top + r * side));
+                window.paint_quad(gpui_kit::fill(gpui_kit::Bounds { origin: at, size: gpui_kit::size(px(side), px(side)) }, ink));
+            }
+        },
+    )
+    .size_full()
 }
 
 /// Settings › Devices' own state.
@@ -337,15 +364,15 @@ impl Panel {
         self.start_phone_rename(device_id, window, cx);
     }
 
-    fn qr_image(&mut self, json: &str) -> Option<Arc<Image>> {
-        if let Some((key, image)) = &self.qr_cache
+    fn qr(&mut self, json: &str) -> Option<Arc<Qr>> {
+        if let Some((key, code)) = &self.qr_cache
             && key == json
         {
-            return Some(image.clone());
+            return Some(code.clone());
         }
-        let image = Arc::new(Image::from_bytes(ImageFormat::Png, qr_png(json)?));
-        self.qr_cache = Some((json.to_string(), image.clone()));
-        Some(image)
+        let code = Arc::new(qr(json)?);
+        self.qr_cache = Some((json.to_string(), code.clone()));
+        Some(code)
     }
 
     pub(super) fn render_pair(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -365,10 +392,11 @@ impl Panel {
             _ => "Pair a phone".into(),
         };
         let muted = |s: &str| sans(13.0, W4, t.ink(t.t2)).line_height(px(20.0)).child(s.to_string());
+        let vertical = self.layout() == layouts::Layout::Vertical;
+        // Short of room beside the list, the tile gives up height.
+        let square = || div().w(px(256.0)).h(px(256.0)).when(!vertical, |d| d.h_full().max_h(px(256.0))).flex_none().rounded(px(4.0));
         let tile: AnyElement = match (&state, &waiting) {
-            (Some(PairingState::Paired(_)), _) => div()
-                .size(px(256.0))
-                .rounded(px(4.0))
+            (Some(PairingState::Paired(_)), _) => square()
                 .bg(t.ink(0.04))
                 .flex()
                 .flex_col()
@@ -379,20 +407,16 @@ impl Panel {
                 .child(sans(14.0, W6, t.fg).child("Paired"))
                 .into_any_element(),
             (_, Some((json, ..))) => {
-                let image = self.qr_image(json);
-                div()
-                    .size(px(256.0))
+                let code = self.qr(json);
+                square()
                     .relative()
-                    .rounded(px(4.0))
-                    .overflow_hidden()
                     .bg(gpui_kit::rgb(0xFFFFFF))
-                    .when_some(image, |d, i| d.child(crate::ui::fitted(i)))
+                    .when_some(code, |d, code| d.child(qr_marks(code, expired)))
                     .when(expired, |d| {
                         d.child(
                             div()
                                 .absolute()
                                 .inset_0()
-                                .bg(gpui_kit::rgba(0xFFFFFFCC))
                                 .flex()
                                 .flex_col()
                                 .items_center()
@@ -404,7 +428,7 @@ impl Panel {
                     })
                     .into_any_element()
             }
-            _ => div().size(px(256.0)).rounded(px(4.0)).bg(t.ink(0.04)).into_any_element(),
+            _ => square().bg(t.ink(0.04)).into_any_element(),
         };
         let mut body: Vec<AnyElement> = vec![sans(18.0, W6, t.fg).child(title).into_any_element(), div().h(px(12.0)).into_any_element()];
         match &state {
@@ -448,7 +472,7 @@ impl Panel {
             }
             _ if expired => {
                 body.push(
-                    muted("Codes last a minute. Both devices need the same Wi-Fi, and the firewall must let the phone reach this computer on TCP port 43117.")
+                    muted("Codes last a minute. Both devices need the same Wi-Fi, and a firewall must let the phone reach this computer on TCP port 43117.")
                         .into_any_element(),
                 );
             }
@@ -480,39 +504,50 @@ impl Panel {
         }
         let host = waiting.as_ref().filter(|_| !matches!(state, Some(PairingState::Paired(_)))).map(|(_, _, host, name)| format!("This computer · {name} · {host}"));
         let hints = if matches!(state, Some(PairingState::Paired(_))) { "Done ↵ · Rename F2" } else { "New code Ctrl R · Back Esc" };
+        let host = host.map(|h| sans(12.0, W4, t.ink(t.t3)).child(h));
+        let column = div().flex().flex_col();
+        let content = if vertical {
+            div()
+                .id("pair-column")
+                .size_full()
+                .overflow_y_scroll()
+                .child(
+                    column
+                        .px(px(20.0))
+                        .pt(px(16.0))
+                        .pb(px(8.0))
+                        .child(div().flex().justify_center().child(tile))
+                        .child(div().h(px(16.0)))
+                        .children(body)
+                        .when_some(host, |d, h| d.child(h.mt(px(12.0)))),
+                )
+                .into_any_element()
+        } else {
+            div()
+                .id("pair-view")
+                .size_full()
+                .overflow_x_scroll()
+                .child(
+                    div()
+                        .h_full()
+                        .px(px(20.0))
+                        .pt(px(16.0))
+                        .pb(px(8.0))
+                        .flex()
+                        .items_start()
+                        .gap(px(32.0))
+                        .child(tile)
+                        .child(column.w(px(360.0)).flex_none().children(body))
+                        .when_some(host, |d, h| d.child(h.w(px(300.0)).flex_none())),
+                )
+                .into_any_element()
+        };
         div()
             .size_full()
             .flex()
             .flex_col()
-            .child(
-                div()
-                    .id("pair-view")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_x_scroll()
-                    .child(
-                        div()
-                            .pt(px(16.0))
-                            .px(px(20.0))
-                            .pb(px(8.0))
-                            .flex()
-                            .items_start()
-                            .gap(px(32.0))
-                            .child(tile)
-                            .child(
-                                div()
-                                    .w(px(360.0))
-                                    .h(px(256.0))
-                                    .flex_none()
-                                    .flex()
-                                    .flex_col()
-                                    .children(body)
-                                    .child(div().flex_1())
-                                    .child(sans(12.0, W4, t.ink(t.t3)).child(hints)),
-                            )
-                            .when_some(host, |d, h| d.child(sans(12.0, W4, t.ink(t.t3)).w(px(300.0)).flex_none().child(h))),
-                    ),
-            )
+            .child(div().flex_1().min_h_0().child(content))
+            .child(sans(12.0, W4, t.ink(t.t3)).px(px(20.0)).pb(px(10.0)).child(hints))
             .into_any_element()
     }
 

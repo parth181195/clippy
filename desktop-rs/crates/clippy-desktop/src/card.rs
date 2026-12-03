@@ -2,12 +2,15 @@
 //! bar, the multi-select order badge. Port of 0.5's `panel/cards/clip_card.dart`, `card_body.dart`,
 //! `hover_bar.dart` and `highlight.dart`.
 
+use std::cell::RefCell;
 use std::ops::Range;
 use std::sync::Arc;
 
 use clippy_core::model::{ClipDto, ContentType};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Div, HighlightStyle, Hsla, Image, ObjectFit, Rgba, StyledText, div, img, px, rgba};
+use gpui_kit::{AnyElement, Div, HighlightStyle, SharedString, Image, ObjectFit, Rgba, StyledText, div, img, px, rgba};
+use regex::{Regex, RegexBuilder};
+use unicode_segmentation::UnicodeSegmentation;
 
 use crate::meta::{AppMark, app_mark, code_language, file_label, ink_on, parse_css_color, relative_time, split_url};
 use crate::oklch::mix_oklch;
@@ -51,32 +54,44 @@ impl Density {
 
 // ── Search highlight (highlight.dart) ──
 
+thread_local! {
+    /// The query's words as patterns, compiled once for every label on the panel.
+    static TERMS: RefCell<(String, Vec<Regex>)> = const { RefCell::new((String::new(), Vec::new())) };
+}
+
 /// Byte ranges of each query word where it starts a word in `text`, case-insensitively, as the
-/// FTS prefix search finds them; overlapping ranges merged.
+/// FTS prefix search finds them. They snap to whole letters (grapheme clusters), so a mark never
+/// splits an emoji or a combined character; overlapping ranges merge.
 pub fn match_ranges(text: &str, query: &str) -> Vec<Range<usize>> {
-    let terms: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-    if terms.is_empty() || text.is_empty() {
-        return Vec::new();
-    }
-    let lower = text.to_lowercase();
-    // Lowercasing can change byte lengths; only highlight when it doesn't.
-    if lower.len() != text.len() {
+    if text.is_empty() || query.trim().is_empty() {
         return Vec::new();
     }
     let mut ranges: Vec<Range<usize>> = Vec::new();
-    for term in &terms {
-        let mut from = 0;
-        while let Some(pos) = lower[from..].find(term.as_str()) {
-            let start = from + pos;
-            let prev = lower[..start].chars().next_back();
-            if prev.is_none_or(|c| !c.is_alphanumeric()) {
-                ranges.push(start..start + term.len());
-            }
-            from = start + term.len().max(1);
-            if from >= lower.len() {
-                break;
+    TERMS.with_borrow_mut(|(made_for, terms)| {
+        if made_for != query {
+            *made_for = query.to_string();
+            let pattern = |t: &str| RegexBuilder::new(&regex::escape(t)).case_insensitive(true).build().ok();
+            *terms = query.split_whitespace().filter_map(pattern).collect();
+        }
+        for re in terms.iter() {
+            let mut from = 0;
+            while let Some(m) = re.find_at(text, from) {
+                if text[..m.start()].chars().next_back().is_none_or(|c| !c.is_alphanumeric()) {
+                    ranges.push(m.range());
+                    from = m.end();
+                } else {
+                    from = m.start() + text[m.start()..].chars().next().map_or(1, char::len_utf8);
+                }
             }
         }
+    });
+    if ranges.is_empty() {
+        return ranges;
+    }
+    let bounds: Vec<usize> = text.grapheme_indices(true).map(|(i, _)| i).chain([text.len()]).collect();
+    for r in &mut ranges {
+        r.start = bounds[bounds.partition_point(|&b| b <= r.start) - 1];
+        r.end = bounds[bounds.partition_point(|&b| b < r.end)];
     }
     ranges.sort_by_key(|r| r.start);
     let mut merged: Vec<Range<usize>> = Vec::new();
@@ -87,6 +102,11 @@ pub fn match_ranges(text: &str, query: &str) -> Vec<Range<usize>> {
         }
     }
     merged
+}
+
+/// `s`'s first letter in capitals (a whole grapheme cluster), or "?" when there's none.
+pub fn initial(s: &str) -> String {
+    s.graphemes(true).next().map_or("?".into(), str::to_uppercase)
 }
 
 /// `text` with the query's matches marked (background ink 22%, full ink).
@@ -144,7 +164,7 @@ pub fn masked_secret(t: &Theme, ink: Option<Rgba>) -> Div {
     div()
         .flex()
         .flex_col()
-        .child(mono(18.0, W4, ink.unwrap_or(t.ink(t.t2))).child("• • • • • • • • • •"))
+        .child(mono(18.0, W4, ink.unwrap_or(t.ink(t.t2))).flex().gap(px(2.0)).children((0..10).map(|_| "•")))
         .child(div().h(px(10.0)))
         .child(sans(12.0, W4, soft).line_height(px(18.0)).child("Hidden · Ctrl U to reveal"))
         .child(sans(12.0, W4, soft).line_height(px(18.0)).child("Never syncs to your phone"))
@@ -179,6 +199,7 @@ pub fn band(clip: &ClipDto, hint: Option<usize>, now: i64, height: f32, size: Op
         .flex_none()
         .flex()
         .items_center()
+        .rounded_t(RADIUS)
         .pl(px(12.0))
         .pr(px(10.0))
         .bg(tint)
@@ -199,10 +220,14 @@ pub fn band(clip: &ClipDto, hint: Option<usize>, now: i64, height: f32, size: Op
         .when(phone.is_some(), |d| d.child(div().w(px(8.0))).child(glyph("phone", 14.0, alpha(t.fg, 0.8))))
 }
 
+/// A card's corners. GPUI clips to rectangles, so what reaches them is rounded too.
+const RADIUS: gpui_kit::Pixels = px(8.0);
+
 /// What the body needs beyond the clip.
 pub struct BodyInput<'a> {
     pub clip: &'a ClipDto,
     pub query: &'a str,
+    pub width: f32,
     pub height: f32,
     pub emoji_size: f32,
     pub masked: bool,
@@ -223,9 +248,10 @@ pub fn body(b: &BodyInput, t: &Theme) -> AnyElement {
     match clip.content_type {
         ContentType::Image => {
             let bg = t.ink(0.04);
-            let frame = div().size_full().bg(bg).overflow_hidden();
+            let frame = div().size_full().rounded_b(RADIUS).bg(bg).overflow_hidden();
+            let r = crate::ui::fitted_radius(clip.thumb_width.zip(clip.thumb_height), b.width, b.height, 8.0);
             match b.thumbnail.clone() {
-                Some(l) => frame.child(crate::ui::fitted(l.image)).into_any_element(),
+                Some(l) => frame.child(crate::ui::fitted(l.image).rounded_b(px(r))).into_any_element(),
                 None => frame.into_any_element(),
             }
         }
@@ -233,6 +259,7 @@ pub fn body(b: &BodyInput, t: &Theme) -> AnyElement {
             let colour = parse_css_color(&clip.preview);
             div()
                 .size_full()
+                .rounded_b(RADIUS)
                 .when_some(colour, |d, c| d.bg(c))
                 .px(px(14.0))
                 .py(px(12.0))
@@ -270,7 +297,7 @@ pub fn body(b: &BodyInput, t: &Theme) -> AnyElement {
                     .flex()
                     .flex_col()
                     .when(roomy, |d| d.child(glyph("file", 28.0, t.ink(t.t2))).child(div().h(px(10.0))))
-                    .child(sans(15.0, W5, t.fg).line_height(px(21.0)).line_clamp(lines).child(clip.preview.clone()))
+                    .child(sans(15.0, W5, t.fg).line_height(px(21.0)).line_clamp(lines).text_ellipsis().child(clip.preview.clone()))
                     .child(div().h(px(4.0)))
                     .child(sans(12.0, W4, t.ink(t.t3)).child(file_label(clip.byte_size, &clip.mime, &clip.preview))),
             )
@@ -284,7 +311,7 @@ pub fn body(b: &BodyInput, t: &Theme) -> AnyElement {
                     .text_size(px(15.0))
                     .line_height(px(22.0))
                     .text_color(t.fg)
-                    .line_clamp(lines)
+                    .line_clamp(lines).text_ellipsis()
                     .child(highlighted(&clip.preview, b.query, t.fg)),
             )
             .into_any_element()
@@ -295,7 +322,7 @@ pub fn body(b: &BodyInput, t: &Theme) -> AnyElement {
 fn link_body(b: &BodyInput, t: &Theme) -> Div {
     let clip = b.clip;
     let (domain, path) = split_url(&clip.preview).unwrap_or_else(|| (clip.preview.clone(), String::new()));
-    let letter = domain.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".into());
+    let letter = initial(&domain);
     let tile = |size: f32| {
         div()
             .size(px(size))
@@ -326,7 +353,7 @@ fn link_body(b: &BodyInput, t: &Theme) -> Div {
                     .line_height(px(22.0))
                     .font_weight(W5)
                     .text_color(t.fg)
-                    .line_clamp(lines)
+                    .line_clamp(lines).text_ellipsis()
                     .child(highlighted(title, b.query, t.fg)),
             );
     }
@@ -349,7 +376,7 @@ fn link_body(b: &BodyInput, t: &Theme) -> Div {
                     .text_size(px(13.0))
                     .line_height(px(20.0))
                     .text_color(t.ink(t.t2))
-                    .line_clamp(lines)
+                    .line_clamp(lines).text_ellipsis()
                     .child(highlighted(&path, b.query, t.fg)),
             )
         })
@@ -380,33 +407,36 @@ pub fn hover_bar_shell(t: &Theme) -> Div {
     div()
         .flex()
         .items_center()
-        .gap(px(2.0))
         .p(px(2.0))
         .rounded(px(4.0))
         .bg(t.pop)
         .shadow(vec![crate::ui::shadow(t.ink(t.hl), 0.0, 0.0, 0.0, 1.0)])
 }
 
-/// The card's own shell: the 8 px surface with its 1 px inset ring (32% on hover), band and body.
-pub fn card_shell(clip: &ClipDto, band_el: Div, body_el: AnyElement, t: &Theme) -> Div {
+/// The card's own shell: the 8 px surface, band and body, and over them its 1 px ring (32% while
+/// the card, whose group is `group`, has the pointer).
+pub fn card_shell(group: SharedString, band_el: Div, body_el: AnyElement, t: &Theme) -> Div {
     let hover_ring = t.ink(0.32);
-    let _ = clip;
     div()
+        .relative()
         .size_full()
-        .rounded(px(8.0))
+        .rounded(RADIUS)
         .overflow_hidden()
         .bg(t.card)
-        .border_1()
-        .border_color(t.ink(0.06))
-        .hover(move |s| s.border_color(hover_ring))
         .flex()
         .flex_col()
         .child(band_el)
         .child(div().flex_1().min_h_0().overflow_hidden().child(body_el))
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .rounded(RADIUS)
+                .border_1()
+                .border_color(t.ink(0.06))
+                .group_hover(group, move |s| s.border_color(hover_ring)),
+        )
 }
-
-#[allow(dead_code)]
-fn _hsla(_: Hsla) {}
 
 #[cfg(test)]
 mod tests {
@@ -418,6 +448,10 @@ mod tests {
         assert_eq!(match_ranges("remove", "mov"), Vec::<Range<usize>>::new());
         assert_eq!(match_ranges("Foo foo", "FOO"), vec![0..3, 4..7]);
         assert_eq!(match_ranges("abc", ""), Vec::<Range<usize>>::new());
+        // A letter whose lower case is longer, and letters that are more than one character.
+        assert_eq!(match_ranges("İzmir trip", "trip"), vec![7..11]);
+        assert_eq!(match_ranges("e\u{301}te\u{301} x", "e"), vec![0..3]);
+        assert_eq!(match_ranges("👩\u{200d}💻 ok", "👩"), vec![0..11]);
     }
 
     #[test]

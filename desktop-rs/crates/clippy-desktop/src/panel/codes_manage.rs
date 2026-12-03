@@ -316,7 +316,7 @@ impl Panel {
                             .justify_center()
                             .rounded(px(4.0))
                             .bg(super::codes_tab::issuer_colour(&e.issuer))
-                            .child(sans(11.0, W6, rgb(0xFFFFFF)).child(e.issuer.chars().next().map_or("?".into(), |c| c.to_uppercase().to_string()))),
+                            .child(sans(11.0, W6, rgb(0xFFFFFF)).child(crate::card::initial(&e.issuer))),
                     )
                     .child(div().w(px(10.0)))
                     .child(name)

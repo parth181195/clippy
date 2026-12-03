@@ -49,24 +49,27 @@ fn media(s: &StageInput) -> Option<AnyElement> {
                 .map(|(w, h)| (w as f32, h.max(1) as f32))
                 .unwrap_or((1.0, 1.0));
             let width = (w / h * s.height).clamp(48.0, 340.0).round();
+            let r = crate::ui::fitted_radius(Some((w as u32, h as u32)), width, s.height, 8.0);
             Some(
                 div()
                     .w(px(width))
                     .h_full()
                     .flex_none()
+                    .rounded_l(px(8.0))
                     .bg(rgba(0x0000001A))
-                    .when_some(s.thumbnail.clone(), |d, l| d.child(crate::ui::fitted(l.image)))
+                    .when_some(s.thumbnail.clone(), |d, l| d.child(crate::ui::fitted(l.image).rounded_l(px(r))))
                     .into_any_element(),
             )
         }
         ContentType::Color => Some(
-            div().w(px(200.0)).h_full().flex_none().when_some(parse_css_color(&clip.preview), |d, c| d.bg(c)).into_any_element(),
+            div().w(px(200.0)).h_full().flex_none().rounded_l(px(8.0)).when_some(parse_css_color(&clip.preview), |d, c| d.bg(c)).into_any_element(),
         ),
         ContentType::Emoji => Some(
             div()
                 .w(px(200.0))
                 .h_full()
                 .flex_none()
+                .rounded_l(px(8.0))
                 .bg(rgba(0x0000000F))
                 .flex()
                 .items_center()
@@ -126,7 +129,7 @@ fn content(s: &StageInput, t: &Theme) -> AnyElement {
                         .line_height(px(33.0))
                         .font_weight(W6)
                         .text_color(ink)
-                        .line_clamp(3)
+                        .line_clamp(3).text_ellipsis()
                         .child(highlighted(&domain, s.query, ink)),
                 )
                 .child(div().h(px(8.0)))
@@ -136,7 +139,7 @@ fn content(s: &StageInput, t: &Theme) -> AnyElement {
                         .text_size(px(12.0))
                         .line_height(px(18.0))
                         .text_color(soft)
-                        .line_clamp(3)
+                        .line_clamp(3).text_ellipsis()
                         .child(highlighted(&format!("{domain}{path}"), s.query, ink)),
                 )
                 .into_any_element()
@@ -146,7 +149,7 @@ fn content(s: &StageInput, t: &Theme) -> AnyElement {
             .text_size(px(20.0))
             .line_height(px(28.0))
             .text_color(ink)
-            .line_clamp(6)
+            .line_clamp(6).text_ellipsis()
             .child(highlighted(&clip.preview, s.query, ink))
             .into_any_element(),
         ContentType::Code => div()
@@ -159,7 +162,7 @@ fn content(s: &StageInput, t: &Theme) -> AnyElement {
             div()
                 .flex()
                 .flex_col()
-                .child(sans(18.0, W6, ink).line_height(px(24.0)).line_clamp(3).child(if generated { "Image".to_string() } else { clip.preview.clone() }))
+                .child(sans(18.0, W6, ink).line_height(px(24.0)).line_clamp(3).text_ellipsis().child(if generated { "Image".to_string() } else { clip.preview.clone() }))
                 .when_some(s.image_size, |d, (w, h)| d.child(div().h(px(4.0))).child(sans(12.0, W4, soft).child(format!("{w} × {h}"))))
                 .into_any_element()
         }
@@ -169,7 +172,7 @@ fn content(s: &StageInput, t: &Theme) -> AnyElement {
             .flex_col()
             .child(glyph("file", 28.0, soft))
             .child(div().h(px(8.0)))
-            .child(sans(18.0, W6, ink).line_height(px(24.0)).line_clamp(3).child(clip.preview.clone()))
+            .child(sans(18.0, W6, ink).line_height(px(24.0)).line_clamp(3).text_ellipsis().child(clip.preview.clone()))
             .child(div().h(px(4.0)))
             .child(sans(12.0, W4, soft).child(file_label(clip.byte_size, &clip.mime, &clip.preview)))
             .into_any_element(),

@@ -295,7 +295,8 @@ impl Panel {
                     self.paste_code(c.id, cx);
                 }
             }
-            "c" if ctrl && !shift && self.query.is_empty() => {
+            // Text selected in the search is copied before the key gets here.
+            "c" if ctrl && !shift => {
                 if let Some(c) = sel {
                     self.copy_code(c.id, cx);
                 }
@@ -368,7 +369,7 @@ impl Panel {
             .justify_center()
             .rounded(px(6.0))
             .bg(issuer_colour(&e.issuer))
-            .child(sans(15.0, W6, rgb(0xFFFFFF)).child(e.issuer.chars().next().map_or("?".into(), |c| c.to_uppercase().to_string())));
+            .child(sans(15.0, W6, rgb(0xFFFFFF)).child(crate::card::initial(&e.issuer)));
         let names = div()
             .flex_1()
             .min_w_0()
@@ -952,8 +953,8 @@ impl Panel {
                     .flex()
                     .items_center()
                     .gap(px(6.0))
-                    .child(primary_btn("add-code", "Add", "↵", 30.0, None, cx.listener(|p, _: &ClickEvent, w, cx| p.add_code(w, cx)), cx))
-                    .child(text_btn("add-cancel", "Cancel", "Esc", 30.0, Some(Box::new(cx.listener(|p, _: &ClickEvent, w, cx| p.close_codes_screen(w, cx)))), cx)),
+                    .child(primary_btn("add-code", "Add", "↵", 28.0, None, cx.listener(|p, _: &ClickEvent, w, cx| p.add_code(w, cx)), cx))
+                    .child(text_btn("add-cancel", "Cancel", "Esc", 28.0, Some(Box::new(cx.listener(|p, _: &ClickEvent, w, cx| p.close_codes_screen(w, cx)))), cx)),
             );
         let _ = MONO;
         div()

@@ -3,6 +3,7 @@
 
 use gpui_kit::{Rgba, SharedString};
 use gpui_kit::component::input::{Position, Textarea, TextareaState};
+use unicode_segmentation::UnicodeSegmentation;
 
 use super::*;
 use crate::card::app_tile;
@@ -97,7 +98,7 @@ impl Panel {
         let clip = edit.clip.clone();
         let value = input.read(cx).value().to_string();
         let lines = value.matches('\n').count() + 1;
-        let chars = value.chars().count();
+        let chars = value.graphemes(true).count();
         let is_mono = clip.as_ref().is_some_and(|c| matches!(c.content_type, ContentType::Code | ContentType::Link));
         let mark = clip.as_ref().filter(|c| c.source_device_name.is_none()).and_then(|c| app_mark(c.source_app.as_deref()));
         let when = clip.as_ref().map(|c| relative_time(c.created_at, self.now)).unwrap_or_default();
@@ -106,8 +107,8 @@ impl Panel {
             .w_full()
             .min_h_0()
             .flex_shrink(1.0)
-            .px(px(14.0))
-            .py(px(12.0))
+            // 14 and 12, of which the text area brings 10 and 8 itself.
+            .p(px(4.0))
             .rounded(px(4.0))
             .bg(t.ink(0.04))
             .border_1()
@@ -116,7 +117,7 @@ impl Panel {
             .text_size(px(14.0))
             .line_height(px(22.0))
             .text_color(t.fg)
-            .child(Textarea::new(&input).appearance(false).w_full().px(px(0.0)));
+            .child(Textarea::new(&input).appearance(false).w_full().p_0().text_size(px(14.0)).line_height(px(22.0)));
         let counts = sans(12.0, W4, t.ink(t.t3))
             .flex_none()
             .child(format!("{lines} {} · {chars} characters", if lines == 1 { "line" } else { "lines" }));
@@ -124,11 +125,11 @@ impl Panel {
             .flex()
             .items_center()
             .child(div().flex_1())
-            .child(text_btn("edit-cancel", "Cancel", "Esc", 30.0, Some(Box::new(cx.listener(|p, _: &ClickEvent, w, cx| p.end_edit(w, cx)))), cx))
+            .child(text_btn("edit-cancel", "Cancel", "Esc", 28.0, Some(Box::new(cx.listener(|p, _: &ClickEvent, w, cx| p.end_edit(w, cx)))), cx))
             .child(div().w(px(4.0)))
-            .child(text_btn("edit-save", "Save", "Ctrl S", 30.0, Some(Box::new(cx.listener(|p, _: &ClickEvent, w, cx| p.save_edit(false, w, cx)))), cx))
+            .child(text_btn("edit-save", "Save", "Ctrl S", 28.0, Some(Box::new(cx.listener(|p, _: &ClickEvent, w, cx| p.save_edit(false, w, cx)))), cx))
             .child(div().w(px(8.0)))
-            .child(primary_btn("edit-save-paste", "Save & paste", "Ctrl ↵", 30.0, None, cx.listener(|p, _: &ClickEvent, w, cx| p.save_edit(true, w, cx)), cx));
+            .child(primary_btn("edit-save-paste", "Save & paste", "Ctrl ↵", 28.0, None, cx.listener(|p, _: &ClickEvent, w, cx| p.save_edit(true, w, cx)), cx));
         div()
             .size_full()
             .px(px(20.0))
@@ -304,7 +305,7 @@ impl Panel {
                 .flex_col()
                 .justify_center()
                 .child(sans(20.0, W6, colour).line_height(px(24.0)).child("Aa"))
-                .child(sans(12.0, W4, fg).line_height(px(16.0)).line_clamp(2).child(format!("{name} · {r:.1}:1 · {}", contrast_grade(r))))
+                .child(sans(12.0, W4, fg).line_height(px(16.0)).line_clamp(2).text_ellipsis().child(format!("{name} · {r:.1}:1 · {}", contrast_grade(r))))
         };
         let shades_contrast = div()
             .flex_none()

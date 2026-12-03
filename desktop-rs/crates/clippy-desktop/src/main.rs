@@ -205,6 +205,7 @@ fn run(hidden: bool, probes: Probes) -> Result<()> {
 
     application().with_assets(assets::Assets).run(move |cx: &mut App| {
         gpui_kit::init(cx);
+        panel::free_keys(cx);
         if let Err(e) = assets::load_fonts(cx) {
             eprintln!("clippy: {e:#}");
         }

@@ -3,9 +3,10 @@
 
 use clippy_core::model::{ClipDto, ContentType};
 use gpui_kit::{ElementId, Rgba, img, rgb};
+use unicode_segmentation::UnicodeSegmentation;
 
 use super::*;
-use crate::card::{app_tile, code_line, highlighted, masked_secret, split_lines};
+use crate::card::{app_tile, code_line, highlighted, initial, masked_secret, split_lines};
 use crate::meta::{app_mark, file_label, parse_css_color, relative_time, split_url};
 use crate::mosaic::{self, MosaicLayout};
 use crate::ui::{MONO, glyph_filled, mono};
@@ -38,13 +39,13 @@ fn list_row_height(d: Density) -> f32 {
 /// `mid(s, n)`: the first ⌈(n−1)/2⌉ characters, "…", then the last ones, so a URL keeps its
 /// domain and its last segment.
 pub fn middle_truncate(s: &str, n: usize) -> String {
-    let chars: Vec<char> = s.chars().collect();
+    let chars: Vec<&str> = s.graphemes(true).collect();
     if chars.len() <= n || n < 3 {
         return s.to_string();
     }
     let lead = (n - 1).div_ceil(2);
     let trail = n - 1 - lead;
-    format!("{}…{}", chars[..lead].iter().collect::<String>(), chars[chars.len() - trail..].iter().collect::<String>())
+    format!("{}…{}", chars[..lead].concat(), chars[chars.len() - trail..].concat())
 }
 
 /// A Sectioned row's budget: with colW = (w − 32 − 72) / 4, floor((colW − 150) / 7.4).
@@ -139,7 +140,7 @@ impl Panel {
         let mut columns: Vec<AnyElement> = Vec::new();
         for col in &layout.columns {
             if col.divider {
-                columns.push(div().w(px(1.0)).mx(px(6.0)).my(px(24.0)).flex_none().bg(t.ink(t.hl)).into_any_element());
+                columns.push(div().w(px(1.0)).mx(px(6.0)).my(px(24.0)).flex_none().self_stretch().bg(t.ink(t.hl)).into_any_element());
                 continue;
             }
             let mut cards: Vec<AnyElement> = Vec::new();
@@ -152,8 +153,8 @@ impl Panel {
                 let thumb = self.thumbnail(c);
                 let favicon = self.favicon(c);
                 let size = if is_sel && c.content_type == ContentType::Image { self.db.lock().unwrap().image_size(c.id) } else { None };
-                let b = BodyInput { clip: c, query: &query, height: height - mosaic::BAND, emoji_size: 48.0, masked, thumbnail: thumb, favicon };
-                let hint = (i < 9 && !is_sel).then_some(i + 1);
+                let b = BodyInput { clip: c, query: &query, width: col.width, height: height - mosaic::BAND, emoji_size: 44.0, masked, thumbnail: thumb, favicon };
+                let hint = (i < 9 && !is_sel && self.pointer_on != Some(c.id)).then_some(i + 1);
                 let group: gpui_kit::SharedString = format!("card-{}", c.id).into();
                 let bar = (!multi && order.is_none()).then(|| self.hover_bar(c, cx));
                 let card = div()
@@ -161,7 +162,7 @@ impl Panel {
                     .w(px(col.width))
                     .h(px(height))
                     .group(group.clone())
-                    .child(card_shell(c, band(c, hint, self.now, mosaic::BAND, size, &t), body(&b, &t), &t))
+                    .child(card_shell(group.clone(), band(c, hint, self.now, mosaic::BAND, size, &t), body(&b, &t), &t))
                     .when(order.is_some() || is_sel, |d| d.child(chosen_ring(t.ring, 8.0)))
                     .when_some(bar, |d, bar| {
                         let shell = div().absolute().right(px(8.0)).bottom(px(8.0)).child(bar);
@@ -171,7 +172,9 @@ impl Panel {
                 if k > 0 {
                     cards.push(div().h(px(mosaic::GAP)).into_any_element());
                 }
-                cards.push(self.clip_hit(c.id, card, cx).into_any_element());
+                let id = c.id;
+                let hit = self.clip_hit(id, card, cx).on_hover(cx.listener(move |p, over: &bool, _, cx| p.pointer(id, *over, cx)));
+                cards.push(hit.into_any_element());
             }
             columns.push(div().w(px(col.width)).flex_none().flex().flex_col().children(cards).into_any_element());
         }
@@ -183,8 +186,9 @@ impl Panel {
             }
         }
         let max = (layout.extent - panel_width).max(0.0);
+        let thumb = Self::strip_thumb(-f32::from(self.scroll.offset().x), max, panel_width, &t);
         let scroll = self.scroll.clone();
-        div()
+        let cards = div()
             .id("mosaic")
             .size_full()
             .flex()
@@ -203,8 +207,8 @@ impl Panel {
                     cx.notify();
                 }
             }))
-            .children(columns)
-            .into_any_element()
+            .children(columns);
+        div().relative().size_full().child(cards).children(thumb).into_any_element()
     }
 
     // ── List rows (Sectioned, Spotlight, the column) ──
@@ -236,7 +240,7 @@ impl Panel {
         match c.content_type {
             ContentType::Link => {
                 let domain = split_url(&c.preview).map_or(c.preview.clone(), |(d, _)| d);
-                let letter = domain.chars().next().map_or("?".into(), |ch| ch.to_uppercase().to_string());
+                let letter = initial(&domain);
                 match self.favicon(c) {
                     Some(f) => div().size(px(18.0)).rounded(px(4.0)).overflow_hidden().child(img(f.image).size_full()).into_any_element(),
                     None => div()
@@ -263,7 +267,7 @@ impl Panel {
             ContentType::Color => {
                 div().size(px(12.0)).rounded_full().bg(parse_css_color(&c.preview).unwrap_or(t.ink(0.3))).into_any_element()
             }
-            ContentType::Emoji => div().text_size(px(15.0)).child(c.preview.trim().chars().next().map(String::from).unwrap_or_default()).into_any_element(),
+            ContentType::Emoji => div().text_size(px(15.0)).child(c.preview.trim().graphemes(true).next().unwrap_or_default().to_string()).into_any_element(),
             ContentType::File => glyph("file", 14.0, soft).into_any_element(),
             ContentType::Code => {
                 let first = c.preview.trim_start();
@@ -281,11 +285,13 @@ impl Panel {
                 file_label(c.byte_size, &c.mime, &c.preview).split(" · ").next().unwrap_or_default().to_string()
             }
             _ => {
-                let n = if c.preview.chars().count() >= 280 {
+                let count = |s: &str| s.graphemes(true).count();
+                // A preview stops at 280 (UTF-16 units, and never half of a pair).
+                let n = if c.preview.encode_utf16().count() >= 279 {
                     let payload = self.db.lock().unwrap().clip_payload(c.id).ok().flatten();
-                    payload.map_or(c.preview.chars().count(), |(b, _)| String::from_utf8_lossy(&b).chars().count())
+                    payload.map_or(count(&c.preview), |(b, _)| count(&String::from_utf8_lossy(&b)))
                 } else {
-                    c.preview.chars().count()
+                    count(&c.preview)
                 };
                 if n == 1 { "1 character".into() } else { format!("{n} characters") }
             }
@@ -365,9 +371,12 @@ impl Panel {
             .flex()
             .flex_col()
             .when(selected, |d| d.bg(t.stage))
-            .when(order.is_some() && !selected, |d| d.border(px(1.5)).border_color(t.ring))
             .child(line)
-            .children(capsule);
+            .children(capsule)
+            // Over the row, so it doesn't push the line in.
+            .when(order.is_some() && !selected, |d| {
+                d.relative().child(div().absolute().inset_0().rounded(px(6.0)).border(px(1.5)).border_color(t.ring))
+            });
         self.clip_hit(c.id, row, cx).into_any_element()
     }
 
@@ -529,7 +538,7 @@ impl Panel {
         match c.content_type {
             ContentType::Link => {
                 let domain = split_url(&c.preview).map_or(c.preview.clone(), |(d, _)| d);
-                let letter = domain.chars().next().map_or("?".into(), |ch| ch.to_uppercase().to_string());
+                let letter = initial(&domain);
                 let title = c.preview_title.clone();
                 div()
                     .flex()
@@ -565,10 +574,10 @@ impl Panel {
                     )
                     .child(div().h(px(12.0)))
                     .when_some(title, |d, title| {
-                        d.child(div().font_family(SANS).text_size(px(28.0)).line_height(px(34.0)).font_weight(W6).text_color(ink).line_clamp(2).child(highlighted(&title, &q, ink)))
+                        d.child(div().font_family(SANS).text_size(px(28.0)).line_height(px(34.0)).font_weight(W6).text_color(ink).line_clamp(2).text_ellipsis().child(highlighted(&title, &q, ink)))
                             .child(div().h(px(12.0)))
                     })
-                    .child(div().font_family(MONO).text_size(px(13.0)).line_height(px(20.0)).text_color(soft).line_clamp(8).child(highlighted(&c.preview, &q, ink)))
+                    .child(div().font_family(MONO).text_size(px(13.0)).line_height(px(20.0)).text_color(soft).line_clamp(8).text_ellipsis().child(highlighted(&c.preview, &q, ink)))
                     .into_any_element()
             }
             ContentType::Text => div()
@@ -576,7 +585,7 @@ impl Panel {
                 .text_size(px(20.0))
                 .line_height(px(30.0))
                 .text_color(ink)
-                .line_clamp(9)
+                .line_clamp(9).text_ellipsis()
                 .child(highlighted(&c.preview, &q, ink))
                 .into_any_element(),
             ContentType::Code => div()
@@ -609,7 +618,7 @@ impl Panel {
                 .flex_col()
                 .child(glyph("file", 28.0, soft))
                 .child(div().h(px(12.0)))
-                .child(sans(20.0, W6, ink).line_height(px(28.0)).line_clamp(2).child(c.preview.clone()))
+                .child(sans(20.0, W6, ink).line_height(px(28.0)).line_clamp(2).text_ellipsis().child(c.preview.clone()))
                 .child(div().h(px(4.0)))
                 .child(sans(13.0, W4, soft).child(file_label(c.byte_size, &c.mime, &c.preview)))
                 .into_any_element(),
@@ -669,8 +678,8 @@ impl Panel {
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .child(primary_btn("spotlight-paste", "Paste", "↵", 30.0, None, cx.listener(move |p, _: &ClickEvent, _, cx| p.paste(id, cx)), cx))
-                    .child(text_btn("spotlight-secondary", label, keys, 30.0, Some(Box::new(cx.listener(move |p, _: &ClickEvent, _, cx| p.run_secondary(&clip, cx)))), cx)),
+                    .child(primary_btn("spotlight-paste", "Paste", "↵", 28.0, None, cx.listener(move |p, _: &ClickEvent, _, cx| p.paste(id, cx)), cx))
+                    .child(text_btn("spotlight-secondary", label, keys, 28.0, Some(Box::new(cx.listener(move |p, _: &ClickEvent, _, cx| p.run_secondary(&clip, cx)))), cx)),
             )
             .into_any_element()
     }

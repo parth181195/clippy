@@ -62,7 +62,8 @@ fn glyph_svg(name: &str) -> Option<String> {
         None => (name, false),
     };
     let body = GLYPHS.iter().find(|(n, _)| *n == name)?.1;
-    let fill = if filled { "currentColor" } else { "none" };
+    // Only the star has a filled form; the rest keep their outline, in the stronger ink.
+    let fill = if filled && name == "star" { "currentColor" } else { "none" };
     Some(format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="{fill}" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">{body}</svg>"#
     ))

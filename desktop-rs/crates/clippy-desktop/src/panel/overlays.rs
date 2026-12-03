@@ -615,8 +615,8 @@ impl Panel {
                             div()
                                 .absolute()
                                 .top(px(14.0))
-                                .left(px(((w - 600.0) / 2.0).max(8.0)))
-                                .w(px(600f32.min(w - 16.0)))
+                                .left(px(((w - 600.0) / 2.0).max(0.0)))
+                                .w(px(600f32.min(w)))
                                 .h(px(height))
                                 .child(popover(cx).p(px(0.0)).size_full().overflow_hidden().flex().flex_col().child(field).child(list)),
                         )
@@ -659,10 +659,10 @@ impl Panel {
             ("Phone and codes", fixed(&[("Open link", "Ctrl O"), ("Send to phone", "Ctrl Shift S"), ("Pair a phone", "Ctrl K")])),
             ("Everything else", rest),
         ];
+        let vertical = self.layout() == super::layouts::Layout::Vertical;
         let group = |head: &str, rows: Vec<(String, String)>| {
             div()
-                .flex_1()
-                .min_w_0()
+                .map(|d| if vertical { d.flex_none().w_full() } else { d.flex_1().min_w_0() })
                 .flex()
                 .flex_col()
                 .child(div().h(px(24.0)).child(sans(12.0, W4, t.ink(t.t3)).child(head.to_string())))
@@ -678,28 +678,33 @@ impl Panel {
                         .child(sans(13.0, W4, t.fg).flex_none().child(key))
                 }))
         };
-        div()
+        let sheet = div()
             .id("sheet")
             .absolute()
             .inset_0()
             .occlude()
             .bg(t.pop)
-            .px(px(24.0))
+            .px(px(if vertical { 16.0 } else { 24.0 }))
             .py(px(16.0))
             .flex()
             .flex_col()
-            .on_click(cx.listener(|p, _: &ClickEvent, w, cx| p.close_overlay(w, cx)))
-            .child(
-                div()
-                    .flex()
-                    .items_baseline()
-                    .child(sans(18.0, W6, t.fg).child("Keyboard shortcuts"))
-                    .child(div().w(px(14.0)))
-                    .child(sans(12.0, W4, t.ink(t.t3)).flex_1().child("Typing always searches. Every other action uses a chord."))
-                    .child(sans(12.0, W4, t.ink(t.t3)).child("Esc to close")),
-            )
+            .on_click(cx.listener(|p, _: &ClickEvent, w, cx| p.close_overlay(w, cx)));
+        let title = sans(18.0, W6, t.fg).child("Keyboard shortcuts");
+        let intro = sans(12.0, W4, t.ink(t.t3)).child("Typing always searches. Every other action uses a chord.");
+        let close = sans(12.0, W4, t.ink(t.t3)).child("Esc to close");
+        let groups = groups.into_iter().map(|(h, r)| group(h, r));
+        if vertical {
+            // Docked, the groups are one column, which scrolls if it must.
+            return sheet
+                .child(div().flex().items_baseline().child(title).child(div().flex_1()).child(close))
+                .child(intro.mt(px(4.0)).mb(px(10.0)))
+                .child(div().id("sheet-groups").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().gap(px(14.0)).children(groups))
+                .into_any_element();
+        }
+        sheet
+            .child(div().flex().items_baseline().child(title).child(div().w(px(14.0))).child(intro.flex_1()).child(close))
             .child(div().h(px(14.0)))
-            .child(div().flex_1().min_h_0().flex().items_start().gap(px(32.0)).children(groups.into_iter().map(|(h, r)| group(h, r))))
+            .child(div().flex_1().min_h_0().flex().items_start().gap(px(32.0)).children(groups))
             .into_any_element()
     }
 }

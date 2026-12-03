@@ -119,7 +119,7 @@ pub fn app_mark(app_id: Option<&str>) -> Option<AppMark> {
         return None;
     }
     let color = app_colour(&name).unwrap_or_else(|| from_oklch(0.55, 0.12, Some((fnv1a(app_id.unwrap_or("")) % 360) as f64)));
-    let initial = name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
+    let initial = crate::card::initial(&name);
     Some(AppMark { name, initial, color })
 }
 

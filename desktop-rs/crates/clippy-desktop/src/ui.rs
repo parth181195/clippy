@@ -62,6 +62,15 @@ pub fn fitted(image: impl Into<ImageSource>) -> Img {
     img(image).size_full().aspect_ratio(1000.0).object_fit(ObjectFit::Contain)
 }
 
+/// How round the corners of a fitted `image` (its size) are where they meet those of its box, `w` by
+/// `h` and `radius` round: GPUI clips to rectangles. 0 when the image stands clear of them.
+pub fn fitted_radius(image: Option<(u32, u32)>, w: f32, h: f32, radius: f32) -> f32 {
+    let Some((iw, ih)) = image.filter(|&(iw, ih)| iw > 0 && ih > 0) else { return 0.0 };
+    let ratio = iw as f32 / ih as f32;
+    let gap = if ratio > w / h { (h - w / ratio) / 2.0 } else { (w - h * ratio) / 2.0 };
+    (radius - gap).max(0.0)
+}
+
 /// The thin bar at the right of a list that scrolls, over it. Drawn as it's painted, when the list's
 /// size is this frame's.
 pub fn scroll_thumb(scroll: &ScrollHandle, margin: f32, ink: impl Into<Hsla>) -> AnyElement {

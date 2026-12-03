@@ -166,8 +166,36 @@ fn materialize(c: &ClipDto, bytes: &[u8], purpose: &str) -> Option<std::path::Pa
     let dir = files_dir()?.join(purpose).join(c.id.to_string());
     std::fs::create_dir_all(&dir).ok()?;
     let path = dir.join(safe_file_name(c));
+    #[cfg(unix)]
+    {
+        use std::io::Write as _;
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).ok()?;
+        // A link planted at the path is replaced, never followed.
+        if std::fs::symlink_metadata(&path).is_ok() {
+            std::fs::remove_file(&path).ok()?;
+        }
+        std::fs::File::create_new(&path).ok()?.write_all(bytes).ok()?;
+    }
+    #[cfg(not(unix))]
     std::fs::write(&path, bytes).ok()?;
     Some(path)
+}
+
+/// The search field's own bindings run ahead of the panel's keys, and would keep these: the arrows
+/// (they move the selection, query or not), Shift+arrow (several clips) and, with nothing after the
+/// caret, Delete. `search_context` says when each is the panel's.
+pub fn free_keys(cx: &mut App) {
+    use gpui_kit::{KeyBinding, NoAction};
+    let free = |keys: &'static str, when: &'static str| KeyBinding::new(keys, NoAction {}, Some(when));
+    cx.bind_keys([
+        free("left", "ClippySearch > Input"),
+        free("right", "ClippySearch > Input"),
+        free("shift-left", "ClippyClips > Input"),
+        free("shift-right", "ClippyClips > Input"),
+        free("delete", "ClippyClipsEnd > Input"),
+        free("shift-delete", "ClippyClipsEnd > Input"),
+    ]);
 }
 
 /// Opens a file with its usual app.
@@ -219,6 +247,8 @@ pub struct Panel {
     next_toast: u64,
     scroll: ScrollHandle,
     revealed_for: Option<i64>,
+    /// The card the pointer is on: its hint gives way to the hover bar.
+    pointer_on: Option<i64>,
     thumbnails: HashMap<i64, Option<LoadedImage>>,
     favicons: HashMap<i64, Option<LoadedImage>>,
     /// Alt pressed with nothing after it toggles Favourites.
@@ -245,7 +275,7 @@ pub struct Panel {
     pub sync: Option<clippy_sync::service::SyncService>,
     pushed_theme: Option<(String, Option<String>)>,
     pair_had_phone: bool,
-    qr_cache: Option<(String, Arc<Image>)>,
+    qr_cache: Option<(String, Arc<sync_ui::Qr>)>,
     devices_ui: sync_ui::DevicesUi,
     /// Links whose preview is being fetched.
     previews_inflight: HashSet<i64>,
@@ -306,6 +336,7 @@ impl Panel {
             next_toast: 0,
             scroll: ScrollHandle::new(),
             revealed_for: None,
+            pointer_on: None,
             thumbnails: HashMap::new(),
             favicons: HashMap::new(),
             alt_alone: false,
@@ -590,8 +621,11 @@ impl Panel {
     }
 
     fn set_query(&mut self, q: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let q = q.to_string();
+        // Setting the field's text tells no one.
+        self.query = q.to_string();
+        let q = self.query.clone();
         self.search.update(cx, |s, cx| s.set_value(q, window, cx));
+        self.refresh(cx);
     }
 
     fn toggle_favourite(&mut self, id: i64, cx: &mut Context<Self>) {
@@ -1109,10 +1143,10 @@ impl Panel {
             _ if self.view == View::Edit => handled = self.edit_key(key, ctrl, ev.is_held, window, cx),
             _ if self.view == View::Colour => handled = self.colour_key(ev, window, cx),
             _ if self.view != View::List => handled = false,
-            "left" | "up" if shift && !ctrl => self.extend(-1, cx),
-            "right" | "down" if shift && !ctrl => self.extend(1, cx),
-            "left" | "up" if !ctrl => self.move_by(-1, cx),
-            "right" | "down" if !ctrl => self.move_by(1, cx),
+            "left" | "up" if shift && !ctrl && !m.alt => self.extend(-1, cx),
+            "right" | "down" if shift && !ctrl && !m.alt => self.extend(1, cx),
+            "left" | "up" if !ctrl && !m.alt => self.move_by(-1, cx),
+            "right" | "down" if !ctrl && !m.alt => self.move_by(1, cx),
             "enter" if ev.is_held => {}
             "enter" if ctrl => {
                 if let Some(c) = target {
@@ -1173,6 +1207,7 @@ impl Panel {
                 }
             }
             "i" if ctrl && shift => self.toggle_incognito(cx),
+            "delete" if ev.is_held => {}
             "delete" if self.search.read(cx).cursor() >= self.query.len() => {
                 if self.multi() {
                     self.delete_chosen(cx);
@@ -1205,6 +1240,17 @@ impl Panel {
         if handled {
             cx.stop_propagation();
             window.prevent_default();
+        }
+    }
+
+    /// Which keys the search field leaves to the panel (see `free_keys`): in Codes, and while the
+    /// filter menu is open, only the arrows.
+    fn search_context(&self, cx: &App) -> &'static str {
+        let clips = self.tab != Tab::Codes && !matches!(self.overlay, Some(overlays::Overlay::TypeMenu { .. }));
+        match clips {
+            true if self.search.read(cx).cursor() >= self.query.len() => "ClippySearch ClippyClips ClippyClipsEnd",
+            true => "ClippySearch ClippyClips",
+            false => "ClippySearch",
         }
     }
 
@@ -1258,6 +1304,7 @@ impl Panel {
                 .font_family(SANS)
                 .text_size(px(20.0))
                 .text_color(t.fg)
+                .key_context(self.search_context(cx))
                 .child(crate::ui::field(&self.search, 20.0))
                 .into_any_element(),
         );
@@ -1376,6 +1423,41 @@ impl Panel {
         let t = theme(cx).clone();
         let left = state.ends_at.map(|end| ((end - self.now) as f64 / 1000.0).round().max(0.0) as i64);
         let resume_bg = (t.ink(0.08), t.ink(0.12));
+        let resume = div()
+            .id("resume-capture")
+            .flex_none()
+            .h(px(28.0))
+            .px(px(10.0))
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .rounded(px(4.0))
+            .bg(resume_bg.0)
+            .hover(move |s| s.bg(resume_bg.1))
+            .cursor_pointer()
+            .on_click(cx.listener(|p, _: &ClickEvent, _, cx| p.toggle_incognito(cx)))
+            .child(sans(13.0, W4, t.fg).child("Resume capture"))
+            .child(sans(12.0, W4, t.ink(t.t3)).child("Ctrl Shift I"));
+        let incognito = sans(13.0, W5, t.warnt).child("Incognito");
+        let message = sans(13.0, W4, t.ink(t.t2)).child("Clippy isn’t saving or syncing new copies.");
+        let left = left.map(|s| sans(13.0, W4, t.ink(t.t3)).flex_none().child(format!("Resumes in {}:{:02}", s / 60, s % 60)));
+        if self.layout() == layouts::Layout::Vertical {
+            return Some(
+                div()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.0))
+                    .pl(px(16.0))
+                    .pr(px(12.0))
+                    .py(px(10.0))
+                    .border_b_1()
+                    .border_color(t.ink(t.hl))
+                    .child(div().flex().items_center().gap(px(10.0)).child(state_dot(Dot::Warn, cx)).child(incognito).child(div().flex_1()).children(left))
+                    .child(div().flex().items_center().gap(px(12.0)).child(message.flex_1().min_w_0().line_clamp(2)).child(resume))
+                    .into_any_element(),
+            );
+        }
         Some(
             div()
                 .h(px(40.0))
@@ -1387,7 +1469,7 @@ impl Panel {
                 .border_color(t.ink(t.hl))
                 .child(state_dot(Dot::Warn, cx))
                 .child(div().w(px(10.0)))
-                .child(sans(13.0, W5, t.warnt).child("Incognito"))
+                .child(incognito)
                 .child(div().w(px(10.0)))
                 .child(
                     div()
@@ -1395,26 +1477,11 @@ impl Panel {
                         .min_w_0()
                         .flex()
                         .items_center()
-                        .child(sans(13.0, W4, t.ink(t.t2)).truncate().child("Clippy isn’t saving or syncing new copies."))
-                        .when_some(left, |d, s| d.child(div().w(px(10.0))).child(sans(13.0, W4, t.ink(t.t3)).child(format!("Resumes in {}:{:02}", s / 60, s % 60)))),
+                        .child(message.truncate())
+                        .when_some(left, |d, left| d.child(div().w(px(10.0))).child(left)),
                 )
                 .child(div().w(px(12.0)))
-                .child(
-                    div()
-                        .id("resume-capture")
-                        .h(px(28.0))
-                        .px(px(10.0))
-                        .flex()
-                        .items_center()
-                        .gap(px(6.0))
-                        .rounded(px(4.0))
-                        .bg(resume_bg.0)
-                        .hover(move |s| s.bg(resume_bg.1))
-                        .cursor_pointer()
-                        .on_click(cx.listener(|p, _: &ClickEvent, _, cx| p.toggle_incognito(cx)))
-                        .child(sans(13.0, W4, t.fg).child("Resume capture"))
-                        .child(sans(12.0, W4, t.ink(t.t3)).child("Ctrl Shift I")),
-                )
+                .child(resume)
                 .into_any_element(),
         )
     }
@@ -1509,8 +1576,8 @@ impl Panel {
                     .into_any_element()
             } else {
                 let favicon = self.favicon(c);
-                let b = BodyInput { clip: c, query: &query, height: height - BAND_HEIGHT, emoji_size: 72.0, masked, thumbnail: thumb, favicon };
-                let hint = (i < 9).then_some(i + 1);
+                let b = BodyInput { clip: c, query: &query, width, height: height - BAND_HEIGHT, emoji_size: 72.0, masked, thumbnail: thumb, favicon };
+                let hint = (i < 9 && self.pointer_on != Some(c.id)).then_some(i + 1);
                 let group: gpui_kit::SharedString = format!("card-{}", c.id).into();
                 let show_bar = !multi && order.is_none();
                 let bar = if show_bar { Some(self.hover_bar(c, cx)) } else { None };
@@ -1521,7 +1588,7 @@ impl Panel {
                     .w(px(width))
                     .h(px(height))
                     .group(group.clone())
-                    .child(card_shell(c, band_el, body(&b, &t), &t))
+                    .child(card_shell(group.clone(), band_el, body(&b, &t), &t))
                     .when(order.is_some(), |d| d.child(chosen_ring(t.ring, 8.0)))
                     .when_some(bar, |d, bar| {
                         d.child(div().absolute().right(px(8.0)).bottom(px(8.0)).invisible().group_hover(group.clone(), |s| s.visible()).child(bar))
@@ -1537,6 +1604,7 @@ impl Panel {
                     .aria_label(self.spoken(id))
                     .aria_selected(self.selected == Some(id))
                     .flex_none()
+                    .on_hover(cx.listener(move |p, over: &bool, _, cx| p.pointer(id, *over, cx)))
                     .on_click(cx.listener(move |p, ev: &ClickEvent, _, cx| {
                         let m = ev.modifiers();
                         p.click_clip(id, m.control || m.platform, m.shift, cx);
@@ -1569,18 +1637,7 @@ impl Panel {
         let extent = layout.extent;
         let offset = -f32::from(self.scroll.offset().x);
         let max = (extent - panel_width).max(0.0);
-        let thumb_w = (panel_width * 0.24).round();
-        let track = (panel_width - 24.0 - thumb_w).max(0.0);
-        let thumb_el = (max > 0.0).then(|| {
-            div()
-                .absolute()
-                .bottom(px(3.0))
-                .left(px(12.0 + track * (offset / max).clamp(0.0, 1.0)))
-                .w(px(thumb_w))
-                .h(px(3.0))
-                .rounded(px(2.0))
-                .bg(t.ink(0.28))
-        });
+        let thumb_el = Self::strip_thumb(offset, max, panel_width, &t);
         let scroll = self.scroll.clone();
         div()
             .relative()
@@ -1612,6 +1669,30 @@ impl Panel {
             )
             .children(thumb_el)
             .into_any_element()
+    }
+
+    fn pointer(&mut self, id: i64, over: bool, cx: &mut Context<Self>) {
+        let now = if over { Some(id) } else { self.pointer_on.filter(|&at| at != id) };
+        if self.pointer_on != now {
+            self.pointer_on = now;
+            cx.notify();
+        }
+    }
+
+    /// The 3 px thumb under cards that scroll sideways, while they overflow the panel by `max`.
+    fn strip_thumb(offset: f32, max: f32, panel_width: f32, t: &Theme) -> Option<Div> {
+        let width = (panel_width * 0.24).round();
+        let track = (panel_width - 24.0 - width).max(0.0);
+        (max > 0.0).then(|| {
+            div()
+                .absolute()
+                .bottom(px(3.0))
+                .left(px(12.0 + track * (offset / max).clamp(0.0, 1.0)))
+                .w(px(width))
+                .h(px(3.0))
+                .rounded(px(2.0))
+                .bg(t.ink(0.28))
+        })
     }
 
     fn stage_actions(&mut self, c: &ClipDto, cx: &mut Context<Self>) -> AnyElement {
@@ -1769,10 +1850,16 @@ impl Panel {
         let t = theme(cx).clone();
         // Only Cards has the stage; elsewhere the footer carries the selected clip's actions.
         let vertical = self.layout() == layouts::Layout::Vertical;
-        let stage_showing = self.layout() == layouts::Layout::Cards && !self.multi() && self.selected_clip().is_some();
+        let colour = self.view == View::Colour;
+        let stage_showing = self.layout() == layouts::Layout::Cards && !self.multi() && self.selected_clip().is_some() && !colour;
         let selected = if self.multi() || self.view != View::List { None } else { self.selected_clip().cloned() };
         let caption = self.render_caption(cx);
-        let actions: Vec<(&str, &str)> = if stage_showing {
+        let actions: Vec<(&str, &str)> = if self.view == View::Edit {
+            // The editor carries its own buttons.
+            vec![]
+        } else if colour {
+            vec![("Paste", "↵"), ("Copy HEX", "1"), ("Actions", "Ctrl K")]
+        } else if stage_showing {
             vec![("Actions", "Ctrl K"), ("Shortcuts", "?")]
         } else if let Some(c) = selected {
             let second = if self.is_secret(&c) {
