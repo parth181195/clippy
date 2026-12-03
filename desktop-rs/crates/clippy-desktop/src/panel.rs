@@ -210,6 +210,8 @@ pub struct Panel {
     anchor: Option<i64>,
     view: View,
     revealed: HashSet<i64>,
+    /// The screen is being shared.
+    sharing: bool,
     secret_cache: HashMap<i64, bool>,
     incognito: Incognito,
     toast: Option<Toast>,
@@ -290,6 +292,7 @@ impl Panel {
             anchor: None,
             view: View::List,
             revealed: HashSet::new(),
+            sharing: false,
             secret_cache: HashMap::new(),
             incognito,
             toast: None,
@@ -618,8 +621,22 @@ impl Panel {
 
     fn toggle_reveal(&mut self, id: i64, cx: &mut Context<Self>) {
         if !self.revealed.remove(&id) {
+            if self.sharing {
+                return self.show_toast("Can’t reveal while your screen is shared", true, cx);
+            }
             self.revealed.insert(id);
         }
+        cx.notify();
+    }
+
+    /// The GNOME extension's SetScreenSharing: secrets and codes are masked while it's on.
+    #[cfg(target_os = "linux")]
+    pub fn set_sharing(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.sharing = on;
+        if on {
+            self.revealed.clear();
+        }
+        clippy_platform::log(&format!("[screen] sharing {on}"));
         cx.notify();
     }
 
@@ -848,6 +865,10 @@ impl Panel {
 
     /// The paste-last hotkey: the newest clip, whatever it is, into the app in front.
     pub fn paste_last(&mut self, cx: &mut Context<Self>) {
+        // Not while the editor is up: it would rewrite the clipboard under it.
+        if self.shot_window.is_some() {
+            return;
+        }
         // From an open panel: hidden first, so the chord lands in the app behind it.
         if self.is_visible() {
             self.hide(true, cx);

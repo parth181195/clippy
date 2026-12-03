@@ -38,6 +38,7 @@ pub const FONTS: &[&[u8]] = &[
     include_bytes!("../../../assets/fonts/UbuntuSansMono-Variable.ttf"),
 ];
 
+#[cfg(windows)]
 pub const TRAY_PNG: &[u8] = include_bytes!("../../../../desktop/assets/icons/tray.png");
 
 pub struct Assets;

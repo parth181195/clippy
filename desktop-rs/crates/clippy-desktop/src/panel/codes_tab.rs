@@ -115,7 +115,7 @@ impl Panel {
     }
 
     fn masking(&self) -> bool {
-        self.settings.codes_mask != self.codes_ui.flip_mask
+        (self.settings.codes_mask != self.codes_ui.flip_mask) || self.sharing
     }
 
     fn say(&mut self, id: i64, text: String) {
@@ -187,7 +187,10 @@ impl Panel {
         if self.cipher.is_none() {
             return;
         }
+        // Straight to the codes, whatever was open.
+        self.overlay = None;
         self.view = View::List;
+        self.set_query("", window, cx);
         self.tab = Tab::Codes;
         #[cfg(target_os = "linux")]
         clippy_platform::log("[codes] open");
@@ -511,6 +514,15 @@ impl Panel {
                 ))
             });
         const ABOUT: &str = "Generated on this computer · never saved to history or sent to your phone";
+        let sharing = self.sharing.then(|| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .mr(px(12.0))
+                .child(crate::ui::state_dot(crate::ui::Dot::Warn, cx))
+                .child(sans(12.0, W4, t.warnt).child("Masked: screen sharing"))
+        });
         let note = div().flex_none().border_b_1().border_color(t.ink(t.hl));
         // Docked, the note takes its own lines and the buttons go under it.
         let note = if vertical {
@@ -522,12 +534,13 @@ impl Panel {
                 .flex_col()
                 .child(sans(12.0, W4, t.ink(t.t3)).child(ABOUT))
                 .child(div().h(px(4.0)))
-                .child(div().flex().justify_end().child(buttons))
+                .child(div().flex().items_center().children(sharing).child(div().flex_1()).child(buttons))
         } else {
             note.h(px(32.0))
                 .px(px(16.0))
                 .flex()
                 .items_center()
+                .children(sharing)
                 .child(sans(12.0, W4, t.ink(t.t3)).flex_1().min_w_0().truncate().child(ABOUT))
                 .child(buttons)
         };

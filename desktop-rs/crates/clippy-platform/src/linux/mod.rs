@@ -3,7 +3,9 @@
 
 pub mod bus;
 mod clipboard;
+mod desktop;
 mod dirs;
+pub mod extension;
 #[cfg(test)]
 mod fake_secrets;
 mod focus;
@@ -13,12 +15,14 @@ mod paste;
 mod safe_storage;
 mod secret_service;
 mod selection;
+pub mod shortcuts;
 mod window;
 mod x11;
 
 pub use clipboard::{
     ClipboardWatcher, clipboard_changed, pause_capture, poll_text_every, read_text, start_clipboard_watcher, to_png, write_files, write_image, write_text,
 };
+pub use desktop::{alert, install_autostart, notify, password_apps, play_copy_sound, uninstall_autostart};
 pub use dirs::pictures_dir;
 pub use focus::{focused_app, modifiers_held, should_force_shifted_paste};
 pub use geometry::{PANEL_COLUMN_WIDTH, PANEL_STRIP_HEIGHT};

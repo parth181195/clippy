@@ -90,8 +90,14 @@ fn accent_hex(s: &Settings) -> String {
     s.accent_rgb().map_or("#ECECF1".into(), |[r, g, b]| format!("#{r:02X}{g:02X}{b:02X}"))
 }
 
+#[cfg(not(windows))]
+fn detect_password_apps() -> Vec<(String, String)> {
+    clippy_platform::password_apps()
+}
+
 /// Password managers installed in their usual places: (name, app id as the focused app reads).
-fn detect_password_apps() -> Vec<(&'static str, &'static str)> {
+#[cfg(windows)]
+fn detect_password_apps() -> Vec<(String, String)> {
     let env = |k: &str| std::env::var(k).unwrap_or_default();
     let (pf, pf86, local) = (env("ProgramFiles"), env("ProgramFiles(x86)"), env("LOCALAPPDATA"));
     let known = [
@@ -104,7 +110,7 @@ fn detect_password_apps() -> Vec<(&'static str, &'static str)> {
     known
         .into_iter()
         .filter(|(_, _, paths)| paths.iter().any(|p| std::path::Path::new(p).exists()))
-        .map(|(n, id, _)| (n, id))
+        .map(|(n, id, _)| (n.to_string(), id.to_string()))
         .collect()
 }
 
@@ -116,6 +122,10 @@ pub(super) struct SettingsUi {
     /// The shortcut listening for its next chord, and what's held so far.
     capturing: Option<&'static str>,
     partial: String,
+    /// Who else in GNOME has a chord, by action, and the chords that was asked about.
+    taken: HashMap<&'static str, String>,
+    #[cfg(target_os = "linux")]
+    asked_about: Vec<(&'static str, String)>,
     accent: Option<Entity<InputState>>,
     bad_hex: bool,
     exclusion: Option<Entity<InputState>>,
@@ -123,7 +133,7 @@ pub(super) struct SettingsUi {
     adding_action: bool,
     action_name: Option<Entity<InputState>>,
     action_command: Option<Entity<InputState>>,
-    detected: Option<Vec<(&'static str, &'static str)>>,
+    detected: Option<Vec<(String, String)>>,
     scroll: gpui_kit::ScrollHandle,
 }
 
@@ -164,7 +174,6 @@ impl Panel {
         if s.skip_sensitive != prev.skip_sensitive {
             self.control.set_skip_sensitive(s.skip_sensitive);
         }
-        #[cfg(windows)]
         if s.autostart != prev.autostart {
             let r = if s.autostart { clippy_platform::install_autostart(crate::profile::CHANNEL.run_value()) } else { clippy_platform::uninstall_autostart(crate::profile::CHANNEL.run_value()) };
             if let Err(e) = r {
@@ -589,9 +598,37 @@ impl Panel {
         groups(vec![on_copy, links, incognito, history, app]).into_any_element()
     }
 
+    /// Asks GNOME who else holds each chord, again whenever one changes.
+    #[cfg(target_os = "linux")]
+    fn look_up_chords(&mut self, cx: &mut Context<Self>) {
+        let s = &self.settings;
+        let chords: Vec<_> = SHORTCUTS.iter().map(|(a, ..)| (*a, chord(s, a))).collect();
+        if self.settings_ui.asked_about == chords {
+            return;
+        }
+        self.settings_ui.asked_about = chords.clone();
+        let asked = chords.clone();
+        let task = cx.background_executor().spawn(async move {
+            chords.into_iter().filter_map(|(a, c)| Some((a, clippy_platform::shortcuts::conflict(&c)?))).collect::<HashMap<_, _>>()
+        });
+        cx.spawn(async move |this, cx| {
+            let taken = task.await;
+            let _ = this.update(cx, |p, cx| {
+                if p.settings_ui.asked_about == asked {
+                    p.settings_ui.taken = taken;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     fn render_shortcuts(&mut self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let s = self.settings.clone();
         let chords: Vec<(&str, String)> = SHORTCUTS.iter().map(|(a, ..)| (*a, chord(&s, a))).collect();
+        #[cfg(target_os = "linux")]
+        self.look_up_chords(cx);
+        let taken = self.settings_ui.taken.clone();
         let mut rows: Vec<AnyElement> = Vec::new();
         for &(action, label, optional) in SHORTCUTS.iter() {
             let c = chord(&s, action);
@@ -602,7 +639,7 @@ impl Panel {
             } else if dupe {
                 Some("Also used by another Clippy shortcut")
             } else {
-                None
+                taken.get(action).map(String::as_str)
             };
             let shown: AnyElement = if capturing {
                 let partial = &self.settings_ui.partial;
@@ -739,7 +776,7 @@ impl Panel {
                 .child(primary_btn("add-app", "Add", "↵", 28.0, None, cx.listener(|p, _: &ClickEvent, w, cx| p.add_exclusion(w, cx)), cx))
                 .into_any_element(),
             div().h(px(6.0)).into_any_element(),
-            sans(12.0, W4, t.ink(t.t3)).child("The program's name, as in its .exe, without .exe").into_any_element(),
+            sans(12.0, W4, t.ink(t.t3)).child(if cfg!(windows) { "The program's name, as in its .exe, without .exe" } else { "The desktop app id, as in its .desktop file" }).into_any_element(),
         ];
         if !offered.is_empty() {
             add_rows.push(div().h(px(12.0)).into_any_element());
@@ -764,7 +801,7 @@ impl Panel {
                             .cursor_pointer()
                             .hover(move |s| s.bg(hover))
                             .on_click(cx.listener(move |p, _: &ClickEvent, _, cx| {
-                                let _ = p.db.lock().unwrap().add_exclusion(id);
+                                let _ = p.db.lock().unwrap().add_exclusion(&id);
                                 cx.notify();
                             }))
                             .child(sans(13.0, W4, t.ink(t.t2)).child("+"))

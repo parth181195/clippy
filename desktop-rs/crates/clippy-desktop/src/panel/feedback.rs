@@ -27,14 +27,16 @@ fn capture_body(t: ContentType, preview: &str) -> String {
     preview.chars().take(140).collect()
 }
 
-#[cfg(windows)]
 fn notify(title: &'static str, body: String) {
     let shown = std::thread::Builder::new().name("notify".into()).spawn(move || {
         // The icon goes beside the database; Windows reads it from a file.
+        #[cfg(windows)]
         let icon = crate::profile::db_path().and_then(|db| {
             let p = db.parent()?.join("notification.png");
             (p.exists() || std::fs::write(&p, crate::assets::TRAY_PNG).is_ok()).then_some(p)
         });
+        #[cfg(not(windows))]
+        let icon: Option<std::path::PathBuf> = None;
         if let Err(e) = clippy_platform::notify(crate::profile::CHANNEL.app_id(), crate::profile::CHANNEL.name(), icon.as_deref(), title, &body) {
             eprintln!("clippy: notification: {e:#}");
         }
@@ -48,11 +50,9 @@ impl Panel {
     /// Both switches are read each time, so they apply live.
     pub(super) fn captured(&self, t: ContentType, preview: &str) {
         if self.settings.sound_on_copy {
-            #[cfg(windows)]
             clippy_platform::play_copy_sound();
         }
         if self.settings.notifications_on_copy {
-            #[cfg(windows)]
             notify(capture_title(t), capture_body(t, preview));
         }
     }

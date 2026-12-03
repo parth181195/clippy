@@ -47,6 +47,7 @@ use crate::panel::Panel;
 /// Messages from other threads (clipboard watcher, second instance) to the UI.
 enum Msg {
     Clip(ClipboardEvent, Option<String>),
+    #[cfg(windows)]
     Show,
 }
 
@@ -131,7 +132,6 @@ fn run(hidden: bool, codes_probe: Option<PathBuf>) -> Result<()> {
         && let Some(dir) = profile::user_data()
         && let Err(e) = profile::prepare(&dir)
     {
-        #[cfg(windows)]
         clippy_platform::alert(profile::CHANNEL.name(), &format!("Clippy can’t start: {e:#}."));
         return Err(e);
     }
@@ -144,7 +144,6 @@ fn run(hidden: bool, codes_probe: Option<PathBuf>) -> Result<()> {
         return Ok(());
     }
     // On by default, so a first run has it before anyone opens Settings.
-    #[cfg(windows)]
     if profile::CHANNEL == profile::Channel::Stable
         && settings.autostart
         && let Err(e) = clippy_platform::install_autostart(profile::CHANNEL.run_value())
@@ -260,6 +259,7 @@ fn run(hidden: bool, codes_probe: Option<PathBuf>) -> Result<()> {
                     while let Ok(msg) = rx.try_recv() {
                         match msg {
                             Msg::Clip(ev, app) => panel.update(cx, |p, cx| p.on_clipboard_event(ev, app, cx)),
+                            #[cfg(windows)]
                             Msg::Show => show(cx),
                         }
                     }
@@ -281,7 +281,7 @@ fn run(hidden: bool, codes_probe: Option<PathBuf>) -> Result<()> {
                                 let _ = window_handle.update(cx, |_, window, cx| panel.update(cx, |p, cx| p.show_codes(window, cx)));
                             }
                             #[cfg(target_os = "linux")]
-                            platform_shell::Action::ScreenSharing(_) => {}
+                            platform_shell::Action::ScreenSharing(on) => panel.update(cx, |p, cx| p.set_sharing(on, cx)),
                             platform_shell::Action::Quit => return true,
                         }
                     }
