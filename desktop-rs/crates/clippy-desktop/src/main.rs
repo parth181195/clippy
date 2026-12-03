@@ -25,6 +25,9 @@ mod stops;
 mod strip;
 mod theme;
 mod ui;
+#[cfg(target_os = "linux")]
+#[path = "shell_linux.rs"]
+mod platform_shell;
 
 use std::path::PathBuf;
 use std::sync::mpsc;
@@ -60,18 +63,26 @@ fn main() -> Result<()> {
     run(hidden)
 }
 
-#[cfg(windows)]
+/// The window's HWND, or its X11 id.
 fn hwnd_of(window: &gpui_kit::Window) -> isize {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     match HasWindowHandle::window_handle(window).ok().map(|h| h.as_raw()) {
         Some(RawWindowHandle::Win32(h)) => h.hwnd.get(),
+        Some(RawWindowHandle::Xcb(h)) => h.window.get() as isize,
         _ => 0,
     }
 }
 
-#[cfg(not(windows))]
-fn hwnd_of(_window: &gpui_kit::Window) -> isize {
-    0
+/// GPUI's app. On Linux always on X11 (XWayland): GNOME gives a Wayland window no place, focus or
+/// stacking of its own choosing. Only GPUI is told, so apps Clippy opens keep the session's.
+fn application() -> gpui_kit::Application {
+    let app = gpui_kit::application();
+    #[cfg(target_os = "linux")]
+    let app = {
+        use gpui_kit::{GraphicalEnvironment, WindowingRequest};
+        app.with_windowing(WindowingRequest::Windowed(GraphicalEnvironment { wayland_display: None, ..GraphicalEnvironment::detect() }))
+    };
+    app
 }
 
 fn run(hidden: bool) -> Result<()> {
@@ -88,8 +99,23 @@ fn run(hidden: bool) -> Result<()> {
             Instance::Second => return Ok(()),
         }
     };
+    // The bus name is the single instance: Electron, Flutter and this never share a profile. Calls
+    // that arrive before the panel is up wait in the channel.
+    #[cfg(target_os = "linux")]
+    let calls = {
+        use clippy_platform::bus::{Claim, claim};
+        let (tx, rx) = mpsc::channel();
+        match claim(profile::CHANNEL.bus_name(), hidden, tx)? {
+            Claim::Ours => rx,
+            Claim::Taken => {
+                let asked = if hidden { "" } else { "; asked it to show its panel" };
+                clippy_platform::log(&format!("another Clippy owns {}{asked}", profile::CHANNEL.bus_name()));
+                return Ok(());
+            }
+        }
+    };
 
-    let path = profile::db_path().context("no APPDATA")?;
+    let path = profile::db_path().context("no profile folder")?;
     #[cfg(windows)]
     if profile::CHANNEL != profile::Channel::Dev {
         clippy_platform::set_app_id(profile::CHANNEL.app_id());
@@ -145,7 +171,7 @@ fn run(hidden: bool) -> Result<()> {
         })?
     };
 
-    gpui_kit::application().with_assets(assets::Assets).run(move |cx: &mut App| {
+    application().with_assets(assets::Assets).run(move |cx: &mut App| {
         gpui_kit::init(cx);
         if let Err(e) = assets::load_fonts(cx) {
             eprintln!("clippy: {e:#}");
@@ -153,7 +179,13 @@ fn run(hidden: bool) -> Result<()> {
         theme::apply(&settings, cx);
 
         let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(0.0), px(0.0)), size(px(1200.0), px(380.0))))),
+            // On Linux the smallest there is: GPUI maps every window it makes (see style_panel).
+            window_bounds: Some(WindowBounds::Windowed(if cfg!(target_os = "linux") {
+                Bounds::new(point(px(0.0), px(0.0)), size(px(1.0), px(1.0)))
+            } else {
+                Bounds::new(point(px(0.0), px(0.0)), size(px(1200.0), px(380.0)))
+            })),
+            window_decorations: cfg!(target_os = "linux").then_some(gpui_kit::WindowDecorations::Client),
             titlebar: None,
             kind: WindowKind::PopUp,
             window_background: WindowBackgroundAppearance::Transparent,
@@ -172,7 +204,6 @@ fn run(hidden: bool) -> Result<()> {
         let control_for_panel = control.clone();
         let (window_handle, panel) = gpui_kit::open_window(options, cx, move |window, cx| {
             let hwnd = hwnd_of(window);
-            #[cfg(windows)]
             clippy_platform::style_panel(hwnd);
             cx.new(|cx| {
                 let mut p = Panel::new(db_for_panel, settings_for_panel, control_for_panel, window, cx);
@@ -194,6 +225,10 @@ fn run(hidden: bool) -> Result<()> {
 
         #[cfg(windows)]
         let mut shell = platform_shell::install(&settings);
+        #[cfg(target_os = "linux")]
+        let mut shell = platform_shell::install(&settings, calls);
+        #[cfg(target_os = "linux")]
+        clippy_platform::log("ready");
 
         let show = {
             let panel = panel.clone();
@@ -218,7 +253,6 @@ fn run(hidden: bool) -> Result<()> {
                     }
                     panel.update(cx, |p, cx| p.poll_sync(cx));
                     crash::set_enabled(panel.read(cx).settings.error_reporting);
-                    #[cfg(windows)]
                     shell.rebind(&panel.read(cx).settings);
                     for action in shell.poll() {
                         match action {
@@ -234,6 +268,8 @@ fn run(hidden: bool) -> Result<()> {
                             platform_shell::Action::OpenCodes => {
                                 let _ = window_handle.update(cx, |_, window, cx| panel.update(cx, |p, cx| p.show_codes(window, cx)));
                             }
+                            #[cfg(target_os = "linux")]
+                            platform_shell::Action::ScreenSharing(_) => {}
                             platform_shell::Action::Quit => return true,
                         }
                     }

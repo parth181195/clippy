@@ -1088,9 +1088,12 @@ dependencies = [
  "clippy-core",
  "getrandom 0.3.4",
  "image",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
  "windows 0.61.3",
+ "x11rb",
+ "zbus 5.19.0",
 ]
 
 [[package]]

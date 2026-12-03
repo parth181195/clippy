@@ -641,10 +641,7 @@ impl Panel {
     // ── Window ──
 
     pub fn is_visible(&self) -> bool {
-        #[cfg(windows)]
-        return clippy_platform::is_window_visible(self.hwnd);
-        #[cfg(not(windows))]
-        false
+        clippy_platform::is_window_visible(self.hwnd)
     }
 
     pub fn show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -654,18 +651,22 @@ impl Panel {
             if fg != self.hwnd {
                 self.previous_window = fg;
             }
-            let position = crate::profile::dev_var("CLIPPY_DEV_POSITION").unwrap_or_else(|| self.settings.panel_position.clone());
-            clippy_platform::show_panel(self.hwnd, &position);
+        }
+        let position = crate::profile::dev_var("CLIPPY_DEV_POSITION").unwrap_or_else(|| self.settings.panel_position.clone());
+        #[cfg(windows)]
+        clippy_platform::show_panel(self.hwnd, &position);
+        #[cfg(target_os = "linux")]
+        {
+            // At a cold start the shell can be busy: it gets 1 s to answer.
+            let wait = if self.docked.is_none() { 1000 } else { 150 };
+            clippy_platform::show_panel(self.hwnd, &position, window.scale_factor(), Duration::from_millis(wait));
         }
         self.now = now_ms();
         self.docked = Some(self.settings.panel_position.clone());
         self.revealed_for = None;
         self.alt_alone = false;
-        #[cfg(windows)]
-        {
-            let (alt, control, shift, platform) = clippy_platform::modifiers_held();
-            self.held = gpui_kit::Modifiers { alt, control, shift, platform, ..Default::default() };
-        }
+        let (alt, control, shift, platform) = clippy_platform::modifiers_held();
+        self.held = gpui_kit::Modifiers { alt, control, shift, platform, ..Default::default() };
         self.refresh(cx);
         self.sync_placeholder(window, cx);
         self.search.update(cx, |s, cx| s.focus(window, cx));
@@ -742,10 +743,7 @@ impl Panel {
     pub fn hide(&mut self, restore_focus: bool, cx: &mut Context<Self>) {
         self.revealed.clear();
         self.overlay = None;
-        #[cfg(windows)]
         clippy_platform::hide_panel(self.hwnd, restore_focus.then_some(self.previous_window));
-        #[cfg(not(windows))]
-        let _ = restore_focus;
         cx.notify();
     }
 

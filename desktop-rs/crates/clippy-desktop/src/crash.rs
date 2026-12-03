@@ -35,7 +35,8 @@ fn target(packaged: bool, custom: Option<String>) -> Option<String> {
 /// Reports panics from here on; they still print as before.
 pub fn install(on: bool) {
     set_enabled(on);
-    let Some(url) = target(crate::profile::CHANNEL == crate::profile::Channel::Stable, std::env::var("CLIPPY_SENTRY_URL").ok()) else { return };
+    let packaged = crate::profile::CHANNEL == crate::profile::Channel::Stable && !crate::profile::isolated();
+    let Some(url) = target(packaged, std::env::var("CLIPPY_SENTRY_URL").ok()) else { return };
     let seen = Mutex::new(HashSet::new());
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {

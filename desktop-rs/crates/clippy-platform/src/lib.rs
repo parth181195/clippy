@@ -1,4 +1,4 @@
-//! Clippy's OS edges. Windows first; Linux (GNOME extension + D-Bus) follows.
+//! Clippy's OS edges: Windows, and Linux (GNOME: its extension, D-Bus and XWayland).
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
@@ -6,8 +6,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub use clippy_core::pipeline::ClipboardEvent;
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(windows)]
 mod windows;
+#[cfg(target_os = "linux")]
+pub use linux::*;
 #[cfg(windows)]
 pub use windows::*;
 

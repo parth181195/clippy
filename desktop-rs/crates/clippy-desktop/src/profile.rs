@@ -70,6 +70,16 @@ impl Channel {
         }
     }
 
+    /// The session bus name (Linux): the GNOME extension and the shortcuts call stable's.
+    #[cfg(target_os = "linux")]
+    pub fn bus_name(self) -> &'static str {
+        match self {
+            Channel::Dev => "io.clippy.App.Dev",
+            Channel::Preview => "io.clippy.App.Preview",
+            Channel::Stable => "io.clippy.App",
+        }
+    }
+
     /// The login `Run` value.
     pub fn run_value(self) -> &'static str {
         match self {
@@ -80,9 +90,21 @@ impl Channel {
     }
 }
 
-/// `%APPDATA%\<folder>`: `clippy\clippy.db` is inside, and `Local State` with the codes' key.
+/// `%APPDATA%\<folder>`, or `~/.config/<folder>`: `clippy\clippy.db` is inside, and on Windows
+/// `Local State` with the codes' key.
 pub fn user_data() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join(CHANNEL.folder()))
+    let base = if cfg!(windows) {
+        std::env::var_os("APPDATA").map(PathBuf::from)
+    } else {
+        let set = |k| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+        set("XDG_CONFIG_HOME").or_else(|| Some(set("HOME")?.join(".config")))
+    };
+    base.map(|b| b.join(CHANNEL.folder()))
+}
+
+/// The isolated test session (`desktop_flutter/tool/it`): no crash reports, no update check.
+pub fn isolated() -> bool {
+    std::env::var("CLIPPY_ISOLATED").is_ok_and(|v| v == "1")
 }
 
 pub fn db_path() -> Option<PathBuf> {
@@ -97,7 +119,8 @@ pub fn dev_var(name: &str) -> Option<String> {
 /// Before the real profile is opened: not while Electron's Clippy has it, and the first time, only
 /// after its history is copied beside it.
 pub fn prepare(user_data: &Path) -> Result<()> {
-    if in_use(&user_data.join("lockfile")) {
+    // On Linux the bus name has already said whether another Clippy is running.
+    if cfg!(windows) && in_use(&user_data.join("lockfile")) {
         bail!("another Clippy is running; quit it first");
     }
     back_up(&user_data.join("clippy"))

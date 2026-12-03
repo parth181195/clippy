@@ -11,6 +11,7 @@ anyhow.workspace = true
 clippy-core.workspace = true
 sha2 = "0.10"
 image = { version = "0.25", default-features = false, features = ["bmp", "png", "jpeg", "gif", "webp"] }
+serde.workspace = true
 serde_json.workspace = true
 
 [target.'cfg(windows)'.dependencies]
@@ -39,3 +40,8 @@ windows = { version = "0.61", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# GPUI's own versions of both.
+x11rb = { version = "0.13", features = ["randr", "xfixes"] }
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
