@@ -132,6 +132,78 @@ impl Panel {
         }
     }
 
+    /// `--sync-probe <dir>` (tests; desktop_flutter/tool/it/sync.sh): the commands appended to
+    /// `<dir>/cmd`, one a line: `pair` (writes qr.json), `send <clipId> [deviceId]`,
+    /// `unpair <deviceId>`, `retry`, `theme`. Results are logged, never the QR or a key.
+    #[cfg(target_os = "linux")]
+    pub fn sync_probe(&mut self, dir: std::path::PathBuf, cx: &mut Context<Self>) {
+        use clippy_platform::log;
+        let cmd = dir.join("cmd");
+        if !cmd.exists() {
+            let _ = std::fs::write(&cmd, "");
+        }
+        cx.spawn(async move |panel, cx| {
+            let mut read = 0;
+            loop {
+                cx.background_executor().timer(std::time::Duration::from_millis(100)).await;
+                let all = std::fs::read_to_string(&cmd).unwrap_or_default();
+                // The last line may still be being written.
+                let end = all.rfind('\n').map_or(0, |i| i + 1);
+                let lines = all.get(read..end).unwrap_or_default().to_string();
+                read = read.max(end);
+                for line in lines.lines().filter(|l| !l.is_empty()) {
+                    if panel.update(cx, |p, cx| p.sync_probe_run(line, &dir, cx)).is_err() {
+                        return;
+                    }
+                }
+            }
+        })
+        .detach();
+        log("[sync] probe ready");
+    }
+
+    #[cfg(target_os = "linux")]
+    fn sync_probe_run(&mut self, line: &str, dir: &std::path::Path, cx: &mut Context<Self>) {
+        use clippy_platform::log;
+        let policy = self.sync_policy(cx);
+        let Some(sync) = self.sync.as_mut() else { return };
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        match parts[..] {
+            ["pair"] => {
+                sync.begin_pairing(now_ms());
+                match sync.pairing() {
+                    Some(PairingState::Waiting { qr_json, .. }) => {
+                        let _ = std::fs::write(dir.join("qr.json"), qr_json);
+                        log("[sync] pair waiting");
+                    }
+                    Some(PairingState::Failed(why)) => log(&format!("[sync] pair failed: {why}")),
+                    _ => log("[sync] pair failed"),
+                }
+            }
+            ["send", id, ref device @ ..] => {
+                let r = sync.send(id.parse().unwrap_or(0), device.first().copied(), now_ms());
+                let r = match r {
+                    SendResult::Sent(_) => "Sent",
+                    SendResult::Queued(_) => "Queued",
+                    SendResult::Transferring(_) => "Transferring",
+                    SendResult::Refused(_) => "Refused",
+                };
+                log(&format!("[sync] send {id} {r}"));
+            }
+            ["unpair", id] => {
+                sync.unpair(id, now_ms());
+                log(&format!("[sync] unpaired {id}"));
+            }
+            ["retry"] => log(&format!("[sync] retry {:?}", sync.retry(now_ms()))),
+            ["theme"] => {
+                sync.push_theme(&policy);
+                log("[sync] theme sent");
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+
     /// A new capture goes to every connected phone.
     pub(super) fn sync_local_clip(&mut self, id: i64, cx: &App) {
         let policy = self.sync_policy(cx);

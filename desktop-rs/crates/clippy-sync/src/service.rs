@@ -149,6 +149,16 @@ pub struct SyncService {
     /// mDNS, while the server listens. Tests turn it off.
     pub advertise: bool,
     advertiser: Advertiser,
+    was_discoverable: bool,
+}
+
+/// What the phone calls this computer.
+fn this_computer() -> String {
+    #[cfg(target_os = "linux")]
+    let name = std::fs::read_to_string("/proc/sys/kernel/hostname").map(|n| n.trim().to_string());
+    #[cfg(not(target_os = "linux"))]
+    let name = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME"));
+    name.ok().filter(|n| !n.is_empty()).unwrap_or_else(|| "Clippy".into())
 }
 
 impl SyncService {
@@ -181,6 +191,7 @@ impl SyncService {
             transfers: Transfers::default(),
             advertise: true,
             advertiser: Advertiser::default(),
+            was_discoverable: false,
         }
     }
 
@@ -324,7 +335,7 @@ impl SyncService {
         };
         let psk: [u8; 32] = random_bytes();
         let qr_id = hex::encode(random_bytes::<16>());
-        let host_name = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_else(|_| "Clippy".into());
+        let host_name = this_computer();
         let qr_json = PairingPayload { device_id: &id.device_id, name: &host_name, host: &host, port: self.port, psk: &psk, pubkey: &id.public_key, ts: now, qr_id: &qr_id }.encode();
         self.pairing = Some(PairingState::Waiting { qr_json, short_code: short_code(&psk), expires_at: now + PAIRING_TTL_MS, host, host_name });
         self.pending = Some(Pending { psk, qr_id, ts: now });
@@ -387,6 +398,10 @@ impl SyncService {
     /// Takes in what the server's threads said, settles sends past their window, expires the
     /// code, and retries a taken port.
     pub fn poll(&mut self, now: i64, policy: &Policy) -> Vec<Notice> {
+        if self.was_discoverable != self.discoverable() {
+            self.was_discoverable = self.discoverable();
+            self.changed = true;
+        }
         let mut notices = Vec::new();
         while let Ok(ev) = self.events_rx.try_recv() {
             self.changed = true;

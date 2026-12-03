@@ -62,7 +62,7 @@ impl Channel {
     }
 
     /// Single instance: one Clippy for each profile.
-    #[cfg(windows)]
+    #[cfg(any(windows, test))]
     pub fn instance(self) -> &'static str {
         match self {
             Channel::Dev => "ClippyDev",

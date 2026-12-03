@@ -18,9 +18,14 @@ hex = "0.4"
 sha2 = "0.10"
 sha1 = "0.10"
 if-addrs = "0.13"
-mdns-sd = "0.13"
 tungstenite = { version = "0.27", default-features = false, features = ["handshake"] }
 rusqlite = { version = "0.37", features = ["bundled", "blob"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+mdns-sd = "0.13"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
 
 [dev-dependencies]
 ed25519-dalek = { version = "2", features = ["rand_core"] }

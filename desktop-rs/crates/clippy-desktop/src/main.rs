@@ -64,10 +64,24 @@ fn main() -> Result<()> {
     let after = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).map(PathBuf::from);
     let codes_probe = after("--codes-probe");
     let shot_probe = after("--shot-probe");
-    if (codes_probe.is_some() || shot_probe.is_some()) && !profile::isolated() {
-        anyhow::bail!("--codes-probe and --shot-probe are for the isolated test session only");
+    let sync_probe = after("--sync-probe");
+    let sync_host = after("--sync-host").and_then(|h| h.into_os_string().into_string().ok());
+    let probes = Probes { codes: codes_probe, shot: shot_probe, sync: sync_probe, sync_host };
+    if probes != Probes::default() && !profile::isolated() {
+        anyhow::bail!("the probes are for the isolated test session only");
     }
-    run(hidden, codes_probe, shot_probe)
+    run(hidden, probes)
+}
+
+/// What the tests in `desktop_flutter/tool/it` ask for (Linux): see `Panel::codes_probe`,
+/// `shot_view::run_probe` and `Panel::sync_probe`. `sync_host`: the QR's address.
+#[derive(Default, PartialEq)]
+#[cfg_attr(windows, allow(dead_code))]
+struct Probes {
+    codes: Option<PathBuf>,
+    shot: Option<PathBuf>,
+    sync: Option<PathBuf>,
+    sync_host: Option<String>,
 }
 
 /// The window's HWND, or its X11 id.
@@ -92,9 +106,8 @@ fn application() -> gpui_kit::Application {
     app
 }
 
-/// `codes_probe`: see `Panel::codes_probe`; `shot_probe`: see `shot_view::run_probe` (tests, Linux).
 #[cfg_attr(windows, allow(unused_variables))]
-fn run(hidden: bool, codes_probe: Option<PathBuf>, shot_probe: Option<PathBuf>) -> Result<()> {
+fn run(hidden: bool, probes: Probes) -> Result<()> {
     let (tx, rx) = mpsc::channel::<Msg>();
 
     #[cfg(windows)]
@@ -221,10 +234,11 @@ fn run(hidden: bool, codes_probe: Option<PathBuf>, shot_probe: Option<PathBuf>) 
                 p.hwnd = hwnd;
                 #[cfg(target_os = "linux")]
                 {
-                    p.shot_probe = shot_probe;
+                    p.shot_probe = probes.shot;
                 }
                 // Sync with the phones: it listens only while one is paired or a code waits.
                 let mut sync = clippy_sync::service::SyncService::new(db_for_sync, env!("CARGO_PKG_VERSION"));
+                sync.host_override = probes.sync_host;
                 sync.start(clippy_core::model::now_ms());
                 p.sync = Some(sync);
                 // Electron keeps safeStorage's key in its profile's Local State, beside the folder
@@ -244,9 +258,14 @@ fn run(hidden: bool, codes_probe: Option<PathBuf>, shot_probe: Option<PathBuf>) 
         #[cfg(target_os = "linux")]
         clippy_platform::log("ready");
         #[cfg(target_os = "linux")]
-        if let Some(dir) = &codes_probe {
-            panel.update(cx, |p, cx| p.codes_probe(dir, cx));
-        }
+        panel.update(cx, |p, cx| {
+            if let Some(dir) = &probes.codes {
+                p.codes_probe(dir, cx);
+            }
+            if let Some(dir) = probes.sync.clone() {
+                p.sync_probe(dir, cx);
+            }
+        });
 
         let show = {
             let panel = panel.clone();
