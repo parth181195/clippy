@@ -334,7 +334,7 @@ impl Panel {
         }
         let e = cx.new(|cx| {
             let mut s = InputState::new(window, cx).masked(password);
-            s.set_placeholder(if password { "Export password" } else { "Downloads\\ente-codes.txt, or paste the export" }, window, cx);
+            s.set_placeholder(if password { "Export password" } else { if cfg!(windows) { "Downloads\\ente-codes.txt, or paste the export" } else { "~/Downloads/ente-codes.txt, or paste the export" } }, window, cx);
             s
         });
         cx.subscribe_in(&e, window, move |p: &mut Panel, state, ev: &InputEvent, _, cx| match ev {
@@ -367,6 +367,11 @@ impl Panel {
             Step::Review => 2,
             Step::Done => 3,
         };
+        const STEPS: [&str; 4] = ["Choose export", "Unlock", "Review", "Done"];
+        // The docked column has no room for the steps beside the step: they become one line above.
+        let panel_width = f32::from(window.viewport_size().width);
+        let narrow = panel_width < 600.0;
+        let field_width = (if narrow { panel_width } else { panel_width - 200.0 } - 48.0 - 90.0).clamp(140.0, 420.0);
         let steps = div()
             .w(px(200.0))
             .flex_none()
@@ -380,7 +385,7 @@ impl Panel {
             .flex_col()
             .child(sans(14.0, W6, t.fg).truncate().child("Import from Ente Auth"))
             .child(div().h(px(12.0)))
-            .children(["Choose export", "Unlock", "Review", "Done"].into_iter().enumerate().map(|(i, s)| {
+            .children(STEPS.into_iter().enumerate().map(|(i, s)| {
                 let on = i == at;
                 div()
                     .h(px(28.0))
@@ -401,9 +406,10 @@ impl Panel {
                 body.push(
                     div()
                         .flex()
+                        .flex_wrap()
                         .items_center()
                         .gap(px(8.0))
-                        .child(text_input(&field, 420.0, true, focused, None, &t))
+                        .child(text_input(&field, field_width, true, focused, None, &t))
                         .child(primary_btn(
                             "import-open",
                             "Open",
@@ -446,9 +452,10 @@ impl Panel {
                 body.push(
                     div()
                         .flex()
+                        .flex_wrap()
                         .items_center()
                         .gap(px(8.0))
-                        .child(text_input(&field, 300.0, false, focused, None, &t))
+                        .child(text_input(&field, field_width.min(300.0), false, focused, None, &t))
                         .child(primary_btn("import-unlock", "Unlock", "↵", 28.0, None, cx.listener(|p, _: &ClickEvent, _, cx| p.import_unlock(cx)), cx))
                         .into_any_element(),
                 );
@@ -514,6 +521,8 @@ impl Panel {
                 body.push(
                     div()
                         .flex()
+                        .flex_wrap()
+                        .gap_y(px(4.0))
                         .items_center()
                         .child(text_btn(
                             "import-all",
@@ -601,6 +610,7 @@ impl Panel {
                 body.push(
                     div()
                         .flex()
+                        .flex_wrap()
                         .items_center()
                         .gap(px(6.0))
                         .child(primary_btn("import-open-codes", "Open codes", "↵", 28.0, None, cx.listener(|p, _: &ClickEvent, w, cx| p.import_open_codes(w, cx)), cx))
@@ -626,11 +636,11 @@ impl Panel {
             body.push(div().h(px(10.0)).into_any_element());
             body.push(sans(12.0, W4, t.warnt).max_w(px(640.0)).child(e).into_any_element());
         }
-        div()
-            .size_full()
-            .flex()
-            .child(steps)
-            .child(div().id("import-body").flex_1().min_w_0().overflow_y_scroll().pt(px(14.0)).px(px(24.0)).pb(px(12.0)).flex().flex_col().children(body))
-            .into_any_element()
+        let body = div().id("import-body").flex_1().min_w_0().min_h_0().overflow_y_scroll().pt(px(14.0)).px(px(if narrow { 16.0 } else { 24.0 })).pb(px(12.0)).flex().flex_col().children(body);
+        if narrow {
+            let line = sans(13.0, W6, t.fg).truncate().child(format!("Import from Ente Auth · {} of 4 · {}", at + 1, STEPS[at]));
+            return div().size_full().flex().flex_col().child(div().pt(px(12.0)).px(px(16.0)).flex_none().child(line)).child(body).into_any_element();
+        }
+        div().size_full().flex().child(steps).child(body).into_any_element()
     }
 }

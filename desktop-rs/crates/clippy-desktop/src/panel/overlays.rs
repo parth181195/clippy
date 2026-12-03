@@ -690,8 +690,9 @@ impl Panel {
             .flex_col()
             .on_click(cx.listener(|p, _: &ClickEvent, w, cx| p.close_overlay(w, cx)));
         let title = sans(18.0, W6, t.fg).child("Keyboard shortcuts");
-        let intro = sans(12.0, W4, t.ink(t.t3)).child("Typing always searches. Every other action uses a chord.");
-        let close = sans(12.0, W4, t.ink(t.t3)).child("Esc to close");
+        // GPUI lines text up by its boxes: 2 px puts the small text on the title's baseline.
+        let intro = sans(12.0, W4, t.ink(t.t3)).when(!vertical, |d| d.pb(px(2.0))).child("Typing always searches. Every other action uses a chord.");
+        let close = sans(12.0, W4, t.ink(t.t3)).pb(px(2.0)).child("Esc to close");
         let groups = groups.into_iter().map(|(h, r)| group(h, r));
         if vertical {
             // Docked, the groups are one column, which scrolls if it must.

@@ -218,7 +218,7 @@ impl Panel {
                 })
                 .when(vertical, |d| d.h(px(22.0)).gap(px(6.0)))
                 .child(sans(12.0, if view.is_some() { W5 } else { W4 }, if view.is_some() { t.fg } else { t.ink(t.t2) }).when(!vertical, |d| d.flex_1()).truncate().child(label))
-                .child(sans(11.0, W4, t.ink(t.t3)).child(keys))
+                .child(sans(11.0, W4, t.ink(t.t3)).when(!vertical, |d| d.flex_1().min_w_0()).truncate().child(keys))
         };
         let commands = vec![
             command(self, "manage-add", "Add", "Ctrl Shift A", Some(View::CodesAdd), cx),
@@ -282,7 +282,7 @@ impl Panel {
                         .min_w_0()
                         .flex()
                         .items_baseline()
-                        .gap(px(8.0))
+                        .gap(px(6.0))
                         .overflow_hidden()
                         .child(sans(13.0, W5, t.fg).flex_none().child(e.issuer.clone()))
                         .when(!e.account.is_empty(), |d| d.child(sans(12.0, W4, soft).truncate().child(e.account.clone())))

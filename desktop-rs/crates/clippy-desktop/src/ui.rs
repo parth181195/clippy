@@ -174,11 +174,12 @@ pub fn primary_btn(
         .px(px(14.0))
         .rounded(px(4.0))
         .bg(bg)
+        .group("primary")
         .cursor_pointer()
-        .hover(|s| s.opacity(0.88))
         .on_click(move |e, w, cx| on_click(e, w, cx))
         .child(
             div()
+                .group_hover("primary", |s| s.opacity(0.88))
                 .flex()
                 .items_baseline()
                 .gap(px(6.0))

@@ -354,10 +354,18 @@ impl Panel {
             "No keyring"
         };
         let code: AnyElement = match now {
+            // A pixel after each digit (0.5's letter spacing, which GPUI's text has none of).
             Some(n) if !n.broken => mono(if wide { 28.0 } else { 34.0 }, W6, ink)
                 .line_height(px(if wide { 34.0 } else { 40.0 }))
                 .whitespace_nowrap()
-                .child(if hide { group_code(&"•".repeat(e.digits as usize)) } else { group_code(n.code.as_deref().unwrap_or("")) })
+                .flex()
+                .gap(px(1.0))
+                .pr(px(1.0))
+                .children(
+                    if hide { group_code(&"•".repeat(e.digits as usize)) } else { group_code(n.code.as_deref().unwrap_or("")) }
+                        .chars()
+                        .map(String::from),
+                )
                 .into_any_element(),
             _ => sans(15.0, W5, t.warnt).child(broken_text).into_any_element(),
         };
@@ -881,15 +889,35 @@ impl Panel {
             .into_iter()
             .map(|a| (a.as_str().to_string(), algorithm == a, self.set_add(move |f| f.algorithm = Some(a), cx)))
             .collect();
+        // Wide: the form and the preview side by side. Narrow (the docked column): one column that
+        // scrolls, with the error and Add right under the link, so a refused Enter is seen.
+        let panel_width = f32::from(window.viewport_size().width);
+        let wide = panel_width >= 900.0;
+        let width = if wide { 520.0 } else { (panel_width - 40.0).clamp(200.0, 520.0) };
+        let mut actions = Some(
+            div()
+                .flex()
+                .flex_col()
+                .when_some(error, |d, e| d.child(sans(12.0, W4, t.warnt).child(e)).child(div().h(px(8.0))))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.0))
+                        .child(primary_btn("add-code", "Add", "↵", 28.0, None, cx.listener(|p, _: &ClickEvent, w, cx| p.add_code(w, cx)), cx))
+                        .child(text_btn("add-cancel", "Cancel", "Esc", 28.0, Some(Box::new(cx.listener(|p, _: &ClickEvent, w, cx| p.close_codes_screen(w, cx)))), cx)),
+                ),
+        );
         let form = div()
-            .w(px(520.0))
+            .w(px(width))
             .flex_none()
             .flex()
             .flex_col()
             .child(sans(14.0, W6, t.fg).child("Add a code"))
             .child(div().h(px(10.0)))
             .child(label("Paste an otpauth:// link"))
-            .child(text_input(&link, 500.0, true, focused(&link, cx), None, &t))
+            .child(text_input(&link, if wide { 500.0 } else { width }, true, focused(&link, cx), None, &t))
+            .when(!wide, |d| d.child(div().h(px(10.0))).children(actions.take()))
             .child(div().h(px(12.0)))
             .child(label("Or type it in"))
             .child(
@@ -916,7 +944,7 @@ impl Panel {
             );
         let preview_code = draft.as_ref().ok().and_then(|d| d.as_ref()).and_then(|(p, ..)| generate(p, now_ms()).ok());
         let preview = div()
-            .w(px(300.0))
+            .w(px(if wide { 300.0 } else { width }))
             .flex_none()
             .flex()
             .flex_col()
@@ -946,22 +974,24 @@ impl Panel {
                 }
                 None => sans(13.0, W4, t.ink(t.t3)).child("The code shows here as you type.").into_any_element(),
             })
-            .child(div().h(px(12.0)))
-            .when_some(error, |d, e| d.child(sans(12.0, W4, t.warnt).child(e)).child(div().h(px(8.0))))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.0))
-                    .child(primary_btn("add-code", "Add", "↵", 28.0, None, cx.listener(|p, _: &ClickEvent, w, cx| p.add_code(w, cx)), cx))
-                    .child(text_btn("add-cancel", "Cancel", "Esc", 28.0, Some(Box::new(cx.listener(|p, _: &ClickEvent, w, cx| p.close_codes_screen(w, cx)))), cx)),
-            );
+            .when_some(actions, |d, a| d.child(div().h(px(12.0))).child(a));
         let _ = MONO;
+        if !wide {
+            return div()
+                .id("add-code-column")
+                .size_full()
+                .overflow_y_scroll()
+                .child(div().pt(px(14.0)).px(px(20.0)).pb(px(12.0)).flex().flex_col().items_start().gap(px(16.0)).child(form).child(preview))
+                .into_any_element();
+        }
         div()
             .id("add-code-view")
             .size_full()
             .overflow_x_scroll()
-            .child(div().pt(px(14.0)).px(px(20.0)).pb(px(12.0)).flex().items_start().gap(px(32.0)).child(form).child(preview))
+            .flex()
+            .items_start()
+            // In the middle when there's room for it all.
+            .child(div().flex_none().min_w_full().pt(px(14.0)).px(px(20.0)).pb(px(12.0)).flex().items_start().justify_center().gap(px(32.0)).child(form).child(preview))
             .into_any_element()
     }
 

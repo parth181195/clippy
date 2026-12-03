@@ -91,9 +91,9 @@ pub fn menu_row(id: impl Into<ElementId>, label: &str, note: Option<&str>, keys:
         .items_center()
         .gap(px(10.0))
         .rounded(px(4.0))
-        .border_1()
-        .border_color(if selected && outlined { t.sel } else { gpui_kit::rgba(0x00000000) })
         .when(selected, |d| d.bg(shade))
+        // Over the row, so it doesn't push the label in.
+        .when(selected && outlined, |d| d.relative().child(div().absolute().inset_0().rounded(px(4.0)).border_1().border_color(t.sel)))
         .when(enabled, |d| d.cursor_pointer().hover(move |s| s.bg(shade)))
         .when(!enabled, |d| d.opacity(0.5))
         .child(sans(13.0, W4, if selected { t.fg } else { t.ink(t.t2) }).flex_1().min_w_0().truncate().child(label.to_string()))

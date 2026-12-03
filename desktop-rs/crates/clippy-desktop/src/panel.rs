@@ -1417,7 +1417,7 @@ impl Panel {
 
     fn render_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let state = self.incognito.state();
-        if !state.on {
+        if !state.on || self.view == View::Edit {
             return None;
         }
         let t = theme(cx).clone();
@@ -1851,8 +1851,8 @@ impl Panel {
         // Only Cards has the stage; elsewhere the footer carries the selected clip's actions.
         let vertical = self.layout() == layouts::Layout::Vertical;
         let colour = self.view == View::Colour;
-        let stage_showing = self.layout() == layouts::Layout::Cards && !self.multi() && self.selected_clip().is_some() && !colour;
-        let selected = if self.multi() || self.view != View::List { None } else { self.selected_clip().cloned() };
+        let stage_showing = self.layout() == layouts::Layout::Cards && !self.multi() && self.selected_clip().is_some();
+        let selected = if self.multi() { None } else { self.selected_clip().cloned() };
         let caption = self.render_caption(cx);
         let actions: Vec<(&str, &str)> = if self.view == View::Edit {
             // The editor carries its own buttons.
@@ -1885,7 +1885,7 @@ impl Panel {
                 .child(caption)
                 .child(div().h(px(8.0)))
                 .child(div().flex().children(actions.into_iter().enumerate().map(|(i, (l, k))| {
-                    div().when(i > 0, |d| d.ml(px(18.0))).child(key_hint(l, k, !stage_showing && i == 0, cx))
+                    div().when(i > 0, |d| d.ml(px(18.0))).child(key_hint(l, k, (!stage_showing || colour) && i == 0, cx))
                 })))
                 .into_any_element();
         }
@@ -1900,7 +1900,7 @@ impl Panel {
             .child(caption)
             .child(div().flex_1())
             .children(actions.into_iter().enumerate().map(|(i, (l, k))| {
-                div().when(i > 0, |d| d.ml(px(20.0))).child(key_hint(l, k, !stage_showing && i == 0, cx))
+                div().when(i > 0, |d| d.ml(px(20.0))).child(key_hint(l, k, (!stage_showing || colour) && i == 0, cx))
             }))
             .into_any_element()
     }
@@ -1990,6 +1990,11 @@ impl Render for Panel {
             let search = self.search.clone();
             window.defer(cx, move |window, cx| search.update(cx, |s, cx| s.focus(window, cx)));
         }
+        // The colour detail takes no typing: no caret in the field.
+        if self.view == View::Colour && self.overlay.is_none() && self.search.focus_handle(cx).is_focused(window) {
+            let focus = self.focus.clone();
+            window.defer(cx, move |window, cx| window.focus(&focus, cx));
+        }
         // Its count follows the history while the panel is open.
         self.sync_placeholder(window, cx);
         let t = theme(cx).clone();
@@ -2038,9 +2043,9 @@ impl Render for Panel {
             View::Colour => self.render_colour(cx),
             View::Pair => self.render_pair(cx),
         };
-        let footer = if self.tab == Tab::Codes && self.view == View::List {
+        let footer = if self.tab == Tab::Codes && self.view != View::Edit {
             self.render_codes_footer(cx)
-        } else if self.multi() && self.view == View::List {
+        } else if self.multi() && self.view != View::Edit {
             self.render_multi_footer(cx)
         } else {
             self.render_footer(cx)

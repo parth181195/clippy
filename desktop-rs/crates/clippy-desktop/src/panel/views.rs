@@ -372,7 +372,10 @@ impl Panel {
             .id("colour-detail")
             .size_full()
             .overflow_x_scroll()
-            .child(div().px(px(20.0)).py(px(16.0)).flex().items_start().gap(px(32.0)).children(parts))
+            .flex()
+            .items_start()
+            // In the middle when there's room for it all.
+            .child(div().flex_none().min_w_full().px(px(20.0)).py(px(16.0)).flex().items_start().justify_center().gap(px(32.0)).children(parts))
             .into_any_element()
     }
 }

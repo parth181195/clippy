@@ -420,8 +420,8 @@ impl Panel {
         let nav = div()
             .flex_none()
             .flex()
-            // Docked left or right the list wraps along the top.
-            .map(|d| if vertical { d.flex_wrap().gap(px(4.0)).px(px(12.0)).py(px(10.0)) } else { d.w(px(200.0)).flex_col().gap(px(2.0)).px(px(10.0)).py(px(12.0)) })
+            // Docked left or right the list is across the top, one section to a line.
+            .map(|d| if vertical { d.flex_col().gap(px(4.0)).px(px(12.0)).py(px(10.0)) } else { d.w(px(200.0)).flex_col().gap(px(2.0)).px(px(10.0)).py(px(12.0)) })
             .children(SECTIONS.iter().map(|&(id, title, _)| {
             let sel = id == current;
             let hover = t.ink(0.06);

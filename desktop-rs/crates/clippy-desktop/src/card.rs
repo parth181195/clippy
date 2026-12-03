@@ -164,7 +164,7 @@ pub fn masked_secret(t: &Theme, ink: Option<Rgba>) -> Div {
     div()
         .flex()
         .flex_col()
-        .child(mono(18.0, W4, ink.unwrap_or(t.ink(t.t2))).flex().gap(px(2.0)).children((0..10).map(|_| "•")))
+        .child(mono(18.0, W4, ink.unwrap_or(t.ink(t.t2))).flex().gap(px(1.33)).children((0..10).map(|_| "•")))
         .child(div().h(px(10.0)))
         .child(sans(12.0, W4, soft).line_height(px(18.0)).child("Hidden · Ctrl U to reveal"))
         .child(sans(12.0, W4, soft).line_height(px(18.0)).child("Never syncs to your phone"))
