@@ -73,7 +73,9 @@ impl App {
         self.send("PickColor", Call::PickColor);
     }
 
-    fn clipboard_changed(&self) {}
+    fn clipboard_changed(&self) {
+        super::clipboard::clipboard_changed();
+    }
 
     fn set_screen_sharing(&self, on: bool) {
         self.send("SetScreenSharing", Call::ScreenSharing(on));

@@ -145,6 +145,7 @@ fn run(hidden: bool) -> Result<()> {
         eprintln!("clippy: launch at login: {e:#}");
     }
     db.learn_thumbnail_sizes()?;
+    panel::empty_files_dir();
     // 0.5's start-up backfill: thumbnails for phone images, and ≤ 320 px ones in place of
     // v0.4.2's full-size copies. On its own connection, off the UI thread.
     {
@@ -163,13 +164,14 @@ fn run(hidden: bool) -> Result<()> {
     let db = Arc::new(Mutex::new(db));
     let control = WatchControl::new(settings.skip_sensitive);
 
-    #[cfg(windows)]
     let _watcher = {
         let tx = tx.clone();
         clippy_platform::start_clipboard_watcher(control.clone(), move |ev| {
             let _ = tx.send(Msg::Clip(ev, clippy_platform::focused_app()));
         })?
     };
+    #[cfg(target_os = "linux")]
+    clippy_platform::poll_text_every(settings.polling_ms);
 
     application().with_assets(assets::Assets).run(move |cx: &mut App| {
         gpui_kit::init(cx);

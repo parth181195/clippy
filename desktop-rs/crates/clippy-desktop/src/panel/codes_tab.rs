@@ -135,7 +135,6 @@ impl Panel {
         let code = codes::code_for(&self.db.lock().unwrap(), cipher.as_ref(), id, now_ms());
         let Some(code) = code else { return };
         self.control.ignore_text(&code);
-        #[cfg(windows)]
         let _ = clippy_platform::write_text(&code);
         self.say(id, "Copied · not saved to history".into());
         self.arm_clear(code, cx);
@@ -157,7 +156,6 @@ impl Panel {
                     return; // a newer code took over
                 }
                 p.codes_ui.clear_at = None;
-                #[cfg(windows)]
                 if clippy_platform::read_text().as_deref() == Some(code.as_str()) {
                     p.control.ignore_text("");
                     let _ = clippy_platform::write_text("");

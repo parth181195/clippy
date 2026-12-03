@@ -139,14 +139,43 @@ fn safe_file_name(c: &ClipDto) -> String {
     if clean.is_empty() { format!("file-{}.{ext}", c.id) } else { clean }
 }
 
+/// The person's own place for those files. On Linux /tmp is everyone's: the runtime folder is
+/// theirs alone, and without one there's nowhere to put them.
+fn files_dir() -> Option<std::path::PathBuf> {
+    if cfg!(windows) {
+        return Some(std::env::temp_dir().join("clippy"));
+    }
+    let run = std::env::var_os("XDG_RUNTIME_DIR").filter(|d| !d.is_empty())?;
+    Some(std::path::PathBuf::from(run).join("clippy"))
+}
+
+/// What the last run left there.
+pub fn empty_files_dir() {
+    if cfg!(target_os = "linux")
+        && let Some(dir) = files_dir()
+    {
+        for purpose in ["open", "paste"] {
+            let _ = std::fs::remove_dir_all(dir.join(purpose));
+        }
+    }
+}
+
 /// Writes a clip's bytes to `%TEMP%\clippy\<purpose>\<id>\<name>` and returns the path: an image or
 /// file pastes and opens as a real file.
 fn materialize(c: &ClipDto, bytes: &[u8], purpose: &str) -> Option<std::path::PathBuf> {
-    let dir = std::env::temp_dir().join("clippy").join(purpose).join(c.id.to_string());
+    let dir = files_dir()?.join(purpose).join(c.id.to_string());
     std::fs::create_dir_all(&dir).ok()?;
     let path = dir.join(safe_file_name(c));
     std::fs::write(&path, bytes).ok()?;
     Some(path)
+}
+
+/// Opens a file with its usual app.
+fn open_path(path: &std::path::Path) -> bool {
+    let opener = if cfg!(windows) { "explorer.exe" } else { "xdg-open" };
+    let Ok(mut child) = std::process::Command::new(opener).arg(path).spawn() else { return false };
+    std::thread::spawn(move || child.wait());
+    true
 }
 
 fn decode(bytes: Vec<u8>) -> Option<LoadedImage> {
@@ -337,6 +366,10 @@ impl Panel {
         let now = now_ms();
         self.tick_updates(cx);
         let resumed = self.incognito.tick(now);
+        #[cfg(target_os = "linux")]
+        if resumed {
+            clippy_platform::pause_capture(false);
+        }
         let minute = now / 60_000 != self.now / 60_000;
         self.now = now;
         // Codes turn over with the clock.
@@ -594,6 +627,8 @@ impl Panel {
         self.incognito.set_auto_disable_secs(self.settings.incognito_auto_disable_secs);
         self.incognito.toggle(now_ms());
         self.now = now_ms();
+        #[cfg(target_os = "linux")]
+        clippy_platform::pause_capture(self.incognito.is_active());
         cx.notify();
     }
 
@@ -762,13 +797,8 @@ impl Panel {
         let control = self.control.clone();
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(80));
-            #[cfg(windows)]
-            {
-                let shift = force_shift || clippy_platform::should_force_shifted_paste(clippy_platform::focused_app().as_deref());
-                let _ = clippy_platform::paste_text(&text, shift, &control);
-            }
-            #[cfg(not(windows))]
-            let _ = (text, control, force_shift);
+            let shift = force_shift || clippy_platform::should_force_shifted_paste(clippy_platform::focused_app().as_deref());
+            let _ = clippy_platform::paste_text(&text, shift, &control);
         });
     }
 
@@ -797,10 +827,7 @@ impl Panel {
         }
         let summary = self.db.lock().unwrap().summary_of(id).ok().flatten()?;
         if summary.content_type == ContentType::Image {
-            #[cfg(windows)]
             return clippy_platform::to_png(&content).map(Payload::Image);
-            #[cfg(not(windows))]
-            return Some(Payload::Image(content));
         }
         materialize(&summary, &content, "paste").map(|p| Payload::Files(vec![p]))
     }
@@ -810,23 +837,21 @@ impl Panel {
         let control = self.control.clone();
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(80));
-            #[cfg(windows)]
-            {
-                let shift = force_shift || clippy_platform::should_force_shifted_paste(clippy_platform::focused_app().as_deref());
-                let _ = match payload {
-                    Payload::Text(t) => clippy_platform::paste_text(&t, shift, &control),
-                    Payload::Image(png) => clippy_platform::paste_image(&png, shift, &control),
-                    Payload::Files(paths) => clippy_platform::paste_files(&paths, shift),
-                };
-            }
-            #[cfg(not(windows))]
-            let _ = (payload, control, force_shift);
+            let shift = force_shift || clippy_platform::should_force_shifted_paste(clippy_platform::focused_app().as_deref());
+            let _ = match payload {
+                Payload::Text(t) => clippy_platform::paste_text(&t, shift, &control),
+                Payload::Image(png) => clippy_platform::paste_image(&png, shift, &control),
+                Payload::Files(paths) => clippy_platform::paste_files(&paths, shift),
+            };
         });
     }
 
     /// The paste-last hotkey: the newest clip, whatever it is, into the app in front.
     pub fn paste_last(&mut self, cx: &mut Context<Self>) {
-        let _ = cx;
+        // From an open panel: hidden first, so the chord lands in the app behind it.
+        if self.is_visible() {
+            self.hide(true, cx);
+        }
         let latest = self.db.lock().unwrap().latest_clip_id().ok().flatten();
         if let Some(p) = latest.and_then(|id| self.payload_of(id)) {
             self.deliver(p, false);
@@ -848,7 +873,6 @@ impl Panel {
     /// Clippy's own write and never captured again.
     fn copy_only(&mut self, id: i64, cx: &mut Context<Self>) {
         let Some(payload) = self.payload_of(id) else { return self.show_toast("Couldn't copy it", true, cx) };
-        #[cfg(windows)]
         let ok = match payload {
             Payload::Text(t) => clippy_platform::write_text(&t).is_ok(),
             Payload::Image(png) => {
@@ -856,11 +880,6 @@ impl Panel {
                 clippy_platform::write_image(&png).is_ok()
             }
             Payload::Files(paths) => clippy_platform::write_files(&paths).is_ok(),
-        };
-        #[cfg(not(windows))]
-        let ok = {
-            let _ = payload;
-            false
         };
         if ok {
             self.show_toast("Copied", false, cx);
@@ -872,7 +891,9 @@ impl Panel {
     fn open(&mut self, id: i64, cx: &mut Context<Self>) {
         let Some(c) = self.clips.iter().find(|c| c.id == id).cloned() else { return };
         if c.content_type == ContentType::Link {
-            let url = c.preview.trim().to_string();
+            // The whole link: a preview stops at 280 characters.
+            let Some((content, _)) = self.db.lock().unwrap().clip_payload(id).ok().flatten() else { return };
+            let url = String::from_utf8_lossy(&content).trim().to_string();
             let lower = url.to_ascii_lowercase();
             if lower.starts_with("http://") || lower.starts_with("https://") {
                 cx.open_url(&url);
@@ -885,7 +906,7 @@ impl Panel {
             let content = self.db.lock().unwrap().clip_payload(id).ok().flatten().map(|(b, _)| b);
             let opened = content
                 .and_then(|b| materialize(&c, &b, "open"))
-                .is_some_and(|path| std::process::Command::new("explorer.exe").arg(&path).spawn().is_ok());
+                .is_some_and(|path| open_path(&path));
             if opened {
                 self.hide(false, cx);
             } else {

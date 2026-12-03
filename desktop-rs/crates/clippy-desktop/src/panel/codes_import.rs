@@ -298,7 +298,6 @@ impl Panel {
             return true;
         }
         if step == Step::Choose && ks.key == "v" && ks.modifiers.control && !ks.modifiers.alt {
-            #[cfg(windows)]
             if let Some(text) = clippy_platform::read_text() {
                 if text.contains('\n') || text.contains("://") || text.trim_start().starts_with('{') {
                     self.import_take(text, None, cx);

@@ -183,7 +183,6 @@ impl Panel {
     }
 
     fn copy_value(&mut self, name: &str, value: &str, cx: &mut Context<Self>) {
-        #[cfg(windows)]
         let _ = clippy_platform::write_text(value);
         self.show_toast(&format!("Copied {name} {value}"), false, cx);
     }
