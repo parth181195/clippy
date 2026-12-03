@@ -48,3 +48,38 @@ Not here: the screenshot shell route (waits for the owner), packaging a .deb and
 - A Windows build by the owner before this merges to `main`.
 
 ## Ledger
+
+| Task | Commits | Notes |
+|---|---|---|
+| 1, 2 | 197c9a9 | XWayland (Call 1); the panel is an ordinary frameless window restyled by its X id (Call 2) |
+| 3 | 959f0fc | wl-copy/wl-paste can't be tested headless |
+| 4 | fea1cbf | dev and preview have their own bus name and keyring item |
+| 5, 7 | e8bf033 | |
+| 6 | 1a67542 | Portal route only |
+| 8 | db398a1, 2c74826 | Found through Avahi; `mdns-sd` is now a dependency off Linux only. 0.5's upgrade test passes |
+| Parity | 685d831, c3762fa, d8d90be, 4106df8 | Compared with 0.5 screen by screen. The screenshot editor was not compared |
+| 9 | 4996646 | Below |
+
+**Task 9, one machine (VMware SVGA3D, Mesa GL), 500 clips, `tool/it/mem.sh`:**
+
+| | Before 4996646 | 4996646 | 0.5 |
+|---|---|---|---|
+| Hidden, never shown | 264 MB | 96 MB | 78 MB |
+| At rest after use | 350 MB | 116 MB | 103 MB |
+| CPU in 20 s, hidden (10 ms ticks) | 22 | 17 | 15 |
+| CPU in 20 s, panel open | 274 | 39 | 30 |
+
+- The cause was one thing: every card of the history was built each frame (56 ms with 500 clips, 8 ms with 12), and the
+  caret redraws twice a second. Lists now build what is near the view, as 0.5's do. Renders before and after are the same
+  in all five layouts but for the caret.
+- The owner's limit for this app is 400 MB (2026-12-03). The CPU marks in `mem.sh` (25 and 60) are not the owner's: they
+  sit above 0.5's 15 and 30. The hidden mark was first 10, which 0.5 fails too.
+- 0.5's run had five rounds and failed the script's typing check in four of them, cause unknown, so its figures are a
+  guide. Not measured on NVIDIA, on real hardware, or on Windows.
+- **Text:** GPUI has no letter spacing, so 0.5's 0.25 px can't be matched.
+- **Accessibility:** a screen reader gets a code's issuer and account, not its digits.
+
+**Every check on 4996646's build (2026-12-03):** unit tests: core 47, platform 27, desktop 65 (2 ignored), sync 14 and 2
+(in `netns.sh`). Scripts, all passing: placement and screenshot (two monitors), panel (1920x1080), focus, dbus, paste,
+capture, codes, extension, backfill, shortcuts (`--dconf`), upgrade, sync in full, and this port's clipboard, window, a11y,
+keys and mem. Not checked: the Windows side doesn't compile here (its Rust target isn't installed).
