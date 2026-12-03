@@ -247,6 +247,38 @@ impl Panel {
         log("[probe] pasted");
     }
 
+    /// `--upgrade-probe <dir>` (0.5's tool/it/upgrade.sh, in the isolated session only): what this
+    /// makes of a v0.4.2 profile of throwaway secrets, to `<dir>/flutter.json`; then it adds the
+    /// code in `<dir>/add.json` for v0.4.2 to read back.
+    #[cfg(target_os = "linux")]
+    pub fn upgrade_probe(&mut self, dir: &std::path::Path) {
+        use serde_json::{Value, json};
+        let Some(cipher) = self.cipher() else { return };
+        let db = self.db.lock().unwrap();
+        let count = |of: &str| db.conn().query_row(&format!("SELECT count(*) FROM clips WHERE {of}"), [], |r| r.get::<_, i64>(0)).unwrap_or(-1);
+        let at = now_ms();
+        let issuers: std::collections::HashMap<i64, String> = codes::list(&db).unwrap_or_default().into_iter().map(|e| (e.id, e.issuer)).collect();
+        let codes_now: Vec<Value> = codes::now(&db, cipher.as_ref(), at, false)
+            .unwrap_or_default()
+            .iter()
+            .map(|c| json!({ "issuer": issuers.get(&c.id), "code": c.code, "broken": c.broken }))
+            .collect();
+        let paired: Vec<String> = clippy_sync::store::paired_devices(&db).into_iter().map(|d| d.device_id).collect();
+        let out = json!({
+            "keyring": if cipher.available() { "gnome_libsecret" } else { "none" },
+            "clips": count("1"), "favourites": count("is_favorite"), "pinned": count("is_pinned"), "images": count("content_type = 'image'"),
+            "at": at, "codes": codes_now, "paired": paired,
+        });
+        let _ = std::fs::write(dir.join("flutter.json"), out.to_string());
+        let add: Value = std::fs::read_to_string(dir.join("add.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let field = |k: &str| add[k].as_str().unwrap_or_default().to_string();
+        let params =
+            OtpParams { secret: field("secret"), kind: OtpKind::Totp, algorithm: OtpAlgorithm::Sha1, digits: 6, period: 30, counter: 0 };
+        let r = codes::add(&db, cipher.as_ref(), &CodeInput { issuer: field("issuer"), account: field("account"), params }, at);
+        clippy_platform::log(&format!("[probe] added a code: {}", r.err().unwrap_or_else(|| "ok".into())));
+        clippy_platform::log("[probe] done");
+    }
+
     /// Keys while the Codes tab is open: the arrows, Enter, Ctrl C, Ctrl Shift P, Ctrl N and
     /// Ctrl M act on codes; Ctrl Shift A / O / E open Add, Import and Manage. `None` lets the
     /// rest through (typing searches, Esc, Alt).

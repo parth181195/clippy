@@ -66,7 +66,7 @@ fn main() -> Result<()> {
     let shot_probe = after("--shot-probe");
     let sync_probe = after("--sync-probe");
     let sync_host = after("--sync-host").and_then(|h| h.into_os_string().into_string().ok());
-    let probes = Probes { codes: codes_probe, shot: shot_probe, sync: sync_probe, sync_host };
+    let probes = Probes { codes: codes_probe, shot: shot_probe, sync: sync_probe, sync_host, upgrade: after("--upgrade-probe") };
     if probes != Probes::default() && !profile::isolated() {
         anyhow::bail!("the probes are for the isolated test session only");
     }
@@ -74,7 +74,7 @@ fn main() -> Result<()> {
 }
 
 /// What the tests in `desktop_flutter/tool/it` ask for (Linux): see `Panel::codes_probe`,
-/// `shot_view::run_probe` and `Panel::sync_probe`. `sync_host`: the QR's address.
+/// `shot_view::run_probe`, `Panel::sync_probe` and `Panel::upgrade_probe`. `sync_host`: the QR's address.
 #[derive(Default, PartialEq)]
 #[cfg_attr(windows, allow(dead_code))]
 struct Probes {
@@ -82,6 +82,7 @@ struct Probes {
     shot: Option<PathBuf>,
     sync: Option<PathBuf>,
     sync_host: Option<String>,
+    upgrade: Option<PathBuf>,
 }
 
 /// The window's HWND, or its X11 id.
@@ -261,6 +262,9 @@ fn run(hidden: bool, probes: Probes) -> Result<()> {
         panel.update(cx, |p, cx| {
             if let Some(dir) = &probes.codes {
                 p.codes_probe(dir, cx);
+            }
+            if let Some(dir) = &probes.upgrade {
+                p.upgrade_probe(dir);
             }
             if let Some(dir) = probes.sync.clone() {
                 p.sync_probe(dir, cx);
