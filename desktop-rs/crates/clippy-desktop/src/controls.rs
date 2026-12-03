@@ -2,7 +2,7 @@
 //! none are drawn in the designs, so they're v2 primitives, 28 high with a 4 px radius.
 
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, ClickEvent, Div, ElementId, Entity, Stateful, Window, div, px, rgba};
+use gpui_kit::{AnyElement, App, ClickEvent, Div, ElementId, Entity, Role, Stateful, Window, div, px, rgba};
 use gpui_kit::component::input::{Input, InputState};
 
 use std::rc::Rc;
@@ -72,6 +72,8 @@ pub fn toggle(id: impl Into<ElementId>, value: bool, enabled: bool, on_click: On
     let focused = enabled.then(|| stops::register(Stop { id: name.clone(), press: Some(on_click.clone()), ..Default::default() })).flatten();
     let el = div()
         .id(id)
+        .role(Role::Switch)
+        .aria_toggled(value.into())
         .p(px(2.0))
         .when(!enabled, |d| d.opacity(0.4))
         .when(enabled, |d| {
@@ -119,6 +121,9 @@ pub fn segmented(id: &str, options: Vec<(String, bool, OnClick)>, enabled: bool,
         .children(options.into_iter().enumerate().map(|(i, (label, on, click))| {
             div()
                 .id(ElementId::Name(format!("{id}-{i}").into()))
+                .role(Role::RadioButton)
+                .aria_label(label.clone())
+                .aria_toggled(on.into())
                 .h(px(28.0))
                 .relative()
                 .flex()
@@ -242,6 +247,9 @@ pub fn layout_thumb(id: &str, label: &str, selected: bool, enabled: bool, on_cli
     let ink = t.ink(if selected { 0.5 } else { 0.22 });
     div()
         .id(ElementId::Name(format!("layout-thumb-{id}").into()))
+        .role(Role::RadioButton)
+        .aria_label(label.to_string())
+        .aria_toggled(selected.into())
         .flex()
         .flex_col()
         .items_center()
@@ -267,6 +275,9 @@ pub fn layout_thumb(id: &str, label: &str, selected: bool, enabled: bool, on_cli
 pub fn swatch(name: &str, colour: gpui_kit::Rgba, selected: bool, on_click: OnClick, t: &Theme) -> Stateful<Div> {
     div()
         .id(ElementId::Name(format!("accent-{name}").into()))
+        .role(Role::RadioButton)
+        .aria_label(name.to_string())
+        .aria_toggled(selected.into())
         .size(px(24.0))
         .flex()
         .items_center()

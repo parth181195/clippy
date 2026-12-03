@@ -341,6 +341,8 @@ impl Panel {
         let left = now.map_or(0, |n| n.remaining);
         let urgent = e.kind != OtpKind::Hotp && left > 0 && left <= 5;
         let hide = masked && !selected;
+        // Whose it is; the code itself isn't given out this way.
+        let spoken = format!("{} {}", e.issuer, e.account).trim_end().to_string();
         let broken_text = if self.codes_available() {
             "Needs re-import"
         } else if cfg!(windows) {
@@ -421,6 +423,9 @@ impl Panel {
             };
             return div()
                 .id(("code", id as usize))
+                .role(gpui_kit::Role::ListItem)
+                .aria_label(spoken.clone())
+                .aria_selected(selected)
                 .w_full()
                 .h(px(ROW_H))
                 .flex_none()
@@ -462,6 +467,9 @@ impl Panel {
         }
         let mut body = div()
             .id(("code", id as usize))
+            .role(gpui_kit::Role::ListItem)
+            .aria_label(spoken)
+            .aria_selected(selected)
             .w(px(CARD_W))
             .h(px(CARD_H))
             .flex_none()

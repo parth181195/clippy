@@ -81,6 +81,9 @@ pub fn menu_row(id: impl Into<ElementId>, label: &str, note: Option<&str>, keys:
     let meta = t.ink(t.t3);
     div()
         .id(id)
+        .role(gpui_kit::Role::MenuItem)
+        .aria_label(label.to_string())
+        .aria_selected(selected)
         .h(px(ROW_H))
         .flex_none()
         .px(px(10.0))

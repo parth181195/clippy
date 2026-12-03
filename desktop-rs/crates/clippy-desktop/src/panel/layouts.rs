@@ -94,6 +94,9 @@ impl Panel {
     fn clip_hit(&self, id: i64, item: impl IntoElement, cx: &mut Context<Self>) -> Stateful<Div> {
         div()
             .id(("clip", id as usize))
+            .role(gpui_kit::Role::ListItem)
+            .aria_label(self.spoken(id))
+            .aria_selected(self.selected == Some(id))
             .on_click(cx.listener(move |p, ev: &ClickEvent, _, cx| {
                 let m = ev.modifiers();
                 p.click_clip(id, m.control || m.platform, m.shift, cx);

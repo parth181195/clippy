@@ -495,6 +495,15 @@ impl Panel {
         self.is_secret(c) && !self.revealed.contains(&c.id)
     }
 
+    /// What a screen reader says for a clip: nothing of a masked one.
+    fn spoken(&self, id: i64) -> String {
+        let Some(c) = self.index_of(id).map(|i| &self.clips[i]) else { return String::new() };
+        if self.secret_cache.get(&id).copied().unwrap_or_else(|| is_masked_clip(c)) && !self.revealed.contains(&id) {
+            return "Hidden clip".into();
+        }
+        c.preview.chars().take(200).collect()
+    }
+
     fn select(&mut self, id: i64, cx: &mut Context<Self>) {
         self.selected = Some(id);
         self.anchor = Some(id);
@@ -1261,6 +1270,9 @@ impl Panel {
             let (fg, t2, ring) = (t.fg, t.ink(t.t2), t.ring);
             div()
                 .id(label)
+                .role(gpui_kit::Role::Tab)
+                .aria_label(label)
+                .aria_selected(sel)
                 .h(px(tab_h))
                 .relative()
                 .flex()
@@ -1290,6 +1302,7 @@ impl Panel {
                 .into_any_element()
         } else {
             icon_btn("btn-incognito", "incog", false, 32.0, 32.0, 4.0, 16.0, cx.listener(|p, _: &ClickEvent, _, cx| p.toggle_incognito(cx)), cx)
+                .aria_label("Incognito")
                 .tooltip(tip("Incognito", "Ctrl Shift I"))
                 .into_any_element()
         };
@@ -1310,6 +1323,7 @@ impl Panel {
             }),
             cx,
         )
+        .aria_label("Settings")
         .tooltip(tip("Settings", "Ctrl ,"));
         if vertical {
             // Docked: the search on one 44 h row, the tabs and icons on the next.
@@ -1430,6 +1444,7 @@ impl Panel {
         let id = c.id;
         let btn = |name: &str, key: &str, label: String, keys: &'static str, active: bool, f: Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>, cx: &App| {
             icon_btn(gpui_kit::ElementId::Name(format!("hb-{key}-{id}").into()), name, active, 24.0, 22.0, 3.0, 12.0, move |e, w, a| f(e, w, a), cx)
+                .aria_label(label.clone())
                 .tooltip(tip(label, keys))
                 .into_any_element()
         };
@@ -1519,6 +1534,9 @@ impl Panel {
             items.push(
                 div()
                     .id(("clip", id as usize))
+                    .role(gpui_kit::Role::ListItem)
+                    .aria_label(self.spoken(id))
+                    .aria_selected(self.selected == Some(id))
                     .flex_none()
                     .on_click(cx.listener(move |p, ev: &ClickEvent, _, cx| {
                         let m = ev.modifiers();

@@ -3,7 +3,7 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, AnyView, App, Bounds, BoxShadow, Context, ClickEvent, Div, ElementId, FontWeight, Hsla, ImageSource, Img, ObjectFit, Rgba, ScrollHandle,
+    AnyElement, AnyView, App, Bounds, BoxShadow, Context, ClickEvent, Div, ElementId, FontWeight, Hsla, ImageSource, Img, ObjectFit, Rgba, Role, ScrollHandle,
     SharedString, Stateful, Svg, Window, canvas, div, fill, img, point, px, size, svg,
 };
 
@@ -105,6 +105,8 @@ pub fn text_btn(
     let focused = on_click.clone().and_then(|f| stops::register(Stop { id: id.to_string(), press: Some(f), ..Default::default() }));
     let el = div()
         .id(id)
+        .role(Role::Button)
+        .aria_label(label.to_string())
         .flex()
         .flex_none()
         .items_center()
@@ -141,6 +143,8 @@ pub fn primary_btn(
     let focused = stops::register(Stop { id: id.to_string(), press: Some(on_click.clone()), ..Default::default() });
     let el = div()
         .id(id)
+        .role(Role::Button)
+        .aria_label(label.to_string())
         .flex()
         .flex_none()
         .items_center()
@@ -182,6 +186,7 @@ pub fn icon_btn(
     let icon = if active { glyph_filled(glyph_name, glyph_size, t.fg) } else { glyph(glyph_name, glyph_size, t.ink(t.t2)) };
     div()
         .id(id)
+        .role(Role::Button)
         .group(group.clone())
         .w(px(size))
         .h(px(height))
