@@ -251,6 +251,9 @@ pub struct Panel {
     pointer_on: Option<i64>,
     thumbnails: HashMap<i64, Option<LoadedImage>>,
     favicons: HashMap<i64, Option<LoadedImage>>,
+    /// Images whose clip is gone or whose icon changed, let go with the rest on the next hide.
+    stale_images: Vec<LoadedImage>,
+    window: gpui_kit::AnyWindowHandle,
     /// Alt pressed with nothing after it toggles Favourites.
     alt_alone: bool,
     /// The modifiers last seen held. On show they're read from the keyboard: the hotkey that
@@ -339,6 +342,8 @@ impl Panel {
             pointer_on: None,
             thumbnails: HashMap::new(),
             favicons: HashMap::new(),
+            stale_images: Vec::new(),
+            window: window.window_handle(),
             alt_alone: false,
             held: gpui_kit::Modifiers::default(),
             was_active: false,
@@ -645,7 +650,7 @@ impl Panel {
             return;
         }
         self.chosen.retain(|&c| c != id);
-        self.thumbnails.remove(&id);
+        self.stale_images.extend(self.thumbnails.remove(&id).flatten());
         self.refresh(cx);
     }
 
@@ -882,7 +887,31 @@ impl Panel {
             clippy_platform::log(&format!("[panel] state q={} sel={sel}", self.search.read(cx).value()));
         }
         clippy_platform::hide_panel(self.hwnd, restore_focus.then_some(self.previous_window));
+        self.release_images(cx);
         cx.notify();
+    }
+
+    /// Lets go of every decoded image and its texture, as 0.5 does on a hide: GPUI keeps both until
+    /// it's told, even for a clip that is gone. The next show decodes what it draws.
+    fn release_images(&mut self, cx: &mut Context<Self>) {
+        let mut images = std::mem::take(&mut self.stale_images);
+        images.extend(self.thumbnails.drain().filter_map(|(_, i)| i));
+        images.extend(self.favicons.drain().filter_map(|(_, i)| i));
+        if images.is_empty() {
+            return;
+        }
+        let window = self.window;
+        // After this update: a window being updated isn't among the app's.
+        cx.defer(move |cx| {
+            let _ = window.update(cx, |_, window, cx| {
+                for i in images {
+                    if let Some(drawn) = i.image.clone().get_render_image(window, cx) {
+                        cx.drop_image(drawn, Some(window));
+                    }
+                    i.image.remove_asset(cx);
+                }
+            });
+        });
     }
 
     pub fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {

@@ -83,3 +83,16 @@ Not here: the screenshot shell route (waits for the owner), packaging a .deb and
 (in `netns.sh`). Scripts, all passing: placement and screenshot (two monitors), panel (1920x1080), focus, dbus, paste,
 capture, codes, extension, backfill, shortcuts (`--dconf`), upgrade, sync in full, and this port's clipboard, window, a11y,
 keys and mem. Not checked: the Windows side doesn't compile here (its Rust target isn't installed).
+
+**Corrections to Task 9, after 4996646:**
+
+- 116 MB at rest only covered the newest clips. After walking all 500 it rested at 219 MB: nothing was released on a hide,
+  and GPUI kept the image of a deleted clip too, about 0.35 MB each, for as long as the app ran. Images are now released on
+  a hide, as 0.5's. Six walks then rest at 131, 136, 126, 121, 121 and 131 MB, with the peak steady at 220. Over 30 ordinary
+  rounds it went from 117 to 128 MB, the last 21 rounds adding about 2.
+- Single CPU readings vary from run to run: 17 to 27 ticks hidden and 38 to 55 shown (0.5 once: 15 and 30). It does not
+  grow with use. `mem.sh`'s marks are 40 and 80, and are not the owner's.
+- The code digits were 1 px too far apart in 4106df8. At 34 px they are now within 1 px of 0.5's; the docked 28 px ones are
+  not measured. The strip's scroll bar differs from 0.5's when scrolled: 0.5 estimates the length of cards not yet built.
+- The checks above ran on 4996646. This commit was checked with the unit tests, renders of all five layouts and `mem.sh`
+  (before the digits), not with every script.

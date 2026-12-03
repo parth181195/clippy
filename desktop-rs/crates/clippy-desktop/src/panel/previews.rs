@@ -24,7 +24,8 @@ impl Panel {
                 // The clip may have gone meanwhile: then its row can't be saved, and that's fine.
                 let saved = panel.db.lock().unwrap().save_preview(id, p.status, p.title.as_deref(), p.description.as_deref(), p.icon_png.as_deref(), now_ms());
                 if saved.is_ok() && p.status == "ok" {
-                    panel.favicons.remove(&id);
+                    let old = panel.favicons.remove(&id).flatten();
+                    panel.stale_images.extend(old);
                     panel.refresh(cx);
                 }
             });

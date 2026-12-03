@@ -354,12 +354,13 @@ impl Panel {
             "No keyring"
         };
         let code: AnyElement = match now {
-            // A pixel after each digit (0.5's letter spacing, which GPUI's text has none of).
+            // 0.5 spaces the digits by a pixel, and GPUI's text has no letter spacing. A digit's own box is
+            // already rounded up to a whole pixel, which is all the space 34 px needs.
             Some(n) if !n.broken => mono(if wide { 28.0 } else { 34.0 }, W6, ink)
                 .line_height(px(if wide { 34.0 } else { 40.0 }))
                 .whitespace_nowrap()
                 .flex()
-                .gap(px(1.0))
+                .gap(px(if wide { 0.57 } else { 0.0 }))
                 .pr(px(1.0))
                 .children(
                     if hide { group_code(&"•".repeat(e.digits as usize)) } else { group_code(n.code.as_deref().unwrap_or("")) }

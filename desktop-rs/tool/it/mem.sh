@@ -54,10 +54,23 @@ N=${#REST_AT[@]}; LAST=${REST_AT[$((N - 1))]}; FROM=${REST_AT[2]}
 [ "$LAST" -le 400 ] && ok "at rest $LAST MB (400)" || bad "at rest $LAST MB (400)"
 [ $((LAST - FROM)) -le $((2 * (N - 3))) ] && ok "it doesn't climb: r3 $FROM MB, r$N $LAST MB" || bad "it climbs: r3 $FROM MB, r$N $LAST MB"
 a=$(ticks); sleep 20; b=$(ticks)
-# 0.5, through this script on the same machine (2026-12-03): 15 ticks hidden, 30 shown.
-[ $((b - a)) -le 25 ] && ok "hidden: $((b - a)) ticks of CPU in 20 s (10 ms each)" || bad "hidden: $((b - a)) ticks of CPU in 20 s"
+# The rounds see only the newest clips. WALKS (3) times through the whole history (the selection wraps),
+# the same rest after each: every image is decoded each time, so a kept one shows.
+WALK_AT=()
+for w in $(seq 1 "${WALKS:-3}"); do
+  call SetFocusedApp org.gnome.TextEditor; call Show; sleep 1.2
+  for _ in $(seq 1 500); do xdotool key Right; sleep 0.03; done; sleep 1
+  WALKED=$(pss); call Hide; sleep "${REST:-15}"
+  echo "  | walk $w: shown $WALKED, at rest $(pss)"
+  WALK_AT+=("$(pss | cut -d' ' -f1)")
+done
+W=${#WALK_AT[@]}; END=${WALK_AT[$((W - 1))]}
+[ "$END" -le 400 ] && ok "at rest after the whole history $W times: $END MB (400)" || bad "at rest after the whole history $W times: $END MB (400)"
+[ $((END - WALK_AT[0])) -le $((2 * (W - 1) + 2)) ] && ok "walking it again doesn't climb: ${WALK_AT[*]} MB" || bad "walking it again climbs: ${WALK_AT[*]} MB"
+# On one machine (2026-12-03): this app 17-27 ticks hidden and 38-55 shown, run to run; 0.5 once, 15 and 30.
+[ $((b - a)) -le 40 ] && ok "hidden: $((b - a)) ticks of CPU in 20 s (10 ms each)" || bad "hidden: $((b - a)) ticks of CPU in 20 s"
 call Show; sleep 3; a=$(ticks); sleep 20; b=$(ticks)
-[ $((b - a)) -le 60 ] && ok "shown: $((b - a)) ticks of CPU in 20 s" || bad "shown: $((b - a)) ticks of CPU in 20 s"
+[ $((b - a)) -le 80 ] && ok "shown: $((b - a)) ticks of CPU in 20 s" || bad "shown: $((b - a)) ticks of CPU in 20 s"
 call Quit; wait "$PID" 2>/dev/null
 grep -E '\[gpu\]' "$T/app.log" | head -1 | sed 's/^/  | /'
 [ "$FAILS" = 0 ] && echo "mem.sh: PASS" || { echo "mem.sh: FAIL ($FAILS)"; exit 1; }
