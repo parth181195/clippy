@@ -60,7 +60,12 @@ fn main() -> Result<()> {
         return Ok(());
     }
     let hidden = args.iter().any(|a| a == "--hidden");
-    run(hidden)
+    let after = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).map(PathBuf::from);
+    let codes_probe = after("--codes-probe");
+    if codes_probe.is_some() && !profile::isolated() {
+        anyhow::bail!("--codes-probe is for the isolated test session only");
+    }
+    run(hidden, codes_probe)
 }
 
 /// The window's HWND, or its X11 id.
@@ -85,7 +90,9 @@ fn application() -> gpui_kit::Application {
     app
 }
 
-fn run(hidden: bool) -> Result<()> {
+/// `codes_probe`: see `Panel::codes_probe` (tests, Linux).
+#[cfg_attr(windows, allow(unused_variables))]
+fn run(hidden: bool, codes_probe: Option<PathBuf>) -> Result<()> {
     let (tx, rx) = mpsc::channel::<Msg>();
 
     #[cfg(windows)]
@@ -210,13 +217,12 @@ fn run(hidden: bool) -> Result<()> {
             cx.new(|cx| {
                 let mut p = Panel::new(db_for_panel, settings_for_panel, control_for_panel, window, cx);
                 p.hwnd = hwnd;
-                // Electron keeps safeStorage's key in its profile's Local State, beside the
-                // folder that holds clippy.db.
                 // Sync with the phones: it listens only while one is paired or a code waits.
                 let mut sync = clippy_sync::service::SyncService::new(db_for_sync, env!("CARGO_PKG_VERSION"));
                 sync.start(clippy_core::model::now_ms());
                 p.sync = Some(sync);
-                #[cfg(windows)]
+                // Electron keeps safeStorage's key in its profile's Local State, beside the folder
+                // that holds clippy.db (on Linux, in the keyring).
                 if let Some(user_data) = codes_profile.as_deref() {
                     p.cipher = Some(std::rc::Rc::new(clippy_platform::SafeStorage::open(user_data)));
                 }
@@ -231,6 +237,10 @@ fn run(hidden: bool) -> Result<()> {
         let mut shell = platform_shell::install(&settings, calls);
         #[cfg(target_os = "linux")]
         clippy_platform::log("ready");
+        #[cfg(target_os = "linux")]
+        if let Some(dir) = &codes_probe {
+            panel.update(cx, |p, cx| p.codes_probe(dir, cx));
+        }
 
         let show = {
             let panel = panel.clone();

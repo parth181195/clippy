@@ -140,6 +140,35 @@ pub fn claim(name: &str, hidden: bool, calls: Sender<Call>) -> Result<Claim> {
     Ok(Claim::Taken)
 }
 
+/// Runs `start` while listening for `signal` from `path`: its first message, within `timeout`.
+pub fn signal_after(
+    conn: &Connection,
+    dest: &str,
+    path: &str,
+    iface: &str,
+    signal: &str,
+    timeout: Duration,
+    start: impl FnOnce(&Connection) -> zbus::Result<()>,
+) -> Option<zbus::Message> {
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender(dest)
+        .and_then(|r| r.path(path))
+        .and_then(|r| r.interface(iface))
+        .and_then(|r| r.member(signal))
+        .ok()?
+        .build();
+    let mut signals = zbus::blocking::MessageIterator::for_match_rule(rule, conn, None).ok()?;
+    start(conn).ok()?;
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        if let Some(Ok(m)) = signals.next() {
+            let _ = tx.send(m);
+        }
+    });
+    rx.recv_timeout(timeout).ok()
+}
+
 /// `f` on its own thread, for at most `timeout`: the bus has one timeout for all its calls.
 fn within<T: Send + 'static>(timeout: Duration, f: impl FnOnce(&Connection) -> zbus::Result<T> + Send + 'static) -> Option<T> {
     let conn = session()?.clone();

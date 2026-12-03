@@ -42,6 +42,8 @@ pub(super) struct CodesUi {
     /// When the copied code leaves the clipboard (ms), while it's armed.
     clear_at: Option<i64>,
     revealed_for: Option<i64>,
+    /// Codes is on screen; it opening asks a locked keyring for its key.
+    pub(super) open: bool,
     pub(super) scroll: ScrollHandle,
     add: Option<AddForm>,
     /// Esc from Add, Import or Manage goes back to Settings (opened there).
@@ -86,6 +88,10 @@ impl Panel {
 
     fn codes_available(&self) -> bool {
         self.cipher.as_ref().is_some_and(|c| c.available())
+    }
+
+    fn codes_locked(&self) -> bool {
+        self.cipher.as_ref().is_some_and(|c| c.locked())
     }
 
     fn codes_problem(&self) -> String {
@@ -183,6 +189,8 @@ impl Panel {
         }
         self.view = View::List;
         self.tab = Tab::Codes;
+        #[cfg(target_os = "linux")]
+        clippy_platform::log("[codes] open");
         self.show(window, cx);
     }
 
@@ -210,6 +218,30 @@ impl Panel {
             self.search.update(cx, |s, cx| s.focus(window, cx));
             cx.notify();
         }
+    }
+
+    /// `--codes-probe <dir>` (0.5's tool/it/codes.sh, in the isolated session only): imports
+    /// ente-plain.txt, decrypts ente-encrypted.json with password.txt and pastes the first code, as
+    /// Enter would. Says how many, never a secret or a code.
+    #[cfg(target_os = "linux")]
+    pub fn codes_probe(&mut self, dir: &std::path::Path, cx: &mut Context<Self>) {
+        use clippy_core::codes::parse_ente_plain;
+        use clippy_platform::log;
+        let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
+        let Some(cipher) = self.cipher().filter(|c| c.available()) else { return log("[probe] keyring none") };
+        log("[probe] keyring gnome_libsecret");
+        let plain = parse_ente_plain(&read("ente-plain.txt"));
+        let n = codes::import_all(&self.db.lock().unwrap(), cipher.as_ref(), &plain.items, now_ms()).unwrap_or(0);
+        log(&format!("[probe] imported {n} of {}", plain.items.len()));
+        match clippy_core::ente::decrypt_ente_export(&read("ente-encrypted.json"), read("password.txt").trim()) {
+            Ok(text) => log(&format!("[probe] decrypted {}", parse_ente_plain(&text).items.len())),
+            Err(_) => log("[probe] decrypt failed"),
+        }
+        self.tab = Tab::Codes;
+        if let Some(first) = self.visible_codes().first() {
+            self.paste_code(first.id, cx);
+        }
+        log("[probe] pasted");
     }
 
     /// Keys while the Codes tab is open: the arrows, Enter, Ctrl C, Ctrl Shift P, Ctrl N and
@@ -274,7 +306,15 @@ impl Panel {
         let left = now.map_or(0, |n| n.remaining);
         let urgent = e.kind != OtpKind::Hotp && left > 0 && left <= 5;
         let hide = masked && !selected;
-        let broken_text = if self.codes_available() { "Needs re-import" } else { "Can’t unlock" };
+        let broken_text = if self.codes_available() {
+            "Needs re-import"
+        } else if cfg!(windows) {
+            "Can’t unlock"
+        } else if self.codes_locked() {
+            "Keyring locked"
+        } else {
+            "No keyring"
+        };
         let code: AnyElement = match now {
             Some(n) if !n.broken => mono(if wide { 28.0 } else { 34.0 }, W6, ink)
                 .line_height(px(if wide { 34.0 } else { 40.0 }))
@@ -495,7 +535,14 @@ impl Panel {
             let (title, text) = if available {
                 ("No two-factor codes yet".to_string(), "Import them from Ente Auth, or add one with its secret or an otpauth:// link.".to_string())
             } else {
-                (self.codes_problem(), "Clippy keeps two-factor secrets encrypted with a key only your Windows account can unlock.".to_string())
+                let why = if cfg!(windows) {
+                    "Clippy keeps two-factor secrets encrypted with a key only your Windows account can unlock."
+                } else if self.codes_locked() {
+                    "Clippy keeps two-factor secrets encrypted with your keyring, which is locked or waiting for your OK."
+                } else {
+                    "Clippy keeps two-factor secrets encrypted with your GNOME keyring, and none is running."
+                };
+                (self.codes_problem(), why.to_string())
             };
             div()
                 .size_full()

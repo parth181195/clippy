@@ -16,6 +16,12 @@ pub trait Cipher {
     fn available(&self) -> bool;
     fn encrypt(&self, plain: &str) -> Result<Vec<u8>>;
     fn decrypt(&self, blob: &[u8]) -> Result<String>;
+    /// There is a key, but it's locked away for now (a locked keyring).
+    fn locked(&self) -> bool {
+        false
+    }
+    /// Codes opened without a key: ask for it again, with the system's own dialog.
+    fn unlock(&self) {}
     /// Why there's no key, in the words every screen uses.
     fn problem(&self) -> String {
         "No key to encrypt codes with — codes can’t be stored.".into()

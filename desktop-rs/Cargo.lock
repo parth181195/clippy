@@ -1082,15 +1082,19 @@ dependencies = [
 name = "clippy-platform"
 version = "0.5.0-dev"
 dependencies = [
+ "aes",
  "aes-gcm",
  "anyhow",
  "base64 0.22.1",
+ "cbc",
  "clippy-core",
  "getrandom 0.3.4",
+ "hmac",
  "image",
  "rustix",
  "serde",
  "serde_json",
+ "sha1",
  "sha2 0.10.9",
  "windows 0.61.3",
  "x11rb",

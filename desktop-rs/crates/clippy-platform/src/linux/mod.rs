@@ -4,10 +4,14 @@
 pub mod bus;
 mod clipboard;
 mod dirs;
+#[cfg(test)]
+mod fake_secrets;
 mod focus;
 mod geometry;
 mod owner;
 mod paste;
+mod safe_storage;
+mod secret_service;
 mod selection;
 mod window;
 mod x11;
@@ -19,6 +23,7 @@ pub use dirs::pictures_dir;
 pub use focus::{focused_app, modifiers_held, should_force_shifted_paste};
 pub use geometry::{PANEL_COLUMN_WIDTH, PANEL_STRIP_HEIGHT};
 pub use paste::{paste_files, paste_image, paste_text};
+pub use safe_storage::SafeStorage;
 pub use window::{foreground_window, hide_panel, is_window_visible, show_panel, style_panel};
 
 /// 0.5's log lines, which `desktop_flutter/tool/it` reads.

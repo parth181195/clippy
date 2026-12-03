@@ -1844,9 +1844,14 @@ impl Render for Panel {
         }
         let header = self.render_header(window, cx);
         let banner = self.render_banner(cx);
+        let codes = self.view == View::List && self.tab == Tab::Codes;
+        if codes && !self.codes_ui.open && let Some(c) = &self.cipher {
+            c.unlock();
+        }
+        self.codes_ui.open = codes;
         let main = match self.view {
-            View::List if self.clips.is_empty() => self.render_empty(cx),
             View::List if self.tab == Tab::Codes => self.render_codes(window, cx),
+            View::List if self.clips.is_empty() => self.render_empty(cx),
             View::List => match self.layout() {
                 layouts::Layout::Cards => self.render_strip(window, cx),
                 layouts::Layout::Mosaic => self.render_mosaic(window, cx),
