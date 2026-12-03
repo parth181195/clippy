@@ -588,7 +588,7 @@ impl Panel {
                     .gap(px(10.0))
                     .border_b_1()
                     .border_color(t.ink(t.hl))
-                    .child(div().flex_1().min_w_0().text_size(px(14.0)).text_color(t.fg).child(Input::new(&input).appearance(false)))
+                    .child(div().flex_1().min_w_0().text_size(px(14.0)).text_color(t.fg).child(crate::ui::field(&input, 14.0)))
                     .when_some(context, |d, ctx| {
                         d.child(sans(12.0, W4, t.ink(t.t3)).max_w(px(260.0)).flex_none().truncate().child(format!("for “{ctx}”")))
                     });

@@ -274,7 +274,7 @@ impl Panel {
                         .border_color(t.ring)
                         .text_size(px(13.0))
                         .text_color(t.fg)
-                        .child(Input::new(&input).appearance(false).w_full())
+                        .child(crate::ui::field(&input, 13.0))
                         .into_any_element()
                 } else {
                     div()

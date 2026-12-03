@@ -719,7 +719,7 @@ impl Db {
     // ── Exclusions ──
 
     pub fn excluded_apps(&self) -> Result<Vec<String>> {
-        let mut stmt = self.conn.prepare("SELECT app_id FROM excluded_apps ORDER BY app_id")?;
+        let mut stmt = self.conn.prepare("SELECT app_id FROM excluded_apps ORDER BY rowid")?;
         let rows = stmt.query_map([], |r| r.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }

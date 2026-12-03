@@ -447,6 +447,7 @@ impl Render for ShotEditor {
             .bg(t.bg)
             .text_color(t.fg)
             .font_family(crate::ui::SANS)
+            .line_height(crate::ui::line())
             .border_1()
             .border_color(t.ink(0.14))
             .child(toolbar)

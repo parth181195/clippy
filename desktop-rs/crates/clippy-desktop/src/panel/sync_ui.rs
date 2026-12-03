@@ -757,7 +757,7 @@ impl Panel {
             let selected = self.devices_ui.selected.as_deref() == Some(d.device_id.as_str());
             let name: AnyElement = match (&self.devices_ui.renaming, &self.devices_ui.name_input) {
                 (Some(r), Some(input)) if *r == d.device_id => {
-                    div().h(px(24.0)).text_size(px(14.0)).text_color(t.fg).child(Input::new(input).appearance(false).w_full()).into_any_element()
+                    div().h(px(24.0)).text_size(px(14.0)).text_color(t.fg).child(crate::ui::field(input, 14.0)).into_any_element()
                 }
                 _ => sans(14.0, W5, t.fg).truncate().child(d.label()).into_any_element(),
             };
@@ -804,7 +804,8 @@ impl Panel {
         }
         let _ = window;
         let mut pair = vec![
-            primary_btn(
+            // Its own width, not the column's.
+            div().flex().child(primary_btn(
                 "devices-pair",
                 if phones.is_empty() { "Pair a phone" } else { "Pair another phone" },
                 "",
@@ -815,7 +816,7 @@ impl Panel {
                     p.open_pair(w, cx);
                 }),
                 cx,
-            )
+            ))
             .into_any_element(),
             div().h(px(8.0)).into_any_element(),
         ];

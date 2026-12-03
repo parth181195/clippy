@@ -30,7 +30,7 @@ use clippy_core::pipeline::{self, ClipboardEvent};
 use clippy_core::secret::is_masked_clip;
 use clippy_core::settings::Settings;
 use clippy_platform::WatchControl;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, Div, Entity, FocusHandle, Focusable, Image, ImageFormat, KeyDownEvent,
@@ -173,7 +173,7 @@ fn materialize(c: &ClipDto, bytes: &[u8], purpose: &str) -> Option<std::path::Pa
 /// Opens a file with its usual app.
 fn open_path(path: &std::path::Path) -> bool {
     let opener = if cfg!(windows) { "explorer.exe" } else { "xdg-open" };
-    let Ok(mut child) = std::process::Command::new(opener).arg(path).spawn() else { return false };
+    let Ok(mut child) = std::process::Command::new(opener).arg(path).env_remove(crate::TEXT_CONTRAST).spawn() else { return false };
     std::thread::spawn(move || child.wait());
     true
 }
@@ -1258,8 +1258,7 @@ impl Panel {
                 .font_family(SANS)
                 .text_size(px(20.0))
                 .text_color(t.fg)
-                // The input has a size of its own, which the box's doesn't reach.
-                .child(Input::new(&self.search).appearance(false).px_0().text_size(px(20.0)))
+                .child(crate::ui::field(&self.search, 20.0))
                 .into_any_element(),
         );
 
@@ -1899,6 +1898,11 @@ impl Focusable for Panel {
 
 impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Typing always searches: a click on anything in the list leaves the field its focus.
+        if self.view == View::List && self.focus.is_focused(window) {
+            let search = self.search.clone();
+            window.defer(cx, move |window, cx| search.update(cx, |s, cx| s.focus(window, cx)));
+        }
         // Its count follows the history while the panel is open.
         self.sync_placeholder(window, cx);
         let t = theme(cx).clone();
@@ -1914,6 +1918,7 @@ impl Render for Panel {
             .overflow_hidden()
             .bg(alpha(t.bg, t.opacity))
             .font_family(SANS)
+            .line_height(crate::ui::line())
             .text_color(t.fg);
         // Settings has its own header, and no footer.
         if self.view == View::Settings {

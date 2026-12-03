@@ -134,6 +134,9 @@ pub(super) struct SettingsUi {
     taken: HashMap<&'static str, String>,
     #[cfg(target_os = "linux")]
     asked_about: Vec<(&'static str, String)>,
+    /// About's "Shell ext", once asked; None while it's being found out.
+    #[cfg(target_os = "linux")]
+    shell_ext: Option<Option<String>>,
     accent: Option<Entity<InputState>>,
     bad_hex: bool,
     exclusion: Option<Entity<InputState>>,
@@ -589,7 +592,7 @@ impl Panel {
                 row(
                     "Launch at login",
                     tog(self, "toggle-autostart", s.autostart, |s, v| s.autostart = v, cx),
-                    Some("Starts Clippy hidden when you sign in"),
+                    Some(if cfg!(windows) { "Starts Clippy hidden when you sign in" } else { "Starts Clippy hidden with your session" }),
                     false,
                     t,
                 ),
@@ -603,7 +606,52 @@ impl Panel {
             ],
             t,
         );
-        groups(vec![on_copy, links, incognito, history, app]).into_any_element()
+        let phone = self.sync.is_some().then(|| {
+            group(
+                "Phone",
+                340.0,
+                vec![
+                    row(
+                        "Auto-sync to phone",
+                        tog(self, "toggle-sync-out", s.auto_sync_outgoing, |s, v| s.auto_sync_outgoing = v, cx),
+                        Some("Text, links, code, colours and emoji up to 4 KB. Hidden clips never sync."),
+                        false,
+                        t,
+                    ),
+                    row(
+                        "Accept clips from phone",
+                        tog(self, "toggle-sync-in", s.auto_sync_incoming, |s, v| s.auto_sync_incoming = v, cx),
+                        None,
+                        false,
+                        t,
+                    ),
+                ],
+                t,
+            )
+        });
+        groups([Some(on_copy), Some(links), phone, Some(incognito), Some(history), Some(app)].into_iter().flatten().collect()).into_any_element()
+    }
+
+    /// The installed extension and GNOME's version: GNOME's takes a moment, so it's asked aside, once.
+    #[cfg(target_os = "linux")]
+    fn shell_ext_text(&mut self, cx: &mut Context<Self>) -> String {
+        if self.settings_ui.shell_ext.is_none() {
+            self.settings_ui.shell_ext = Some(None);
+            let task = cx.background_executor().spawn(async {
+                let Some(version) = clippy_platform::extension::installed_version() else { return "not installed".to_string() };
+                let gnome = clippy_platform::extension::gnome_version().map_or(String::new(), |g| format!(" · GNOME {g}"));
+                format!("v{version}{gnome}")
+            });
+            cx.spawn(async move |this, cx| {
+                let text = task.await;
+                let _ = this.update(cx, |p, cx| {
+                    p.settings_ui.shell_ext = Some(Some(text));
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+        self.settings_ui.shell_ext.clone().flatten().unwrap_or_else(|| "—".into())
     }
 
     /// Asks GNOME who else holds each chord, again whenever one changes.
@@ -733,7 +781,7 @@ impl Panel {
         let apps = self.db.lock().unwrap().excluded_apps().unwrap_or_default();
         let detected = self.settings_ui.detected.get_or_insert_with(detect_password_apps).clone();
         let offered: Vec<_> = detected.into_iter().filter(|(_, id)| !apps.iter().any(|a| a == id)).collect();
-        let input = self.field(|ui| &mut ui.exclusion, "", "e.g. keepassxc", |p, w, cx| p.add_exclusion(w, cx), window, cx);
+        let input = self.field(|ui| &mut ui.exclusion, "", if cfg!(windows) { "e.g. keepassxc" } else { "e.g. org.keepassxc.KeePassXC" }, |p, w, cx| p.add_exclusion(w, cx), window, cx);
         let focused = input.read(cx).focus_handle(cx).is_focused(window);
         let chip = |label: &str| {
             div().h(px(26.0)).pl(px(10.0)).flex().items_center().rounded(px(4.0)).bg(t.ink(0.08))
@@ -845,7 +893,7 @@ impl Panel {
             .py(px(4.0))
             .flex()
             .flex_wrap()
-            .gap_x(px(10.0))
+            .gap_x(px(6.0))
             .gap_y(px(8.0))
             .children(LAYOUTS.iter().map(|&(id, label)| layout_thumb(id, label, s.layout == id, !docked, self.set(move |x| x.layout = id.into(), cx), t)));
         let thumbs = if docked {
@@ -1004,7 +1052,7 @@ impl Panel {
         for a in actions {
             let built_in = a.is_default || a.kind == ActionKind::OpenUrl;
             let command = if a.kind == ActionKind::OpenUrl {
-                "open <url>".to_string()
+                if cfg!(windows) { "open <url>" } else { "xdg-open <url>" }.to_string()
             } else {
                 a.command.iter().cloned().chain(a.args.iter().cloned()).chain(["<clip>".to_string()]).collect::<Vec<_>>().join(" ")
             };
@@ -1097,12 +1145,19 @@ impl Panel {
             let path: Option<String> = db.conn().query_row("PRAGMA database_list", [], |r| r.get(2)).ok();
             (count, path)
         };
-        let bytes = path.as_deref().and_then(|p| std::fs::metadata(p).ok()).map_or(0, |m| m.len());
+        // With its WAL.
+        let size = |p: &str| std::fs::metadata(p).map_or(0, |m| m.len());
+        let bytes = path.as_deref().map_or(0, |p| size(p) + size(&format!("{p}-wal")));
         let dir = path
             .as_deref()
             .and_then(|p| std::path::Path::new(p).parent())
             .map(|d| d.display().to_string())
             .unwrap_or_else(|| "—".into());
+        #[cfg(target_os = "linux")]
+        let dir = match std::env::var("HOME") {
+            Ok(home) if home.len() > 1 && dir.starts_with(&home) => format!("~{}", &dir[home.len()..]),
+            _ => dir,
+        };
         let value = |text: String| mono(12.0, W4, t.fg).max_w(px(220.0)).truncate().child(text);
         let link = |p: &Panel, id: &'static str, text: &str, url: String, cx: &mut Context<Self>| {
             let _ = p;
@@ -1141,7 +1196,9 @@ impl Panel {
             vec![
                 row("Commit", value(option_env!("CLIPPY_COMMIT").unwrap_or("—").to_string()), None, false, t),
                 row("Runtime", value("Rust · GPUI".into()), None, false, t),
-                row("Platform", value(format!("{} {}", std::env::consts::OS, std::env::consts::ARCH)), None, false, t),
+                #[cfg(target_os = "linux")]
+                row("Shell ext", value(self.shell_ext_text(cx)), None, false, t),
+                row("Platform", value(if cfg!(windows) { format!("{} {}", std::env::consts::OS, std::env::consts::ARCH) } else { "linux".into() }), None, false, t),
             ],
             t,
         );

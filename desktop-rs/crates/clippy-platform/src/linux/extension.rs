@@ -89,6 +89,33 @@ fn bundled() -> Option<PathBuf> {
     dir.join("metadata.json").exists().then_some(dir)
 }
 
+fn env(k: &str) -> Option<String> {
+    std::env::var(k).ok().filter(|v| !v.is_empty())
+}
+
+fn data_home() -> Option<PathBuf> {
+    env("XDG_DATA_HOME").map(PathBuf::from).or_else(|| Some(PathBuf::from(env("HOME")?).join(".local/share")))
+}
+
+/// The installed extension's version-name: the person's copy, else the system's.
+pub fn installed_version() -> Option<String> {
+    let dirs = [data_home().map(|d| d.join("gnome-shell/extensions")), Some("/usr/share/gnome-shell/extensions".into())];
+    dirs.into_iter().flatten().find_map(|dir| {
+        let m: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join(UUID).join("metadata.json")).ok()?).ok()?;
+        match &m["version-name"] {
+            serde_json::Value::String(v) => Some(v.clone()),
+            _ => m.get("version").map(|v| v.to_string()),
+        }
+    })
+}
+
+/// `50.1`, from `gnome-shell --version`; None off GNOME. Waits for it.
+pub fn gnome_version() -> Option<String> {
+    let out = std::process::Command::new("gnome-shell").arg("--version").output().ok()?;
+    let out = String::from_utf8_lossy(&out.stdout);
+    out.split_whitespace().find(|w| w.contains('.') && w.starts_with(|c: char| c.is_ascii_digit())).map(str::to_string)
+}
+
 fn shell_call(method: &str) -> Option<zbus::Message> {
     let conn = bus::session()?;
     conn.call_method(Some("org.gnome.Shell"), "/org/gnome/Shell", Some("org.gnome.Shell.Extensions"), method, &(UUID,)).ok()
@@ -105,12 +132,11 @@ fn state() -> Option<f64> {
 /// Extension Manager does. An update asks for a re-login (the Shell keeps running the old code).
 /// Takes seconds: call it on a thread of its own.
 pub fn ensure() {
-    let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
     if !env("XDG_CURRENT_DESKTOP").unwrap_or_default().to_uppercase().contains("GNOME") {
         return;
     }
     let Some(src) = bundled() else { return super::log("[gnome-ext] no bundled extension") };
-    let Some(data) = env("XDG_DATA_HOME").map(PathBuf::from).or_else(|| Some(PathBuf::from(env("HOME")?).join(".local/share"))) else { return };
+    let Some(data) = data_home() else { return };
     let dest = data.join("gnome-shell/extensions").join(UUID);
     // A symlinked install (a checkout) is the person's own: enabled, never written over.
     if dest.is_symlink() {

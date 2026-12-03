@@ -3,7 +3,7 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, ClickEvent, Div, ElementId, Entity, Role, Stateful, Window, div, px, rgba};
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::InputState;
 
 use std::rc::Rc;
 
@@ -198,7 +198,7 @@ pub fn text_input(state: &Entity<InputState>, width: f32, mono: bool, focused: b
                 .font_family(if mono { MONO } else { SANS })
                 .text_size(px(13.0))
                 .text_color(t.fg)
-                .child(Input::new(state).appearance(false).text_size(px(13.0)).w_full()),
+                .child(crate::ui::field(state, 13.0)),
         )
         .when_some(error, |d, e| d.child(div().w(px(10.0))).child(sans(12.0, W4, t.warnt).child(e.to_string())))
 }
@@ -250,6 +250,7 @@ pub fn layout_thumb(id: &str, label: &str, selected: bool, enabled: bool, on_cli
         .role(Role::RadioButton)
         .aria_label(label.to_string())
         .aria_toggled(selected.into())
+        .p(px(2.0))
         .flex()
         .flex_col()
         .items_center()

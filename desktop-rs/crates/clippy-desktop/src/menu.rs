@@ -159,6 +159,7 @@ pub fn dash_question(label: &str) -> String {
 /// why it didn't: stderr's first line, the exit code, or "timed out".
 pub fn run_command(command: &str, args: &[String], timeout: Duration) -> Result<(), String> {
     let mut cmd = Command::new(command);
+    cmd.env_remove(crate::TEXT_CONTRAST);
     cmd.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     #[cfg(windows)]
     {

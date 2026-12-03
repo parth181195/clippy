@@ -1,9 +1,10 @@
 //! Panel v2's small building blocks. Port of 0.5's `ui/primitives.dart`: key hints, text and
 //! primary buttons, icon buttons, popovers, state dots, the toast.
 
+use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, AnyView, App, Bounds, BoxShadow, Context, ClickEvent, Div, ElementId, FontWeight, Hsla, ImageSource, Img, ObjectFit, Rgba, Role, ScrollHandle,
+    AnyElement, AnyView, App, Bounds, BoxShadow, Context, ClickEvent, DefiniteLength, Div, ElementId, Entity, FontWeight, Hsla, ImageSource, Img, ObjectFit, Rgba, Role, ScrollHandle,
     SharedString, Stateful, Svg, Window, canvas, div, fill, img, point, px, size, svg,
 };
 
@@ -40,6 +41,18 @@ pub fn sans(size: f32, weight: FontWeight, color: impl Into<Hsla>) -> Div {
 
 pub fn mono(size: f32, weight: FontWeight, color: impl Into<Hsla>) -> Div {
     div().font_family(MONO).text_size(px(size)).font_weight(weight).text_color(color)
+}
+
+/// The line height of text that doesn't say one, for a window's root: 0.5 has Material's 1.43
+/// there (GPUI's own is 1.62).
+pub fn line() -> DefiniteLength {
+    gpui_kit::relative(1.43)
+}
+
+/// A one-line field with no box of its own. The input has a size and a padding that what's around
+/// it doesn't reach.
+pub fn field(state: &Entity<InputState>, size: f32) -> Input {
+    Input::new(state).appearance(false).px_0().text_size(px(size)).w_full()
 }
 
 /// An image that fills its box's width or height and keeps its shape. The ratio isn't the image's:

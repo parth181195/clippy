@@ -51,7 +51,16 @@ enum Msg {
     Show,
 }
 
+/// GPUI's switch for how much it thickens dark text. Ours alone: what Clippy starts doesn't get it.
+pub(crate) const TEXT_CONTRAST: &str = "ZED_FONTS_GRAYSCALE_ENHANCED_CONTRAST";
+
 fn main() -> Result<()> {
+    // None, as 0.5's text: on Linux GPUI's own is a third heavier on the light themes.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os(TEXT_CONTRAST).is_none() {
+        // SAFETY: no other thread has started.
+        unsafe { std::env::set_var(TEXT_CONTRAST, "0") };
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|a| a == "--report") {
         let path = args.get(1).map(PathBuf::from).or_else(profile::db_path).context("no database path")?;
